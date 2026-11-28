@@ -2891,6 +2891,20 @@ void Hl2Backend::applyRxAudioMute(bool muted)
     m_rxAudioMuted = muted;
     if (m_audioMixer)   // build 373: the same hold, on the audio thread, from its next block
         m_audioMixer->setMuted(muted);
+    // ANAN fork build 881: the end of the receive-audio hold also ends the
+    // per-receiver mutes of the over (Auto Mute ... on TX); a global mute
+    // replaces them.
+    {
+        bool cleared = false;
+        for (Receiver& r : m_rx) {
+            if (r.txMuted) {
+                r.txMuted = false;
+                cleared = true;
+            }
+        }
+        if (cleared)
+            pushAudioMix();
+    }
     // Build 594: the radio speaker's path through the over (ananIoCodecAudio).
     m_codecRxHeld.store(muted, std::memory_order_relaxed);
     if (!muted)
@@ -2950,10 +2964,47 @@ void Hl2Backend::onRadioPttChanged(bool keyed)
     emit ananHardwarePtt(keyed);
 }
 
+// ANAN fork build 881 (operator, 28.11): Thetis Setup > RX2 "Auto Mute RX2
+// on TX" (RX2 muted while transmitting; off: heard, e.g. to monitor the own
+// signal) and "Auto Mute RX1 on VFO B TX" (RX1 muted while VFO B transmits),
+// both on by default; the transmitting VFO's receiver is always muted. With
+// up to six VFOs: A is Thetis' RX1, B ... F are its RX2.
+bool Hl2Backend::ananRxAudibleOnTx(int ddc) const
+{
+    if (ddc < 0 || ddc >= static_cast<int>(m_rx.size()) || ddc == m_txDdc)
+        return false;
+    const Hl2ReceiverIds* ids = m_ids.byDdc(ddc);
+    if (!ids)
+        return false;
+    auto& st = AppSettings::instance();
+    const QString key = ids->uiNumber == 0 ? QStringLiteral("AnanAutoMuteRxAOnOtherTx")
+                                           : QStringLiteral("AnanAutoMuteOtherRxOnTx");
+    return st.value(key, QStringLiteral("True")).toString() != QLatin1String("True");
+}
+
+bool Hl2Backend::ananAnyRxAudibleOnTx() const
+{
+    for (std::size_t i = 0; i < m_rx.size(); ++i) {
+        const Receiver& r = m_rx[i];
+        if (r.dsp && !r.audioMuted && static_cast<int>(i) != m_ftxDdc
+            && ananRxAudibleOnTx(static_cast<int>(i)))
+            return true;
+    }
+    return false;
+}
+
+bool Hl2Backend::ananAnyTxMuted() const
+{
+    for (const Receiver& r : m_rx)
+        if (r.txMuted)
+            return true;
+    return false;
+}
+
 void Hl2Backend::releaseRxAudioMuteAfterHold()
 {
     hl2RequireBackendThread(this, "releaseRxAudioMuteAfterHold");
-    if (!m_rxAudioMuted) {
+    if (!m_rxAudioMuted && !ananAnyTxMuted()) {   // build 881: nor a receiver muted for the over
         // Nothing is being held, so there is nothing to defer. This is the
         // ordinary path when the TX audio monitor is on: the key edge never
         // muted anything, and starting a 70 ms timer to un-mute an unmuted
@@ -3603,7 +3654,7 @@ void Hl2Backend::pushAudioMix()
         const Receiver& r = m_rx[i];
         // Build 380: nor the receiver the FTX mode has taken over -- its
         // audio is the decoders', not the loudspeaker's.
-        if (!r.dsp || r.audioMuted || static_cast<int>(i) == m_ftxDdc) {
+        if (!r.dsp || r.audioMuted || r.txMuted || static_cast<int>(i) == m_ftxDdc) {   // build 881
             if (r.dsp && !p.silenceClock)
                 p.silenceClock = r.dsp;   // build 393, dropped below if anything is in the mix
             continue;
@@ -3704,7 +3755,7 @@ void Hl2Backend::mixReceiverAudio(int ddc, const std::vector<float>& pcm)
         return;
     }
     const Receiver* r = rx(ddc);
-    if (!r || r->audioMuted || ddc == m_ftxDdc)   // build 380: FTX has this receiver
+    if (!r || r->audioMuted || r->txMuted || ddc == m_ftxDdc)   // build 380: FTX has this receiver; 881
         return;   // not queued at all: a muted receiver must not accumulate
 
     if (m_mixPending.size() != m_rx.size())
@@ -3721,7 +3772,7 @@ void Hl2Backend::mixReceiverAudio(int ddc, const std::vector<float>& pcm)
     // fader whenever only one slice happened to be open.
     int contributors = 0;
     for (const Receiver& other : m_rx)
-        if (other.dsp && !other.audioMuted)
+        if (other.dsp && !other.audioMuted && !other.txMuted)   // build 881
             ++contributors;
     for (int o = 0; o < kSplitOwners; ++o)   // build 513: a sub receiver is one too
         if (subInMix(o))
@@ -3757,7 +3808,7 @@ void Hl2Backend::mixReceiverAudio(int ddc, const std::vector<float>& pcm)
     std::size_t n = std::numeric_limits<std::size_t>::max();
     std::size_t deepest = 0;
     for (std::size_t i = 0; i < m_rx.size(); ++i) {
-        if (!m_rx[i].dsp || m_rx[i].audioMuted)
+        if (!m_rx[i].dsp || m_rx[i].audioMuted || m_rx[i].txMuted)   // build 881
             continue;
         n = std::min(n, m_mixPending[i].size());
         deepest = std::max(deepest, m_mixPending[i].size());
@@ -3787,7 +3838,7 @@ void Hl2Backend::mixReceiverAudio(int ddc, const std::vector<float>& pcm)
     m_mixAccum.assign(n, 0.0f);
     for (std::size_t i = 0; i < m_rx.size(); ++i) {
         const Receiver& src_rx = m_rx[i];
-        if (!src_rx.dsp || src_rx.audioMuted)
+        if (!src_rx.dsp || src_rx.audioMuted || src_rx.txMuted)   // build 881
             continue;
         auto& src = m_mixPending[i];
         const std::size_t take = std::min(n, src.size()) & ~std::size_t{1};
@@ -3859,7 +3910,7 @@ const Hl2Backend::Receiver* Hl2Backend::subInMix(int ownerUi, const SplitVfo** s
         return nullptr;
     const int ddc = ddcForSlice(ownerUi);
     const Receiver* r = rx(ddc);
-    if (!r || !r->dsp || r->audioMuted || ddc == m_ftxDdc)
+    if (!r || !r->dsp || r->audioMuted || r->txMuted || ddc == m_ftxDdc)   // build 881
         return nullptr;
     if (spOut)
         *spOut = sp;
@@ -7748,11 +7799,24 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         m_unkeyRfTailMs = (!key && !cwBreakIn && !m_ananCwTxSilent.load(std::memory_order_relaxed))
             ? std::max(0, m_ananRfDelayMs) : 0;
         const quint32 relGen = ++m_rxReleaseGen;
-        auto agcHold = [this, key] {
-            for (const Receiver& r : m_rx) {   // full duplex: AGC held, all else runs
-                if (r.dsp)
-                    QMetaObject::invokeMethod(r.dsp, "setAgcTxHold", Qt::QueuedConnection,
-                                              Q_ARG(bool, key));
+        // ANAN fork build 881: a receiver that stays audible on the
+        // transmission (Auto Mute off for it) keeps its AGC running and is
+        // not blanked -- it is heard as on receive. Decided at the key edge.
+        std::vector<bool> audibleOnTx(m_rx.size(), false);
+        if (key && !m_txMonitor && ananAnyRxAudibleOnTx()) {
+            for (std::size_t i = 0; i < m_rx.size(); ++i)
+                audibleOnTx[i] = ananRxAudibleOnTx(static_cast<int>(i));
+        }
+        auto agcHold = [this, key, audibleOnTx] {
+            for (std::size_t i = 0; i < m_rx.size(); ++i) {   // full duplex: AGC held, all else runs
+                const Receiver& r = m_rx[i];
+                if (!r.dsp)
+                    continue;
+                const bool audible = key && i < audibleOnTx.size() && audibleOnTx[i];
+                QMetaObject::invokeMethod(r.dsp, "setAgcTxHold", Qt::QueuedConnection,
+                                          Q_ARG(bool, key && !audible));
+                if (audible)
+                    QMetaObject::invokeMethod(r.dsp, "endPressBlank", Qt::QueuedConnection);
             }
         };
         if (m_unkeyRfTailMs > 0) {
@@ -7807,7 +7871,29 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         if (m_unkeyUnmuteTimer) {
             m_unkeyUnmuteTimer->stop();   // a re-key inside the hold cancels it
         }
-        applyRxAudioMute(true);
+        // ANAN fork build 881 (operator, 28.11: Thetis' "Auto Mute RX2 on
+        // TX" and "Auto Mute RX1 on VFO B TX", for our up to six VFOs). When
+        // a receiver stays audible, the over mutes the others one by one
+        // (txMuted: out of the mix and of the radio speaker) instead of the
+        // receive audio as a whole; released after the hold as the whole one.
+        if (ananAnyRxAudibleOnTx()) {
+            if (m_rxAudioMuted)
+                applyRxAudioMute(false);   // the previous over's hold
+            bool changed = false;
+            for (std::size_t i = 0; i < m_rx.size(); ++i) {
+                const bool mute = !ananRxAudibleOnTx(static_cast<int>(i));
+                if (m_rx[i].txMuted != mute) {
+                    m_rx[i].txMuted = mute;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                pushAudioMix();
+                ananPushCodecMix();
+            }
+        } else {
+            applyRxAudioMute(true);
+        }
     }
     // Drop whatever was already queued for the mix. On unkey these would be the
     // stalest blocks in the buffer and would play out ahead of live audio.
@@ -7886,7 +7972,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
             if (m_unkeyUnmuteTimer) {
                 m_unkeyUnmuteTimer->stop();
             }
-            if (m_rxAudioMuted) {
+            if (m_rxAudioMuted || ananAnyTxMuted()) {   // build 881
                 applyRxAudioMute(false);
             }
         } else if (cwBreakIn && m_cwHangTimer
@@ -7900,7 +7986,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
             if (m_unkeyUnmuteTimer) {
                 m_unkeyUnmuteTimer->stop();
             }
-            if (m_rxAudioMuted) {
+            if (m_rxAudioMuted || ananAnyTxMuted()) {   // build 881
                 applyRxAudioMute(false);
             }
         } else if (keyChanged) {
@@ -8563,7 +8649,7 @@ void Hl2Backend::ananPushCodecMix()
             : 0.0f;
         for (std::size_t i = 0; i < m_rx.size() && i < static_cast<std::size_t>(kCodecMixMax); ++i) {
             const Receiver& r = m_rx[i];
-            if (!r.dsp || r.audioMuted || static_cast<int>(i) == m_ftxDdc)   // build 380
+            if (!r.dsp || r.audioMuted || r.txMuted || static_cast<int>(i) == m_ftxDdc)   // build 380; 881
                 continue;
             const float g = r.audioGain;
             const int pan = r.audioPanPercent;

@@ -812,6 +812,18 @@ void Hl2RxDsp::setAgcTxHold(bool on)
     applyAgcHold();
 }
 
+void Hl2RxDsp::endPressBlank()
+{
+    // ANAN fork build 881: the receiver plays through the transmission, so
+    // the blank the radio's PTT edge started (pressBlank) ends here instead
+    // of after its 500 ms.
+    if (m_pressBlankFrames == 0 && !m_pressHold)
+        return;
+    m_pressBlankFrames = 0;
+    m_pressHold = false;
+    applyAgcHold();
+}
+
 void Hl2RxDsp::pressBlank()
 {
     // ANAN-100D port (log 31.10 19:15: PC audio peaked 0.86 at every CW

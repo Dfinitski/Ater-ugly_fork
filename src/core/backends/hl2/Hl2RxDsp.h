@@ -572,6 +572,9 @@ public:
     Q_INVOKABLE void setAudioMuted(bool muted);
     // ANAN-100D port: AGC gain held while transmitting (full duplex).
     Q_INVOKABLE void setAgcTxHold(bool on);
+    // ANAN fork build 881: this receiver stays audible on the transmission
+    // (Auto Mute off for it): the radio-PTT blank (pressBlank) ends now.
+    Q_INVOKABLE void endPressBlank();
     // ANAN-100D port: the radio's PTT status edge, called on this thread by
     // the I/O hook -- silence and AGC hold before the host keys.
     void pressBlank();

@@ -14866,6 +14866,37 @@ PS — оператор снял (вход ответвителя без PS не
   - Записан в `Desktop\AetherSDR-Release`, считан обратно, хеш совпал.
 - Тег `build-880`, релиз на GitHub и установщик — оператор.
 
+### Сборка 881 — Auto Mute RX B-F on TX и Auto Mute RX A on VFO B-F TX (как в Thetis)
+
+Оператор (28.11): в Thetis есть галки «Auto Mute RX2 on TX» и «Auto Mute RX1 on VFO B TX», пользователь просит такие же. Место — Radio Setup → Microphone & Connectors; адаптировать к нашим до 6 VFO.
+
+**Thetis** (`console.cs`, `MuteRX2OnVFOATX`, `MuteRX1OnVFOBTX`; обе по умолчанию включены):
+- приёмник передающего VFO глушится всегда;
+- «Auto Mute RX2 on TX» глушит RX2 на передаче. Если её снять, RX2 слышно (подсказка Thetis: «чтобы слушать свой сигнал»);
+- «Auto Mute RX1 on VFO B TX» глушит RX1, когда передаёт VFO B.
+
+**Перенос (выбор оператора):** A — это RX1 Thetis, B…F — его RX2.
+- **Auto Mute RX B-F on TX** (`AnanAutoMuteOtherRxOnTx`) — приёмники B…F на передаче.
+- **Auto Mute RX A on VFO B-F TX** (`AnanAutoMuteRxAOnOtherTx`) — приёмник A, когда передаёт другой VFO.
+- Обе включены по умолчанию — поведение как раньше. Передающий VFO глушится всегда.
+- MON на это не влияет: он и раньше не открывал приёмники, а подмешивал звук передачи (оператор: галки главнее).
+
+**Сделано:**
+- **Radio Setup → Microphone & Connectors**, третий столбец: две галки. Это настройки программы, читаются при каждом нажатии.
+- **`Hl2Backend`**:
+  - `ananRxAudibleOnTx(ddc)` — по слайсу приёмника (`uiNumber` 0 = A) и `m_txDdc`;
+  - `ananAnyRxAudibleOnTx()` — есть ли играющий приёмник (не заглушён оператором, не FTX), который остаётся слышен;
+  - `Receiver::txMuted` — заглушён на эту передачу.
+- **При нажатии:**
+  - если слышимых нет — общий мьют, как раньше;
+  - если есть — остальные приёмники по одному выходят из микса ПК (`pushAudioMix`, `mixReceiverAudio`) и из динамика радио (`ananPushCodecMix`), sub-приёмники — вместе со своими.
+- **Слышимые приёмники** на передаче работают как на приёме: AGC не держится (`setAgcTxHold(false)`), гашение по PTT радио снимается (`Hl2RxDsp::endPressBlank`, новое).
+- **Отпускание:** `releaseRxAudioMuteAfterHold` и ветки CW / монитора учитывают `txMuted`. Снимаются после той же выдержки, что и общий мьют, в `applyRxAudioMute(false)`.
+- Hermes-Lite 2: логика та же, но группа Microphone & Connectors на нём скрыта, поэтому действуют значения по умолчанию.
+- Файлы: `src/core/backends/hl2/Hl2Backend.cpp/.h`, `src/core/backends/hl2/Hl2RxDsp.cpp/.h`, `src/gui/RadioSetupDialog.cpp`, `src/core/ForkBuild.h` (881).
+
+Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

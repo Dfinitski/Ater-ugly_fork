@@ -1286,6 +1286,11 @@ private:
         // Host-side per-slice audio: the HL2 mixes nothing. gain is a linear multiplier
         // from the operator's 0..100; pan is 0=left .. 50=centre .. 100=right (SliceModel).
         bool audioMuted = false;
+        // ANAN fork build 881: muted for this over only (Radio Setup > Auto
+        // Mute ... on TX), while other receivers stay audible; the slice's own
+        // mute (audioMuted) is untouched. Cleared when the receive audio is
+        // released after the over (applyRxAudioMute(false)).
+        bool txMuted = false;
         float audioGain = 0.01f;   // build 268: 1 % until the operator sets it
         int audioPanPercent = 50;
 
@@ -1664,6 +1669,16 @@ private:
     // pushInitialState()'s link-up loop also queues setAudioMuted per new receiver,
     // and agrees because applyRxAudioMute() runs later in that function.
     void applyRxAudioMute(bool muted);
+    // ANAN fork build 881 (Thetis "Auto Mute RX2 on TX" / "Auto Mute RX1 on
+    // VFO B TX"): whether receiver ddc stays audible while transmitting. The
+    // transmitting receiver never does; receiver A (slice 0) when another VFO
+    // transmits per "Auto Mute RX A on VFO B-F TX"; B ... F per "Auto Mute RX
+    // B-F on TX". Both on by default (every receiver muted, as before).
+    [[nodiscard]] bool ananRxAudibleOnTx(int ddc) const;
+    // Build 881: a receiver that plays (not muted by the operator, not FTX's)
+    // stays audible on this transmission.
+    [[nodiscard]] bool ananAnyRxAudibleOnTx() const;
+    [[nodiscard]] bool ananAnyTxMuted() const;
     // Release the hold, but not before the radio has had time to drop out of
     // transmit. Immediate when the hold is zero. Cancelled by any re-key.
     void releaseRxAudioMuteAfterHold();

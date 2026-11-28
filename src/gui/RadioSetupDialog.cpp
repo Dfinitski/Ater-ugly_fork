@@ -4466,6 +4466,35 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
         "in the PureSignal applet) on every transmission -- to watch the own\n"
         "signal with PureSignal off. On the 7000DLE / 8000DLE / G2 the receive\n"
         "band-pass filter is bypassed with it. Off: only while PureSignal is on.");
+    // ANAN fork build 881 (operator, 28.11: Thetis' "Auto Mute RX2 on TX"
+    // and "Auto Mute RX1 on VFO B TX" -- for our up to six VFOs, A as
+    // Thetis' RX1 and B ... F as its RX2). Application settings, read at
+    // each key-down (Hl2Backend::ananRxAudibleOnTx), so not `controls`; both
+    // on by default. The transmitting VFO's receiver is always muted.
+    {
+        auto mkAppChk = [this, connCol3](const QString& text, const QString& key, const QString& tip) {
+            auto* c = new QCheckBox(text);
+            c->setObjectName(key);
+            c->setToolTip(tip);
+            c->setChecked(AppSettings::instance().value(key, QStringLiteral("True")).toString()
+                          == QLatin1String("True"));
+            connect(c, &QCheckBox::toggled, this, [key](bool on) {
+                AppSettings::instance().setValue(key, on ? QStringLiteral("True") : QStringLiteral("False"));
+                AppSettings::instance().save();
+            });
+            connCol3->addWidget(c);
+            return c;
+        };
+        mkAppChk(QStringLiteral("Auto Mute RX B-F on TX"), QStringLiteral("AnanAutoMuteOtherRxOnTx"),
+                 QStringLiteral("Mutes the receivers of VFO B ... F while transmitting.\n"
+                                "Uncheck to keep hearing them -- e.g. to monitor your\n"
+                                "transmit signal, or another band on the RX2 input.\n"
+                                "The transmitting VFO's receiver is always muted."));
+        mkAppChk(QStringLiteral("Auto Mute RX A on VFO B-F TX"), QStringLiteral("AnanAutoMuteRxAOnOtherTx"),
+                 QStringLiteral("Mutes the receiver of VFO A while VFO B ... F transmits.\n"
+                                "Uncheck to continue to hear RX A while transmitting\n"
+                                "on another VFO."));
+    }
     connCol1->addStretch(1);
     connCol2->addStretch(1);
     connCol3->addStretch(1);
