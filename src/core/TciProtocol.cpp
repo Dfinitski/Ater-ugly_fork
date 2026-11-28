@@ -278,6 +278,24 @@ long long TciProtocol::ddsCenterHz(RadioModel* model, const SliceModel* slice)
     return mhzToHz(slice->frequency());
 }
 
+// ANAN fork build 887: TCI's squelch level is in dB (-140 .. 0), the
+// slice's 0-100; and TCI's name of the medium AGC is "normal".
+static int tciSqlDbFromLevel(int level)
+{
+    return static_cast<int>(std::lround(-140.0 + 1.4 * std::clamp(level, 0, 100)));
+}
+
+static int tciSqlLevelFromDb(int db)
+{
+    return static_cast<int>(std::lround((std::clamp(db, -140, 0) + 140) / 1.4));
+}
+
+static QString tciAgcName(const QString& mode)
+{
+    const QString m = mode.toLower();
+    return (m == QLatin1String("med") || m == QLatin1String("medium")) ? QStringLiteral("normal") : m;
+}
+
 // ── Init burst ─────────────────────────────────────────────────────────────
 
 // ANAN fork build 508 (operator's log, 18.11: TciCwSkimmer 0.7.5 set to 192 kHz
@@ -303,8 +321,14 @@ QString TciProtocol::generateInitBurst()
     // state including stream parameters, as ExpertSDR3 does: SDC / CW Skimmer
     // latch settings on READY, so an early READY gives them defaults (notably a
     // wrong iq_samplerate). eesdr-tci imposes no pre-READY grammar.
-    burst += QStringLiteral("vfo_limits:1000,75000000;");
-    burst += ifLimitsLine(m_model);   // build 508
+    // ANAN fork build 887: in ExpertSDR's order (its own sessions, recorded
+    // in Thetis' TCIServer.cs): protocol, device, receive_only, trx_count,
+    // channels_count, vfo_limits, if_limits, modulations_list -- a client may
+    // take the first line to tell whom it talks to. The lines themselves are
+    // as before.
+    burst += QStringLiteral("protocol:ExpertSDR3,2.0;");
+    burst += QStringLiteral("device:AetherSDR;");
+    burst += QStringLiteral("receive_only:false;");
 
     const auto slices = m_model ? m_model->slices() : QList<SliceModel*>{};
     // #4567: with stable bindings, a transient hole (band-change settle
@@ -321,6 +345,8 @@ QString TciProtocol::generateInitBurst()
     // the client and aborts handshake parsing.  Implementation wins
     // over the PDF.
     burst += QStringLiteral("channels_count:2;");
+    burst += QStringLiteral("vfo_limits:1000,75000000;");
+    burst += ifLimitsLine(m_model);   // build 508
 
     // Identity chosen so WSJT-X's TCITransceiver keeps full TX amplitude: it
     // halves samples (K2 = 0.499/0x7FFF vs K1 = 0.999/0x7FFF) only when device is
@@ -328,8 +354,6 @@ QString TciProtocol::generateInitBurst()
     // both. "ExpertSDR3,1.5" also selects WSJT-X's ESDR3 command formats. The
     // RF2K-S whitelist (SunSDR2DX + ExpertSDR2) is not matched; a configurable
     // identity is #2806.
-    burst += QStringLiteral("device:AetherSDR;");
-    burst += QStringLiteral("receive_only:false;");
     burst += QStringLiteral("modulations_list:usb,lsb,cw,cwr,am,sam,fm,nfm,digu,digl,rtty;");
     // Build 323 (operator, 12.11: TciCwSkimmer gets every I/Q frame -- build
     // 321/322 counters -- and still restarts the stream after 5 s; the same
@@ -339,7 +363,6 @@ QString TciProtocol::generateInitBurst()
     // (samples vs floats); 2.0 counts floats, which is what we send. A client
     // told 1.5 may read length 4096 as 4096 I/Q pairs and reject every frame.
     // Our stream frames are the 2.0 layout (channels at word 7), so say 2.0.
-    burst += QStringLiteral("protocol:ExpertSDR3,2.0;");
 
     // ── Phase 2: Current state notifications ──────────────────────────
     // Identical in syntax to the events fired by a live tuning
@@ -401,11 +424,11 @@ QString TciProtocol::generateInitBurst()
                          .arg(trx)
                          .arg(s->receiveSquelchOn() ? "true" : "false");
             burst += QStringLiteral("sql_level:%1,%2;")
-                         .arg(trx).arg(s->receiveSquelchLevel());
+                         .arg(trx).arg(tciSqlDbFromLevel(s->receiveSquelchLevel()));   // build 887: dB
 
             // AGC
             burst += QStringLiteral("agc_mode:%1,%2;")
-                         .arg(trx).arg(s->receiveAgcMode().toLower());
+                         .arg(trx).arg(tciAgcName(s->receiveAgcMode()));   // build 887
 
             // DSP
             burst += QStringLiteral("rx_nb_enable:%1,%2;")
@@ -563,7 +586,7 @@ QString TciProtocol::handleCommand(const QString& cmd)
     if (name == "digu_offset")      return cmdDiguOffset(args, isSet);
     if (name == "set_in_focus")     return cmdSetInFocus();
     if (name == "tx_frequency")     return cmdTxFrequency();
-    if (name == "vfo_limits")       return QStringLiteral("vfo_limits:30000,54000000;");
+    if (name == "vfo_limits")       return QStringLiteral("vfo_limits:1000,75000000;");   // build 887: as the init burst
     if (name == "if_limits")        return ifLimitsLine(m_model);   // build 508
     if (name == "vfo_lock")         return cmdLock(args, isSet);  // alias
 
@@ -1194,20 +1217,24 @@ QString TciProtocol::cmdSqlLevel(const QStringList& args, bool isSet)
     auto* s = sliceForTrx(trx);
     if (!s) return {};
 
+    // ANAN fork build 887: TCI / ExpertSDR / Thetis sql_level is in dB
+    // (-140 .. 0; ExpertSDR's default -80), the slice's squelch 0-100:
+    // linear between them. A positive value is the old 0-100 form.
     if (!isSet) {
         return QStringLiteral("sql_level:%1,%2;")
-                   .arg(trx).arg(s->receiveSquelchLevel());
+                   .arg(trx).arg(tciSqlDbFromLevel(s->receiveSquelchLevel()));
     }
 
     if (args.size() < 2) return {};
     int level = 0;
     if (!argToInt(args, 1, level)) return {};
+    if (level < 0) level = tciSqlLevelFromDb(level);
     auto& pending = (*m_pendingSquelch)[trx];
     pending.level = level;
     queueSquelch(s, trx, pending.on.value_or(s->receiveSquelchOn()), level);
 
     m_pendingNotification = QStringLiteral("sql_level:%1,%2;")
-                                .arg(trx).arg(level);
+                                .arg(trx).arg(tciSqlDbFromLevel(level));
     return {};
 }
 
@@ -1317,17 +1344,27 @@ QString TciProtocol::cmdAgcMode(const QStringList& args, bool isSet)
 
     if (!isSet) {
         return QStringLiteral("agc_mode:%1,%2;")
-                   .arg(trx).arg(s->receiveAgcMode().toLower());
+                   .arg(trx).arg(tciAgcName(s->receiveAgcMode()));
     }
 
     if (args.size() < 2) return {};
-    QString mode = args[1].toLower();
+    // ANAN fork build 887: the TCI / ExpertSDR / Thetis names (Thetis
+    // tciModeToAgcMode): normal / med / medium = med, off / fixd / fixed =
+    // off, custom = med; "normal" was passed on as a mode name and not set.
+    QString mode = args[1].trimmed().toLower();
+    if (mode == QLatin1String("normal") || mode == QLatin1String("medium") || mode == QLatin1String("custom"))
+        mode = QStringLiteral("med");
+    else if (mode == QLatin1String("fixd") || mode == QLatin1String("fixed"))
+        mode = QStringLiteral("off");
+    else if (mode != QLatin1String("off") && mode != QLatin1String("long") && mode != QLatin1String("slow")
+             && mode != QLatin1String("med") && mode != QLatin1String("fast"))
+        return {};
     // Map TCI AGC names to FlexRadio: off, slow, med, fast
     QMetaObject::invokeMethod(s, [s, mode]() { s->setAgcMode(mode); },
                               Qt::QueuedConnection);
 
     m_pendingNotification = QStringLiteral("agc_mode:%1,%2;")
-                                .arg(trx).arg(mode);
+                                .arg(trx).arg(tciAgcName(mode));
     return {};
 }
 
@@ -1798,28 +1835,60 @@ QString TciProtocol::cmdRxChannelEnable(const QStringList& args, bool isSet)
     return {};
 }
 
-QString TciProtocol::cmdRxVolume(const QStringList& args, bool isSet)
+QString TciProtocol::cmdRxVolume(const QStringList& args, bool /*isSet*/)
 {
-    // Per-receiver volume — maps to slice audioGain
+    // ANAN fork build 887 (operator, 28.11: "TCI works a bit wrong, and
+    // some programs do not connect at all"). TCI / ExpertSDR / Thetis:
+    // rx_volume:trx,channel,dB (-60 .. 0); a GET is rx_volume:trx,channel;
+    // (Thetis TCIServer.cs handleRxVolume). The old form read the second
+    // field as a percent -- a client's GET "rx_volume:0,0;" set receiver A's
+    // volume to 0. Channel 1 is the receiver's sub receiver (A' / B') when
+    // there is one. The old "rx_volume:trx,percent" (a percent above 1, which
+    // a channel number cannot be) is still accepted.
     if (args.isEmpty()) return {};
     int trx = 0;
     if (!argToInt(args, 0, trx)) return {};
-    auto* s = sliceForTrx(trx);
-    if (!s) return {};
+    SliceModel* main = sliceForTrx(trx);
+    if (!main) return {};
 
-    if (!isSet) {
-        return QStringLiteral("rx_volume:%1,%2;")
-                   .arg(trx).arg(static_cast<int>(s->audioGain()));
+    int legacyPct = -1;
+    int channel = 0;
+    if (args.size() >= 2) {
+        int v = 0;
+        if (!argToInt(args, 1, v)) return {};
+        if (args.size() == 2 && v > 1) legacyPct = v;   // old AetherSDR form
+        else channel = v;
+    }
+    if (channel < 0 || channel > 1) return {};
+    if (legacyPct >= 0) {
+        const float gain = static_cast<float>(qBound(0, legacyPct, 100));
+        QMetaObject::invokeMethod(main, [main, gain]() { main->setAudioGain(gain); },
+                                  Qt::QueuedConnection);
+        m_pendingNotification = QStringLiteral("rx_volume:%1,0,%2;")
+                                    .arg(trx).arg(volumeDbFromPercent(static_cast<int>(gain)));
+        return {};
+    }
+    SliceModel* s = main;
+    if (channel == 1 && m_model && (main->sliceId() == 0 || main->sliceId() == 1)) {
+        if (SliceModel* sub = m_model->slice(6 + main->sliceId()))
+            s = sub;
     }
 
-    if (args.size() < 2) return {};
-    int gainPct = 0;
-    if (!argToInt(args, 1, gainPct)) return {};
-    const float gain = static_cast<float>(gainPct);
+    if (args.size() <= 2) {
+        return QStringLiteral("rx_volume:%1,%2,%3;")
+                   .arg(trx).arg(channel)
+                   .arg(volumeDbFromPercent(static_cast<int>(std::lround(s->audioGain()))));
+    }
+
+    double db = 0.0;
+    if (!argToDouble(args, 2, db)) return {};
+    const int pct = volumePercentFromDb(db);
+    const float gain = static_cast<float>(db <= -60.0 ? 0 : pct);
     QMetaObject::invokeMethod(s, [s, gain]() { s->setAudioGain(gain); },
                               Qt::QueuedConnection);
-    m_pendingNotification = QStringLiteral("rx_volume:%1,%2;")
-                                .arg(trx).arg(static_cast<int>(gain));
+    m_pendingNotification = QStringLiteral("rx_volume:%1,%2,%3;")
+                                .arg(trx).arg(channel)
+                                .arg(volumeDbFromPercent(static_cast<int>(gain)));
     return {};
 }
 
@@ -1846,30 +1915,55 @@ QString TciProtocol::cmdRxMute(const QStringList& args, bool isSet)
     return {};
 }
 
-QString TciProtocol::cmdRxBalance(const QStringList& args, bool isSet)
+QString TciProtocol::cmdRxBalance(const QStringList& args, bool /*isSet*/)
 {
     // RX audio balance — maps to slice audioPan (0=left, 50=center, 100=right)
+    // ANAN fork build 887: TCI / Thetis rx_balance:trx,channel,value (-40 ..
+    // +40); a GET is rx_balance:trx,channel;. The second field used to be
+    // read as the balance (a GET "rx_balance:0,0;" centred it). The old
+    // "rx_balance:trx,value" (a value other than 0 / 1) is still accepted,
+    // with its old scale (pan - 50).
     if (args.isEmpty()) return {};
     int trx = 0;
     if (!argToInt(args, 0, trx)) return {};
-    auto* s = sliceForTrx(trx);
-    if (!s) return {};
+    SliceModel* main = sliceForTrx(trx);
+    if (!main) return {};
 
-    if (!isSet) {
-        // TCI balance: -40 to +40 (0=center)
-        // FlexRadio: 0–100 (50=center)
-        int tciBalance = s->audioPan() - 50;
-        return QStringLiteral("rx_balance:%1,%2;").arg(trx).arg(tciBalance);
+    int channel = 0;
+    if (args.size() == 2) {
+        int v = 0;
+        if (!argToInt(args, 1, v)) return {};
+        if (v != 0 && v != 1) {   // old AetherSDR form: the balance itself
+            const int flexPan = qBound(0, v + 50, 100);
+            QMetaObject::invokeMethod(main, [main, flexPan]() { main->setAudioPan(flexPan); },
+                                      Qt::QueuedConnection);
+            m_pendingNotification = QStringLiteral("rx_balance:%1,0,%2;")
+                                        .arg(trx).arg(qBound(-40, static_cast<int>(std::lround((flexPan - 50) * 0.8)), 40));
+            return {};
+        }
+        channel = v;
+    } else if (args.size() >= 3) {
+        if (!argToInt(args, 1, channel) || channel < 0 || channel > 1) return {};
+    }
+    SliceModel* s = main;
+    if (channel == 1 && m_model && (main->sliceId() == 0 || main->sliceId() == 1)) {
+        if (SliceModel* sub = m_model->slice(6 + main->sliceId()))
+            s = sub;
     }
 
-    if (args.size() < 2) return {};
-    int tciBalance = 0;  // -40 to +40
-    if (!argToInt(args, 1, tciBalance)) return {};
-    int flexPan = qBound(0, tciBalance + 50, 100);
+    if (args.size() <= 2) {
+        const int tciBalance = qBound(-40, static_cast<int>(std::lround((s->audioPan() - 50) * 0.8)), 40);
+        return QStringLiteral("rx_balance:%1,%2,%3;").arg(trx).arg(channel).arg(tciBalance);
+    }
+
+    double balance = 0.0;
+    if (!argToDouble(args, 2, balance)) return {};
+    balance = std::clamp(balance, -40.0, 40.0);
+    const int flexPan = qBound(0, static_cast<int>(std::lround(50.0 + balance / 0.8)), 100);
     QMetaObject::invokeMethod(s, [s, flexPan]() { s->setAudioPan(flexPan); },
                               Qt::QueuedConnection);
-    m_pendingNotification = QStringLiteral("rx_balance:%1,%2;")
-                                .arg(trx).arg(tciBalance);
+    m_pendingNotification = QStringLiteral("rx_balance:%1,%2,%3;")
+                                .arg(trx).arg(channel).arg(static_cast<int>(std::lround(balance)));
     return {};
 }
 
@@ -1900,17 +1994,22 @@ QString TciProtocol::cmdMonEnable(const QStringList& args, bool /*isSet*/)
 // Global command — see the note above cmdCwMacrosSpeed.
 QString TciProtocol::cmdMonVolume(const QStringList& args, bool /*isSet*/)
 {
+    // ANAN fork build 887: TCI / Thetis mon_volume is in dB (-60 .. 0), as
+    // volume; the monitor gain here is 0-100. A value >= 1 cannot be dB and
+    // is taken as the old percent, as cmdVolume does.
     if (!m_model) return {};
     if (args.isEmpty()) {
         return QStringLiteral("mon_volume:%1;")
-                   .arg(m_model->transmitModel().monGainSb());
+                   .arg(volumeDbFromPercent(m_model->transmitModel().monGainSb()));
     }
-    int vol = 0;
-    if (!argToInt(args, args.size() == 1 ? 0 : 1, vol)) return {};
+    double val = 0.0;
+    if (!argToDouble(args, args.size() == 1 ? 0 : 1, val)) return {};
+    const int vol = (val >= 1.0) ? std::min(static_cast<int>(std::lround(val)), 100)
+                                 : (val <= -60.0 ? 0 : volumePercentFromDb(val));
     QMetaObject::invokeMethod(m_model, [model = m_model, vol]() {
         model->transmitModel().setMonGainSb(vol);
     }, Qt::QueuedConnection);
-    m_pendingNotification = QStringLiteral("mon_volume:%1;").arg(vol);
+    m_pendingNotification = QStringLiteral("mon_volume:%1;").arg(volumeDbFromPercent(vol));
     return {};
 }
 

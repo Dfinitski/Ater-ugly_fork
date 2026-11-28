@@ -3119,8 +3119,12 @@ void TciServer::wireSlice(int trx, SliceModel* slice)
     connect(slice, &SliceModel::audioGainChanged, this, [this, slice](float gain) {
         if (m_clients.isEmpty()) return;
         const int trx = m_trxMap.trxForSlice(m_model, slice);
-        broadcast(QStringLiteral("rx_volume:%1,%2;")
-                      .arg(trx).arg(static_cast<int>(gain)));
+        // ANAN fork build 887: the TCI form, trx,channel,dB (it was
+        // trx,percent -- a client read the percent as the channel).
+        const bool sub = slice->sliceId() == 6 || slice->sliceId() == 7;
+        broadcast(QStringLiteral("rx_volume:%1,%2,%3;")
+                      .arg(trx).arg(sub ? 1 : 0)
+                      .arg(TciProtocol::volumeDbFromPercent(static_cast<int>(std::lround(gain)))));
     });
 
     // DSP / squelch / RIT / XIT *_enable flags → per-slice broadcasts (#4161),
