@@ -1672,8 +1672,9 @@ private:
     // ANAN fork build 881 (Thetis "Auto Mute RX2 on TX" / "Auto Mute RX1 on
     // VFO B TX"): whether receiver ddc stays audible while transmitting. The
     // transmitting receiver never does; receiver A (slice 0) when another VFO
-    // transmits per "Auto Mute RX A on VFO B-F TX"; B ... F per "Auto Mute RX
-    // B-F on TX". Both on by default (every receiver muted, as before).
+    // transmits per "Auto Mute RX A on VFO B-D TX"; B ... D per "Auto Mute RX
+    // B-D on TX" (build 882: receivers A ... D; A' / B' follow A / B). Both on
+    // by default (every receiver muted, as before).
     [[nodiscard]] bool ananRxAudibleOnTx(int ddc) const;
     // Build 881: a receiver that plays (not muted by the operator, not FTX's)
     // stays audible on this transmission.

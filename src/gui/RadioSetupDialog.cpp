@@ -4467,8 +4467,9 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
         "signal with PureSignal off. On the 7000DLE / 8000DLE / G2 the receive\n"
         "band-pass filter is bypassed with it. Off: only while PureSignal is on.");
     // ANAN fork build 881 (operator, 28.11: Thetis' "Auto Mute RX2 on TX"
-    // and "Auto Mute RX1 on VFO B TX" -- for our up to six VFOs, A as
-    // Thetis' RX1 and B ... F as its RX2). Application settings, read at
+    // and "Auto Mute RX1 on VFO B TX" -- for our receivers A ... D, A as
+    // Thetis' RX1 and B ... D as its RX2; build 882: named A-D, the sub
+    // receivers A' / B' follow A / B). Application settings, read at
     // each key-down (Hl2Backend::ananRxAudibleOnTx), so not `controls`; both
     // on by default. The transmitting VFO's receiver is always muted.
     {
@@ -4485,13 +4486,13 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
             connCol3->addWidget(c);
             return c;
         };
-        mkAppChk(QStringLiteral("Auto Mute RX B-F on TX"), QStringLiteral("AnanAutoMuteOtherRxOnTx"),
-                 QStringLiteral("Mutes the receivers of VFO B ... F while transmitting.\n"
+        mkAppChk(QStringLiteral("Auto Mute RX B-D on TX"), QStringLiteral("AnanAutoMuteOtherRxOnTx"),
+                 QStringLiteral("Mutes receivers B ... D (and the sub receiver B') while transmitting.\n"
                                 "Uncheck to keep hearing them -- e.g. to monitor your\n"
                                 "transmit signal, or another band on the RX2 input.\n"
-                                "The transmitting VFO's receiver is always muted."));
-        mkAppChk(QStringLiteral("Auto Mute RX A on VFO B-F TX"), QStringLiteral("AnanAutoMuteRxAOnOtherTx"),
-                 QStringLiteral("Mutes the receiver of VFO A while VFO B ... F transmits.\n"
+                                "The transmitting receiver (and its sub receiver) is always muted."));
+        mkAppChk(QStringLiteral("Auto Mute RX A on VFO B-D TX"), QStringLiteral("AnanAutoMuteRxAOnOtherTx"),
+                 QStringLiteral("Mutes receiver A (and the sub receiver A') while VFO B ... D transmits.\n"
                                 "Uncheck to continue to hear RX A while transmitting\n"
                                 "on another VFO."));
     }

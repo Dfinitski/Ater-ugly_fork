@@ -2968,7 +2968,11 @@ void Hl2Backend::onRadioPttChanged(bool keyed)
 // on TX" (RX2 muted while transmitting; off: heard, e.g. to monitor the own
 // signal) and "Auto Mute RX1 on VFO B TX" (RX1 muted while VFO B transmits),
 // both on by default; the transmitting VFO's receiver is always muted. With
-// up to six VFOs: A is Thetis' RX1, B ... F are its RX2.
+// receivers A ... D: A is Thetis' RX1, B ... D are its RX2 (build 882). The
+// sub receivers A' / B' go with their receiver (subInMix: out of the mix and
+// of the radio speaker when it is muted; their DSP clone takes its AGC
+// hold), as Thetis' RX1 sub receiver with RX1. A receiver PureSignal holds on
+// transmit (P2Transport::heldReceiverMask) gets silence either way.
 bool Hl2Backend::ananRxAudibleOnTx(int ddc) const
 {
     if (ddc < 0 || ddc >= static_cast<int>(m_rx.size()) || ddc == m_txDdc)
@@ -7872,7 +7876,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
             m_unkeyUnmuteTimer->stop();   // a re-key inside the hold cancels it
         }
         // ANAN fork build 881 (operator, 28.11: Thetis' "Auto Mute RX2 on
-        // TX" and "Auto Mute RX1 on VFO B TX", for our up to six VFOs). When
+        // TX" and "Auto Mute RX1 on VFO B TX", for our receivers A ... D). When
         // a receiver stays audible, the over mutes the others one by one
         // (txMuted: out of the mix and of the radio speaker) instead of the
         // receive audio as a whole; released after the hold as the whole one.
