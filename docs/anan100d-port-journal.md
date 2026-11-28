@@ -14918,6 +14918,39 @@ PS — оператор снял (вход ответвителя без PS не
 
 Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
 
+### Сборка 883 — MIDI: недостающие параметры по списку Thetis
+
+Оператор (28.11): пользователи жалуются, что в MIDI чего-то нет. Сравнить с Thetis, недостающее сделать, непонятное спросить.
+
+**Источник:** Thetis `Midi2Cat/Midi2Cat.Data/CatCmdDb.cs`, 242 команды. Сравнение с нашим `registerMidiParams`: 75 параметров, а также моды, диапазоны и полосы TX EQ.
+
+**Добавлено (`MainWindow_Controllers.cpp`, для активного приёмника):**
+- **RX:**
+  - NB2 (Noise Blanker 2) — `setNbKind(Advanced / Off)`;
+  - Noise Blanker Level и APF Bandwidth (0…100);
+  - AGC Auto — наш Auto AGC, как BIN через `AnanUiState::setAgcAuto`, в том числе для суб-приёмников;
+  - AGC Mode Down (обратно к AGC Cycle);
+  - RF Gain (ATT) Knob — шаги RF Gain Up / Down;
+  - Zero Beat (CW) — как кнопка ZB флага.
+- **Filter:** ручки Filter Low / High / Bandwidth / Shift.
+  - Шаг 50 Гц (полоса — по 25 Гц с каждой стороны), полоса не уже 50 Гц, края в пределах ±12 кГц.
+  - Относительная привязка обрабатывается в `relativeAction`, абсолютная — с центром 64.
+- **Frequency:** Tune Up / Down 100 kHz (Thetis «Move VFOA Up/Down 100Khz»).
+- **Slice:** Toggle TX VFO (Cycle TX Slice).
+- **Phone/CW:**
+  - Speech Processor Level (0…100 % от максимума);
+  - CW Break-In;
+  - CWX Macro F1…F12 и CWX Stop (`CwxModel::sendMacro` / `clearBuffer`, с той же проверкой, что у CwxF).
+- **TX:** PureSignal On/Off (`AnanPureSignal::setEnabled`, аплет PS обновляется сам).
+
+**Нет на нашем железе / в программе (не добавлено):** VOX и VOX Gain (`voxControl` нет), DEXP (`hasDownwardExpander = false`), Diversity, VAC, External PA, Audio Amp, Start / Close.
+
+**Вопросы оператору:** VFO A>B / B>A / Swap; Display Average / Peak / Mode; Pan Center; пороги водопада; NR4 Amount; громкость суб-приёмника (Ratio Main/Sub); TX Filter High / Low; Zoom to Band store / recall; Quick Mode save / restore; тип APF.
+
+- Файлы: `src/gui/MainWindow_Controllers.cpp`, `src/core/ForkBuild.h` (883).
+
+Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

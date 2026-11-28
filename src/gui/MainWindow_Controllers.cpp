@@ -30,6 +30,9 @@
 #include "RadioSetupDialog.h"
 #include "UlanziDialMapperDialog.h"
 #include "RxApplet.h"
+#include "PsApplet.h"                              // build 883: MIDI PureSignal
+#include "VfoWidget.h"                             // build 883: MIDI Zero Beat
+#include "core/backends/anan/AnanPureSignal.h"     // build 883
 #include "SpectrumWidget.h"
 #include "PanadapterMessageOverlay.h"
 #include "TitleBar.h"
@@ -1995,6 +1998,51 @@ static void midiRitKnobSteps(SliceModel* s, int steps)
 }
 
 // ANAN fork build 807: the same for XIT.
+// ANAN fork build 883 (operator, 28.11: "users keep saying something is
+// missing in our MIDI -- compare with Thetis"): Thetis' Filter High / Filter
+// Low / FilterBandwidth / Filter Shift knobs, for the active receiver's
+// filter. One detent = 50 Hz (the width: 25 Hz on each side); the passband
+// never narrower than 50 Hz, the edges within +-12 kHz of the carrier.
+enum class MidiFilterKnob { Low, High, Width, Shift };
+static void midiFilterKnobSteps(SliceModel* s, MidiFilterKnob knob, int steps)
+{
+    if (!s || steps == 0)
+        return;
+    constexpr int kStepHz = 50;
+    constexpr int kMinWidthHz = 50;
+    constexpr int kEdgeHz = 12000;
+    int lo = s->filterLow();
+    int hi = s->filterHigh();
+    switch (knob) {
+    case MidiFilterKnob::Low:
+        lo = std::clamp(lo + steps * kStepHz, -kEdgeHz, hi - kMinWidthHz);
+        break;
+    case MidiFilterKnob::High:
+        hi = std::clamp(hi + steps * kStepHz, lo + kMinWidthHz, kEdgeHz);
+        break;
+    case MidiFilterKnob::Width: {
+        const int half = steps * kStepHz / 2;
+        const int centre2 = lo + hi;   // twice the centre, exact
+        int width = std::max(kMinWidthHz, (hi - lo) + 2 * half);
+        width = std::min(width, 2 * kEdgeHz);
+        lo = (centre2 - width) / 2;
+        hi = lo + width;
+        if (lo < -kEdgeHz) { hi += -kEdgeHz - lo; lo = -kEdgeHz; }
+        if (hi > kEdgeHz) { lo -= hi - kEdgeHz; hi = kEdgeHz; }
+        break;
+    }
+    case MidiFilterKnob::Shift: {
+        int d = steps * kStepHz;
+        d = std::clamp(d, -kEdgeHz - lo, kEdgeHz - hi);
+        lo += d;
+        hi += d;
+        break;
+    }
+    }
+    if (lo != s->filterLow() || hi != s->filterHigh())
+        s->setFilterWidth(lo, hi);
+}
+
 static void midiXitKnobSteps(SliceModel* s, int steps)
 {
     constexpr int kXitStepHz = 10;   // VfoWidget's RIT_STEP_HZ (XIT uses it too)
@@ -2150,6 +2198,156 @@ void MainWindow::registerMidiParams()
             const int rx = ananBinauralRx();
             return rx >= 0 && rx <= 1 && AetherSDR::anan::AnanUiState::instance().binaural[rx] ? 1 : 0;
         });
+
+    // ── ANAN fork build 883: what Thetis' MIDI (Midi2Cat) has and we lacked ──
+    reg("rx.nb2Enable", "NB2 (Noise Blanker 2)", "RX", P::Toggle, 0, 1,
+        [this](float v) {
+            if (auto* s = activeSlice())
+                s->setNbKind(v > 0.5f ? AetherSDR::NoiseBlankerKind::Advanced
+                                      : AetherSDR::NoiseBlankerKind::Off);
+        },
+        [this]() -> float {
+            auto* s = activeSlice();
+            return s && s->nbKind() == AetherSDR::NoiseBlankerKind::Advanced ? 1 : 0;
+        });
+    reg("rx.nbLevel", "Noise Blanker Level", "RX", P::Slider, 0, 100,
+        [this](float v) { if (auto* s = activeSlice()) s->setNbLevel(static_cast<int>(std::lround(v))); },
+        [this]() -> float { auto* s = activeSlice(); return s ? s->nbLevel() : 0; });
+    reg("rx.apfLevel", "APF Bandwidth", "RX", P::Slider, 0, 100,
+        [this](float v) { if (auto* s = activeSlice()) s->setApfLevel(static_cast<int>(std::lround(v))); },
+        [this]() -> float { auto* s = activeSlice(); return s ? s->apfLevel() : 0; });
+    // Thetis "RX1 Auto AGC compensation": our Auto AGC (the noise-floor AGC,
+    // the "A" button by AGC-T) of the active receiver; the flag and the RX
+    // applet pick it up from AnanUiState within 250 ms.
+    reg("rx.agcAuto", "AGC Auto", "RX", P::Toggle, 0, 1,
+        [this, ananBinauralRx](float v) {
+            const int rx = ananBinauralRx();
+            if (rx < 0 || rx >= AetherSDR::anan::AnanUiState::kAgcUnits) {
+                showUnsupportedControlNotice();
+                return;
+            }
+            auto& ui = AetherSDR::anan::AnanUiState::instance();
+            ui.setAgcAuto(rx, v > 0.5f, ui.agcNfOffsetDb[rx]);
+        },
+        [ananBinauralRx]() -> float {
+            const int rx = ananBinauralRx();
+            return rx >= 0 && rx < AetherSDR::anan::AnanUiState::kAgcUnits
+                && AetherSDR::anan::AnanUiState::instance().agcAuto[rx] ? 1 : 0;
+        });
+    reg("rx.agcDown", "AGC Mode Down", "RX", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            if (!s)
+                return;
+            static const char* modes[] = {"off", "slow", "med", "fast"};   // as agc_cycle
+            const QString cur = s->receiveAgcMode().toLower();
+            int idx = 0;
+            for (int i = 0; i < 4; ++i)
+                if (cur == QLatin1String(modes[i])) { idx = i; break; }
+            s->setAgcMode(QString::fromLatin1(modes[(idx + 3) % 4]));
+        });
+    // Filter knobs: a relative binding arrives in relativeAction; this is
+    // the absolute fallback (centre 64), as the RIT knob.
+    reg("rx.filterLowKnob", "Filter Low Knob", "Filter", P::Slider, 0, 127,
+        [this](float v) { midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Low, static_cast<int>(v) - 64); });
+    reg("rx.filterHighKnob", "Filter High Knob", "Filter", P::Slider, 0, 127,
+        [this](float v) { midiFilterKnobSteps(activeSlice(), MidiFilterKnob::High, static_cast<int>(v) - 64); });
+    reg("rx.filterWidthKnob", "Filter Bandwidth Knob", "Filter", P::Slider, 0, 127,
+        [this](float v) { midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Width, static_cast<int>(v) - 64); });
+    reg("rx.filterShiftKnob", "Filter Shift Knob", "Filter", P::Slider, 0, 127,
+        [this](float v) { midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Shift, static_cast<int>(v) - 64); });
+    // Thetis "PreAmp Setting": the active panadapter's RF gain (ATT / LNA)
+    // in the steps of the RF Gain Up / Down shortcuts.
+    reg("rx.rfGainKnob", "RF Gain (ATT) Knob", "RX", P::Slider, 0, 127,
+        [this](float v) {
+            const int steps = static_cast<int>(v) - 64;
+            if (auto* a = m_shortcutManager.action(steps > 0 ? "rf_gain_up" : "rf_gain_down")) {
+                for (int i = 0; i < std::abs(steps) && a->handler; ++i)
+                    a->handler();
+            }
+        });
+    reg("rx.zeroBeat", "Zero Beat (CW)", "RX", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            auto* sw = s ? spectrumForSlice(s) : nullptr;
+            if (auto* vfo = sw ? sw->vfoWidget(s->sliceId()) : nullptr)
+                emit vfo->zeroBeatRequested();   // as the flag's ZB button
+        });
+    reg("global.tuneUp100khz", "Tune Up 100 kHz", "Frequency", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            if (!s || !m_radioModel.isConnected())
+                return;
+            if (s->isLocked()) {
+                s->notifyTuneBlockedByLock();
+                return;
+            }
+            applyTuneRequest(s, s->frequency() + 0.1, TuneIntent::IncrementalTune, "midi-100khz");
+        });
+    reg("global.tuneDown100khz", "Tune Down 100 kHz", "Frequency", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            if (!s || !m_radioModel.isConnected())
+                return;
+            if (s->isLocked()) {
+                s->notifyTuneBlockedByLock();
+                return;
+            }
+            applyTuneRequest(s, s->frequency() - 0.1, TuneIntent::IncrementalTune, "midi-100khz");
+        });
+    reg("global.cycleTxSlice", "Toggle TX VFO (Cycle TX Slice)", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            if (auto* a = m_shortcutManager.action("cycle_tx_slice"); a && a->handler)
+                a->handler();
+        });
+    reg("tx.procLevel", "Speech Processor Level", "Phone/CW", P::Slider, 0, 100,
+        [this](float v) {
+            auto& tx = m_radioModel.transmitModel();
+            const int maxLevel = std::max(1, tx.speechProcessorLevelMaximum());
+            tx.setSpeechProcessorLevel(std::clamp(static_cast<int>(std::lround(v * maxLevel / 100.0f)), 0, maxLevel));
+        },
+        [this]() -> float {
+            const auto& tx = m_radioModel.transmitModel();
+            const int maxLevel = std::max(1, tx.speechProcessorLevelMaximum());
+            return 100.0f * tx.speechProcessorLevel() / maxLevel;
+        });
+    reg("cw.breakIn", "CW Break-In", "Phone/CW", P::Toggle, 0, 1,
+        [this](float v) {
+            if (m_radioModel.isConnected())
+                m_radioModel.transmitModel().setCwBreakIn(v > 0.5f);
+        },
+        [this]() -> float { return m_radioModel.transmitModel().cwBreakIn() ? 1 : 0; });
+    reg("tx.psEnable", "PureSignal On/Off", "TX", P::Toggle, 0, 1,
+        [this](float v) {
+            auto* applet = m_appletPanel ? m_appletPanel->psApplet() : nullptr;
+            auto* ps = applet ? applet->pureSignal() : nullptr;
+            if (!ps) {
+                showUnsupportedControlNotice();
+                return;
+            }
+            ps->setEnabled(v > 0.5f);   // the PS applet follows on its refresh
+        },
+        [this]() -> float {
+            auto* applet = m_appletPanel ? m_appletPanel->psApplet() : nullptr;
+            auto* ps = applet ? applet->pureSignal() : nullptr;
+            return ps && ps->settings().enabled ? 1 : 0;
+        });
+    // CWX macros F1 ... F12 and Stop, as the CWX panel's keys (the same gate
+    // as the hardware-button CwxF actions above).
+    for (int i = 1; i <= 12; ++i) {
+        const QByteArray id = QByteArray("cwx.macro") + QByteArray::number(i);
+        const QByteArray name = QByteArray("CWX Macro F") + QByteArray::number(i);
+        reg(id.constData(), name.constData(), "Phone/CW", P::Trigger, 0, 1,
+            [this, i](float) {
+                if (!m_radioModel.hasRadioSideCwKeyer() || !m_radioModel.hasCwTextStoredMacros()) {
+                    showUnsupportedControlNotice();
+                    return;
+                }
+                m_radioModel.cwxModel().sendMacro(i);
+            });
+    }
+    reg("cwx.stop", "CWX Stop", "Phone/CW", P::Trigger, 0, 1,
+        [this](float) { m_radioModel.cwxModel().clearBuffer(); });
 
     reg("rx.squelchEnable", "Squelch Enable", "RX", P::Toggle, 0, 1,
         [this](float v) {
@@ -3225,6 +3423,30 @@ void MainWindow::wireExternalControllers()
         }
         if (paramId == QLatin1String("rx.xitKnob")) {   // build 807
             midiXitKnobSteps(activeSlice(), steps);
+            return;
+        }
+        // Build 883: the filter knobs and the RF gain knob.
+        if (paramId == QLatin1String("rx.filterLowKnob")) {
+            midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Low, steps);
+            return;
+        }
+        if (paramId == QLatin1String("rx.filterHighKnob")) {
+            midiFilterKnobSteps(activeSlice(), MidiFilterKnob::High, steps);
+            return;
+        }
+        if (paramId == QLatin1String("rx.filterWidthKnob")) {
+            midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Width, steps);
+            return;
+        }
+        if (paramId == QLatin1String("rx.filterShiftKnob")) {
+            midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Shift, steps);
+            return;
+        }
+        if (paramId == QLatin1String("rx.rfGainKnob")) {
+            if (auto* a = m_shortcutManager.action(steps > 0 ? "rf_gain_up" : "rf_gain_down")) {
+                for (int i = 0; i < std::abs(steps) && a->handler; ++i)
+                    a->handler();
+            }
             return;
         }
         if (paramId == QLatin1String("global.panZoomKnob")) {   // build 839
