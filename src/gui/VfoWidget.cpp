@@ -7317,6 +7317,23 @@ void VfoWidget::updateFilterHighlight()
     }
 }
 
+// ANAN fork build 886: CAT's filter presets (SmartCatProtocol GuiHooks).
+bool VfoWidget::catPressFilterPreset(int index)
+{
+    if (index < 0 || index >= m_filterBtns.size() || !m_filterBtns[index])
+        return false;
+    m_filterBtns[index]->click();
+    return true;
+}
+
+int VfoWidget::catLitFilterPreset() const
+{
+    for (int i = 0; i < m_filterBtns.size(); ++i)
+        if (m_filterBtns[i] && m_filterBtns[i]->isChecked())
+            return i;
+    return -1;
+}
+
 void VfoWidget::applyFilterPreset(int widthHz)
 {
     if (!m_slice) return;

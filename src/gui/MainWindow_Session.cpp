@@ -61,6 +61,9 @@
 #include "SMeterWidget.h"
 #include "core/ThemeManager.h"
 #include "SpectrumWidget.h"
+#include "VfoWidget.h"                // build 886: CAT filter presets
+#include "core/SmartCatProtocol.h"    // build 886
+#include "models/BandDefs.h"          // build 886
 #include "TitleBar.h"
 #include "UpdatesWindow.h"
 #include "core/AppSettings.h"
@@ -87,6 +90,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QPointer>
+#include <cstring>   // build 886: std::strcmp (CAT band step)
 #include <QThread>
 #include <QTimer>
 
@@ -2830,6 +2834,74 @@ void MainWindow::wirePanLifecycle()
 
 void MainWindow::wireCatPorts()
 {
+    // ANAN fork build 886 (operator, 28.11): CAT band down / up and filter
+    // presets, through the same paths as the band buttons and the flag's
+    // filter buttons. All CAT runs on this (the GUI) thread.
+    {
+        QPointer<MainWindow> self(this);
+        SmartCatProtocol::GuiHooks hooks;
+        hooks.bandStep = [self](int sliceId, int direction) -> bool {
+            if (!self || !self->m_radioModel.isConnected())
+                return false;
+            SliceModel* s = self->m_radioModel.slice(sliceId);
+            if (!s)
+                return false;
+            if (s->isLocked()) {
+                s->notifyTuneBlockedByLock();
+                return false;
+            }
+            // 160 ... 6 m, as Thetis' band buttons on an HF radio.
+            static constexpr const char* kCatBands[] = {
+                "160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m"};
+            constexpr int kCount = static_cast<int>(sizeof(kCatBands) / sizeof(kCatBands[0]));
+            const BandDef* defs[kCount] = {};
+            for (int i = 0; i < kCount; ++i) {
+                for (const BandDef& b : kBands) {
+                    if (std::strcmp(b.name, kCatBands[i]) == 0) {
+                        defs[i] = &b;
+                        break;
+                    }
+                }
+                if (!defs[i])
+                    return false;
+            }
+            const double f = s->frequency();
+            int cur = -1;
+            for (int i = 0; i < kCount && cur < 0; ++i)
+                if (f >= defs[i]->lowMhz && f <= defs[i]->highMhz)
+                    cur = i;
+            int next = 0;
+            if (cur >= 0) {
+                next = (cur + direction + kCount) % kCount;
+            } else {
+                // Outside the bands: the next band edge in that direction.
+                next = direction > 0 ? 0 : kCount - 1;
+                for (int i = 0; i < kCount; ++i) {
+                    const int j = direction > 0 ? i : kCount - 1 - i;
+                    if (direction > 0 ? defs[j]->lowMhz > f : defs[j]->highMhz < f) {
+                        next = j;
+                        break;
+                    }
+                }
+            }
+            self->selectBand(s->panId(), QString::fromLatin1(defs[next]->name),
+                             defs[next]->defaultFreqMhz, QString::fromLatin1(defs[next]->defaultMode));
+            return true;
+        };
+        hooks.filterPreset = [self](int sliceId, int setIndex) -> int {
+            if (!self)
+                return -2;
+            SliceModel* s = self->m_radioModel.slice(sliceId);
+            SpectrumWidget* sw = s ? self->spectrumForSlice(s) : nullptr;
+            VfoWidget* vfo = sw ? sw->vfoWidget(sliceId) : nullptr;
+            if (!vfo)
+                return -2;
+            if (setIndex < 0)
+                return vfo->catLitFilterPreset();
+            return vfo->catPressFilterPreset(setIndex) ? setIndex : -1;
+        };
+        SmartCatProtocol::setGuiHooks(hooks);
+    }
     // ── Unified CAT ports (kCatPorts slots, configured from settings) ───────────
     // Migrate old dual-server settings to the new per-port schema on first run.
     migrateCatSettings();

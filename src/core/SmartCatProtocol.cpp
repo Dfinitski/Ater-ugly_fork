@@ -139,6 +139,47 @@ SmartCatProtocol::~SmartCatProtocol()
         teardownSplit();
 }
 
+// ── GUI hooks (build 886) ───────────────────────────────────────────────────
+
+static SmartCatProtocol::GuiHooks& catGuiHooks()
+{
+    static SmartCatProtocol::GuiHooks hooks;
+    return hooks;
+}
+
+void SmartCatProtocol::setGuiHooks(const GuiHooks& hooks)
+{
+    catGuiHooks() = hooks;
+}
+
+// BD / BU, ZZBD / ZZBU: VFO A one band down / up (Thetis BandDown / BandUp).
+QString SmartCatProtocol::bandStep(int direction)
+{
+    SliceModel* a = sliceA();
+    const auto& hook = catGuiHooks().bandStep;
+    if (!a || !hook || !hook(a->sliceId(), direction))
+        return "?;";
+    return {};
+}
+
+// ZZFI / ZZFJ (Thetis): the filter preset of VFO A / B -- the flag's preset
+// buttons, 00 = the first. Read: the lit one, 10 (Thetis VAR1) for a filter
+// that is none of them.
+QString SmartCatProtocol::thetisFilterPreset(SliceModel* s, const QString& name, const QString& arg)
+{
+    const auto& hook = catGuiHooks().filterPreset;
+    if (!s || !hook) return "?;";
+    if (arg.isEmpty()) {
+        const int i = hook(s->sliceId(), -1);
+        if (i < -1) return "?;";
+        return name + QString::number(i < 0 ? 10 : std::min(i, 99)).rightJustified(2, '0') + ";";
+    }
+    bool ok = false;
+    const int idx = arg.toInt(&ok);
+    if (arg.size() != 2 || !ok || idx < 0) return "?;";
+    return hook(s->sliceId(), idx) == idx ? QString() : QStringLiteral("?;");
+}
+
 // ── Slice accessors ─────────────────────────────────────────────────────────
 
 SliceModel* SmartCatProtocol::sliceA() const
@@ -296,6 +337,8 @@ QString SmartCatProtocol::processCommandImpl(const QString& cmd)
         if (name == "ID") return cmdID();
         if (name == "PS") return arg.isEmpty() ? cmdPS() : QString();   // build 885: a set has no answer
         if (name == "PR") return cmdPR(arg);   // build 885: speech processor
+        if (name == "BD") return arg.isEmpty() ? bandStep(-1) : QStringLiteral("?;");   // build 886
+        if (name == "BU") return arg.isEmpty() ? bandStep(+1) : QStringLiteral("?;");
         if (name == "RA") return cmdRA(arg);
         if (name == "RL") return cmdRL(arg);
         if (name == "RM") return cmdRM(arg);
@@ -2092,6 +2135,11 @@ QString SmartCatProtocol::processThetisZZ(const QString& name, const QString& ar
         return {};
     }
     if (name == "ZZCP") return relabel(cmdPR(arg), 2);   // compander = our speech processor
+    // Build 886: band down / up, filter presets.
+    if (name == "ZZBD") return arg.isEmpty() ? bandStep(-1) : QStringLiteral("?;");
+    if (name == "ZZBU") return arg.isEmpty() ? bandStep(+1) : QStringLiteral("?;");
+    if (name == "ZZFI") return thetisFilterPreset(a, name, arg);
+    if (name == "ZZFJ") return thetisFilterPreset(sliceB(), name, arg);
     if (name == "ZZCS") {   // CW speed, 2 digits
         TransmitModel& tx = m_model->transmitModel();
         if (arg.isEmpty()) return "ZZCS" + QString::number(std::clamp(tx.cwSpeed(), 0, 99)).rightJustified(2, '0') + ";";

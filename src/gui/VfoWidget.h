@@ -61,6 +61,11 @@ public:
 #endif
 
     void setSlice(SliceModel* slice);
+    // ANAN fork build 886 (CAT ZZFI / ZZFJ): the filter preset buttons --
+    // how many, press one (as a click), and which one is lit (-1 none).
+    int catFilterPresetCount() const { return static_cast<int>(m_filterBtns.size()); }
+    bool catPressFilterPreset(int index);
+    int catLitFilterPreset() const;
     void setAntennaList(const QStringList& ants);
     void setTransmitModel(TransmitModel* txModel);
     void setRadioModel(RadioModel* radioModel);

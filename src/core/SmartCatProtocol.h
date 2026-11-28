@@ -3,6 +3,8 @@
 #include <QString>
 #include "TxCoordinator.h"
 
+#include <functional>
+
 namespace AetherSDR {
 
 class RadioModel;
@@ -27,6 +29,19 @@ public:
     SmartCatProtocol& operator=(const SmartCatProtocol&) = delete;
 
     QString processCommand(const QString& cmd);
+
+    // ANAN fork build 886: what CAT reaches only through the GUI -- set by
+    // MainWindow (all CAT runs on the GUI thread, CatPort). bandStep: the
+    // slice one amateur band up (+1) or down (-1), with the band memory, as
+    // the band buttons; false = not done. filterPreset: setIndex >= 0 presses
+    // the slice flag's filter preset button of that index (returns it, or -1
+    // when there is no such button); setIndex < 0 returns the lit preset's
+    // index, -1 for none (a variable filter), -2 when there is no flag.
+    struct GuiHooks {
+        std::function<bool(int sliceId, int direction)> bandStep;
+        std::function<int(int sliceId, int setIndex)> filterPreset;
+    };
+    static void setGuiHooks(const GuiHooks& hooks);
 
     void setVfoA(int idx)            { m_vfoA = idx; }
     void setVfoB(int idx)            { m_vfoB = idx; }
@@ -186,6 +201,8 @@ private:
     [[nodiscard]] bool kenwoodStrict() const { return !m_flexExtensions || m_thetis; }
     QString kenwoodIF(SliceModel* s, const QString& prefix);
     QString cmdPR(const QString& arg);
+    QString bandStep(int direction);                                  // build 886
+    QString thetisFilterPreset(SliceModel* s, const QString& name, const QString& arg);
     // Thetis ZZ commands (name = "ZZxx", arg = the rest). Unknown -> "?;".
     QString processThetisZZ(const QString& name, const QString& arg);
     QString thetisIF();
