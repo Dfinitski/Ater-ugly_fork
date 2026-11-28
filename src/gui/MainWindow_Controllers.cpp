@@ -2043,6 +2043,25 @@ static void midiFilterKnobSteps(SliceModel* s, MidiFilterKnob knob, int steps)
         s->setFilterWidth(lo, hi);
 }
 
+// Build 884 (operator, 28.11): Thetis' TX Filter High / TX Filter Low knobs.
+// 50 Hz a detent, the passband 100 Hz at least, 0 ... 10 kHz.
+static void midiTxFilterKnobSteps(TransmitModel& tx, bool high, int steps)
+{
+    if (steps == 0)
+        return;
+    constexpr int kStepHz = 50;
+    constexpr int kMinWidthHz = 100;
+    constexpr int kMaxHz = 10000;
+    int lo = tx.txFilterLow();
+    int hi = tx.txFilterHigh();
+    if (high)
+        hi = std::clamp(hi + steps * kStepHz, lo + kMinWidthHz, kMaxHz);
+    else
+        lo = std::clamp(lo + steps * kStepHz, 0, hi - kMinWidthHz);
+    if (lo != tx.txFilterLow() || hi != tx.txFilterHigh())
+        tx.setTxFilter(lo, hi);
+}
+
 static void midiXitKnobSteps(SliceModel* s, int steps)
 {
     constexpr int kXitStepHz = 10;   // VfoWidget's RIT_STEP_HZ (XIT uses it too)
@@ -2348,6 +2367,130 @@ void MainWindow::registerMidiParams()
     }
     reg("cwx.stop", "CWX Stop", "Phone/CW", P::Trigger, 0, 1,
         [this](float) { m_radioModel.cwxModel().clearBuffer(); });
+
+    // ── ANAN fork build 884 (operator's choice from Thetis' list) ─────────
+    // VFO A>B / B>A / Swap: frequency, mode and filter between receivers A
+    // and B (slices 0 / 1), as Thetis' VFO A / B.
+    auto copyVfo = [this](SliceModel* from, SliceModel* to) {
+        if (!from || !to || from == to) {
+            showUnsupportedControlNotice();
+            return;
+        }
+        if (to->isLocked()) {
+            to->notifyTuneBlockedByLock();
+            return;
+        }
+        const double mhz = from->frequency();
+        const QString mode = from->mode();
+        const int lo = from->filterLow();
+        const int hi = from->filterHigh();
+        if (to->mode() != mode)
+            to->setMode(mode);
+        if (to->filterLow() != lo || to->filterHigh() != hi)
+            to->setFilterWidth(lo, hi);
+        applyTuneRequest(to, mhz, TuneIntent::AbsoluteJump, "midi-vfo-copy");
+    };
+    reg("global.vfoAtoB", "VFO A > B", "Slice", P::Trigger, 0, 1,
+        [this, copyVfo](float) { copyVfo(m_radioModel.slice(0), m_radioModel.slice(1)); });
+    reg("global.vfoBtoA", "VFO B > A", "Slice", P::Trigger, 0, 1,
+        [this, copyVfo](float) { copyVfo(m_radioModel.slice(1), m_radioModel.slice(0)); });
+    reg("global.vfoSwap", "VFO Swap (A <> B)", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            SliceModel* a = m_radioModel.slice(0);
+            SliceModel* b = m_radioModel.slice(1);
+            if (!a || !b) {
+                showUnsupportedControlNotice();
+                return;
+            }
+            if (a->isLocked() || b->isLocked()) {
+                (a->isLocked() ? a : b)->notifyTuneBlockedByLock();
+                return;
+            }
+            const double aMhz = a->frequency(), bMhz = b->frequency();
+            const QString aMode = a->mode(), bMode = b->mode();
+            const int aLo = a->filterLow(), aHi = a->filterHigh();
+            const int bLo = b->filterLow(), bHi = b->filterHigh();
+            if (aMode != bMode) {
+                a->setMode(bMode);
+                b->setMode(aMode);
+            }
+            if (aLo != bLo || aHi != bHi) {
+                a->setFilterWidth(bLo, bHi);
+                b->setFilterWidth(aLo, aHi);
+            }
+            applyTuneRequest(a, bMhz, TuneIntent::AbsoluteJump, "midi-vfo-swap");
+            applyTuneRequest(b, aMhz, TuneIntent::AbsoluteJump, "midi-vfo-swap");
+        });
+    // Quick Mode Save / Restore: the active receiver's frequency, mode and
+    // filter, one memory, kept across restarts ("AnanMidiQuickSave").
+    reg("global.quickSave", "Quick Mode Save", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            if (!s)
+                return;
+            AppSettings::instance().setValue(QStringLiteral("AnanMidiQuickSave"),
+                QStringLiteral("%1;%2;%3;%4").arg(s->frequency(), 0, 'f', 6).arg(s->mode())
+                    .arg(s->filterLow()).arg(s->filterHigh()));
+            AppSettings::instance().save();
+        });
+    reg("global.quickRestore", "Quick Mode Restore", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            const QStringList f = AppSettings::instance()
+                .value(QStringLiteral("AnanMidiQuickSave")).toString().split(QLatin1Char(';'));
+            if (!s || f.size() != 4)
+                return;
+            bool ok = false;
+            const double mhz = f[0].toDouble(&ok);
+            if (!ok || mhz <= 0.0)
+                return;
+            if (s->isLocked()) {
+                s->notifyTuneBlockedByLock();
+                return;
+            }
+            if (!f[1].isEmpty() && s->mode() != f[1])
+                s->setMode(f[1]);
+            bool okLo = false, okHi = false;
+            const int lo = f[2].toInt(&okLo);
+            const int hi = f[3].toInt(&okHi);
+            if (okLo && okHi && hi > lo)
+                s->setFilterWidth(lo, hi);
+            applyTuneRequest(s, mhz, TuneIntent::AbsoluteJump, "midi-quick-restore");
+        });
+    // Pan Center: the active receiver's panadapter centred on its frequency.
+    reg("global.panCenter", "Pan Center", "Display", P::Trigger, 0, 1,
+        [this](float) {
+            auto* s = activeSlice();
+            if (s && !s->panId().isEmpty())
+                m_radioModel.requestPanCenter(s->panId(), s->frequency());
+        });
+    // Sub receiver volume (Thetis "Ratio Main Sub Rx"): A' for receiver A,
+    // B' for B, or the active sub receiver itself.
+    const auto subOfActive = [this]() -> SliceModel* {
+        auto* s = activeSlice();
+        if (!s)
+            return nullptr;
+        if (s->sliceId() == 6 || s->sliceId() == 7)
+            return s;
+        if (s->sliceId() == 0 || s->sliceId() == 1)
+            return m_radioModel.slice(6 + s->sliceId());
+        return nullptr;
+    };
+    reg("rx.subVolume", "Sub RX Volume (A' / B')", "RX", P::Slider, 0, 200,
+        [this, subOfActive](float v) {
+            if (auto* sub = subOfActive()) {
+                AetherSDR::SplitAudioOperatorEdit op;   // as rx.afGain
+                sub->setAudioGain(v);
+            } else {
+                showUnsupportedControlNotice();
+            }
+        },
+        [subOfActive]() -> float { auto* sub = subOfActive(); return sub ? sub->audioGain() : 0; });
+    // TX filter edges: a relative binding in relativeAction, else centre 64.
+    reg("tx.filterLowKnob", "TX Filter Low Knob", "TX", P::Slider, 0, 127,
+        [this](float v) { midiTxFilterKnobSteps(m_radioModel.transmitModel(), false, static_cast<int>(v) - 64); });
+    reg("tx.filterHighKnob", "TX Filter High Knob", "TX", P::Slider, 0, 127,
+        [this](float v) { midiTxFilterKnobSteps(m_radioModel.transmitModel(), true, static_cast<int>(v) - 64); });
 
     reg("rx.squelchEnable", "Squelch Enable", "RX", P::Toggle, 0, 1,
         [this](float v) {
@@ -3440,6 +3583,14 @@ void MainWindow::wireExternalControllers()
         }
         if (paramId == QLatin1String("rx.filterShiftKnob")) {
             midiFilterKnobSteps(activeSlice(), MidiFilterKnob::Shift, steps);
+            return;
+        }
+        if (paramId == QLatin1String("tx.filterLowKnob")) {   // build 884
+            midiTxFilterKnobSteps(m_radioModel.transmitModel(), false, steps);
+            return;
+        }
+        if (paramId == QLatin1String("tx.filterHighKnob")) {
+            midiTxFilterKnobSteps(m_radioModel.transmitModel(), true, steps);
             return;
         }
         if (paramId == QLatin1String("rx.rfGainKnob")) {

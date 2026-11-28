@@ -14951,6 +14951,23 @@ PS — оператор снял (вход ответвителя без PS не
 
 Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
 
+### Сборка 884 — MIDI: VFO A>B / B>A / Swap, Quick Mode Save / Restore, Pan Center, Sub RX Volume, TX Filter
+
+Выбор оператора из вопросов 883: VFO A>B / B>A, VFO Swap, Quick Mode Save / Restore, Pan Center, громкость A′ / B′, TX Filter High / Low. Не нужны: Display Average / Peak, пороги водопада, NR4 Amount.
+
+**Сделано (`MainWindow_Controllers.cpp`):**
+- **VFO A > B / VFO B > A** (Slice): частота, мода и фильтр приёмника A (слайс 0) переносятся в B (слайс 1) и обратно, как VFO A / B в Thetis.
+  - Сначала мода, затем фильтр, затем частота (`applyTuneRequest`, `AbsoluteJump`).
+  - Если приёмник-получатель заблокирован — уведомление о блокировке. Если второго приёмника нет — «не поддерживается».
+- **VFO Swap (A <> B):** обмен частотой, модой и фильтром.
+- **Quick Mode Save / Restore:** частота, мода и фильтр активного приёмника в одной ячейке `AnanMidiQuickSave` (сохраняется между запусками). Restore ставит их на активный приёмник.
+- **Pan Center** (Display): панорама активного приёмника по центру его частоты (`RadioModel::requestPanCenter`).
+- **Sub RX Volume (A′ / B′)** (RX, 0…200, как AF Gain): громкость суб-приёмника активного — A′ для A, B′ для B, или самого активного, если это суб-приёмник.
+- **TX Filter Low / High Knob** (TX): края фильтра передачи, 50 Гц за щелчок, полоса не уже 100 Гц, 0…10 кГц (`TransmitModel::setTxFilter`). Относительная привязка обрабатывается в `relativeAction`, абсолютная — с центром 64.
+- Файлы: `src/gui/MainWindow_Controllers.cpp`, `src/core/ForkBuild.h` (884).
+
+Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
