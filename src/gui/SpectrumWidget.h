@@ -1022,6 +1022,8 @@ public:
     void setSpotFontSize(int px) { m_spotFontSize = px; markOverlayDirty(); }
     void setSpotMaxLevels(int n) { m_spotMaxLevels = n; markOverlayDirty(); }
     void setSpotStartPct(int pct) { m_spotStartPct = pct; markOverlayDirty(); }
+    // ANAN fork: spot rows fill the spectrum height instead of a fixed count.
+    void setSpotAutoLevels(bool on) { m_spotAutoLevels = on; markOverlayDirty(); }
     void setSpotOverrideColors(bool on) { m_spotOverrideColors = on; markOverlayDirty(); }
     void setSpotOverrideBg(bool on) { m_spotOverrideBg = on; markOverlayDirty(); }
     void setSpotShowLines(bool on) { m_spotShowLines = on; markOverlayDirty(); }
@@ -2468,6 +2470,7 @@ private:
     int  m_spotFontSize{16};
     int  m_spotMaxLevels{3};
     int  m_spotStartPct{50};      // % down from top of spectrum
+    bool m_spotAutoLevels{false}; // ANAN fork: rows fill the spectrum height
     bool   m_spotOverrideColors{false};
     bool   m_spotOverrideBg{true};
     bool   m_spotShowLines{true};

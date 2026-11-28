@@ -19239,7 +19239,14 @@ void SpectrumWidget::drawSpotMarkers(QPainter& p, const QRect& specRect)
     // Each label occupies th + kSpotLabelGap of vertical space once the
     // collision-nudge gap is included, so m_spotMaxLevels keeps meaning
     // "this many labels stack" rather than shrinking by the gap factor.
-    const int maxBottom = startY + (th + kSpotLabelGap) * m_spotMaxLevels;
+    // Fill mode (ANAN fork): as many rows as fit between the start position
+    // and the bottom of the spectrum, leaving one row for the "+N" badge.
+    int spotLevels = m_spotMaxLevels;
+    if (m_spotAutoLevels) {
+        const int room = specRect.bottom() - 4 - th - startY;
+        spotLevels = std::max(1, room / (th + kSpotLabelGap));
+    }
+    const int maxBottom = startY + (th + kSpotLabelGap) * spotLevels;
 
     // Track label positions to avoid overlap and for click detection
     QVector<QRect> placed;

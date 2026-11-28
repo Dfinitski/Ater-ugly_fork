@@ -863,6 +863,7 @@ void MainWindow::buildMenuBar()
                 sw->setSpotFontSize(fontSize);
                 sw->setSpotMaxLevels(levels);
                 sw->setSpotStartPct(position);
+                sw->setSpotAutoLevels(s.value("AnanSpotsAutoLevels", "False").toString() == "True");
                 sw->setSpotOverrideColors(override);
                 sw->setSpotOverrideBg(s.value("IsSpotsOverrideBackgroundColorsEnabled", "True").toString() == "True");
                 sw->setSpotColor(spotColor);

@@ -5566,6 +5566,7 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
         sw->setSpotFontSize(s.value("SpotFontSize", "16").toInt());
         sw->setSpotMaxLevels(s.value("SpotsMaxLevel", "3").toInt());
         sw->setSpotStartPct(s.value("SpotsStartingHeightPercentage", "50").toInt());
+        sw->setSpotAutoLevels(s.value("AnanSpotsAutoLevels", "False").toString() == "True");
         sw->setSpotOverrideColors(s.value("IsSpotsOverrideColorsEnabled", "False").toString() == "True");
         sw->setSpotOverrideBg(s.value("IsSpotsOverrideBackgroundColorsEnabled", "True").toString() == "True");
         sw->setSpotColor(QColor(s.value("SpotsOverrideColor", "#FFFF00").toString()));

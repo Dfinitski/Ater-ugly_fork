@@ -2692,6 +2692,7 @@ void DxClusterDialog::buildDisplayTab(QTabWidget* tabs)
     bool spotLines        = s.value("IsSpotsLinesEnabled", "True").toString() == "True";
     int levels            = s.value("SpotsMaxLevel", 3).toInt();
     int position          = s.value("SpotsStartingHeightPercentage", 50).toInt();
+    bool autoLevels       = s.value("AnanSpotsAutoLevels", "False").toString() == "True";
     int fontSize          = s.value("SpotFontSize", 16).toInt();
     int lifetimeSec       = s.value("DxClusterSpotLifetimeSec", 0).toInt();
     if (lifetimeSec <= 0)
@@ -2853,6 +2854,26 @@ void DxClusterDialog::buildDisplayTab(QTabWidget* tabs)
         levelsValue->setText(QString::number(v));
         save("SpotsMaxLevel", QString::number(v));
     });
+    // ANAN fork: rows fill the spectrum height from Position down; the
+    // fixed Levels count is ignored while this is on.
+    auto* autoLevelsBtn = new QPushButton("Fill");
+    autoLevelsBtn->setCheckable(true);
+    autoLevelsBtn->setChecked(autoLevels);
+    autoLevelsBtn->setFixedWidth(60);
+    autoLevelsBtn->setFixedHeight(22);
+    autoLevelsBtn->setToolTip(
+        "Use every row that fits between Position and the bottom of the\n"
+        "spectrum, so a taller panadapter shows more spot rows.\n"
+        "Levels is ignored while this is on.");
+    levelsSlider->setEnabled(!autoLevels);
+    levelsValue->setEnabled(!autoLevels);
+    connect(autoLevelsBtn, &QPushButton::toggled, this,
+            [levelsSlider, levelsValue, save](bool on) {
+        levelsSlider->setEnabled(!on);
+        levelsValue->setEnabled(!on);
+        save("AnanSpotsAutoLevels", on ? "True" : "False");
+    });
+    levelsRow->addWidget(autoLevelsBtn);
     grid->addLayout(levelsRow, row++, 1);
 
     // ── Position slider ─────────────────────────────────────────────────
