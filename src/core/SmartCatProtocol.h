@@ -178,6 +178,14 @@ private:
     QString splitCommand(const QString& prefix, const QString& arg);
 
     QString processCommandImpl(const QString& cmd);
+    // ANAN fork build 885 (operator, 28.11: "users sometimes report CAT
+    // errors -- go through the TS-2000 dialect, then Thetis'"): the TS-2000
+    // and Thetis dialects answer the Kenwood commands in the Kenwood formats
+    // Thetis itself uses (CATCommands.cs / CATStructs.xml); the Flex dialect
+    // keeps the SmartSDR CAT ones.
+    [[nodiscard]] bool kenwoodStrict() const { return !m_flexExtensions || m_thetis; }
+    QString kenwoodIF(SliceModel* s, const QString& prefix);
+    QString cmdPR(const QString& arg);
     // Thetis ZZ commands (name = "ZZxx", arg = the rest). Unknown -> "?;".
     QString processThetisZZ(const QString& name, const QString& arg);
     QString thetisIF();

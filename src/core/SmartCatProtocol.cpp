@@ -6,6 +6,7 @@
 #include "models/CwxModel.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace AetherSDR {
 
@@ -257,7 +258,7 @@ QString SmartCatProtocol::processCommandImpl(const QString& cmd)
         if (name == "FB") return cmdFB(arg);
         if (name == "FW") return cmdFW(arg);
         if (name == "MD") return cmdMD(arg);
-        if (name == "IF") return cmdIF();
+        if (name == "IF") return kenwoodStrict() ? kenwoodIF(sliceA(), QStringLiteral("IF")) : cmdIF();
         if (name == "AI") {
             // AI query — report state; session handles wiring
             if (arg.isEmpty())
@@ -284,12 +285,17 @@ QString SmartCatProtocol::processCommandImpl(const QString& cmd)
         if (name == "NL") return cmdNL(arg);
         if (name == "NR") return cmdNR(arg);
         if (name == "NT") return cmdNT(arg);
-        if (name == "OI") return cmdOI();
+        if (name == "OI") {
+            if (!kenwoodStrict()) return cmdOI();
+            SliceModel* b = sliceB();
+            return kenwoodIF(b ? b : sliceA(), QStringLiteral("OI"));   // build 885
+        }
         if (name == "PA") return cmdPA(arg);
         if (name == "TX") return cmdTX(arg);
         if (name == "RX") return cmdRX();
         if (name == "ID") return cmdID();
-        if (name == "PS") return cmdPS();
+        if (name == "PS") return arg.isEmpty() ? cmdPS() : QString();   // build 885: a set has no answer
+        if (name == "PR") return cmdPR(arg);   // build 885: speech processor
         if (name == "RA") return cmdRA(arg);
         if (name == "RL") return cmdRL(arg);
         if (name == "RM") return cmdRM(arg);
@@ -353,6 +359,14 @@ QString SmartCatProtocol::cmdFB(const QString& arg)
     // No VFO B → "?;" (do NOT fall back to VFO A). The old VFO-A fallback reported
     // VFO A's frequency for FB while ZZME returned "?;"; that contradiction broke
     // controllers' VFO sync (#3633).
+    // ANAN fork build 885: the plain TS-2000 dialect (no ZZ commands, so no
+    // ZZME to contradict) answers a READ with VFO A, as a TS-2000 whose VFO
+    // B is not set up would; Hamlib's TS-2000 backend reads FB while setting
+    // up and takes "?;" as a fatal error. A set still needs a real VFO B.
+    if (!b && arg.isEmpty() && !m_flexExtensions) {
+        if (SliceModel* a = sliceA())
+            return "FB" + freqField(a->frequency()) + ";";
+    }
     if (!b) return "?;";
     if (arg.isEmpty())
         return "FB" + freqField(b->frequency()) + ";";
@@ -623,9 +637,26 @@ QString SmartCatProtocol::cmdPS()
 
 // ── SM / ZZSM — S-meter (Tier 1: always 0) ──────────────────────────────────
 
-QString SmartCatProtocol::cmdSM(const QString& /*arg*/)
+QString SmartCatProtocol::cmdSM(const QString& arg)
 {
-    return QStringLiteral("SM00000;");
+    // ANAN fork build 885: the receiver's S meter (it was always 0), as
+    // Thetis' SM: "SM<P1><0000-0030>", P1 0 = main (VFO A), 1 = sub (VFO B);
+    // S0 ... S9 = 0 ... 15, then one step per dB over S9, at most 30.
+    const QChar p1 = arg.isEmpty() ? QChar('0') : arg[0];
+    if (arg.size() > 1 || (p1 != QChar('0') && p1 != QChar('1') && p1 != QChar('2')))
+        return "?;";
+    SliceModel* s = (p1 == QChar('1')) ? sliceB() : sliceA();
+    int sm = 0;
+    if (s && m_model) {
+        if (const auto dbm = m_model->meterModel().sLevelForSlice(s->sliceId())) {
+            const double num = std::clamp(static_cast<double>(*dbm), -140.0, -10.0);
+            const double sx = std::max(0.0, (num + 127.0) / 6.0);
+            sm = sx <= 9.0 ? static_cast<int>(sx * 1.6667) : 15 + static_cast<int>(num + 73.0);
+            sm = std::clamp(sm, 0, 30);
+        }
+    }
+    return "SM" + QString(p1 == QChar('2') ? QChar('0') : p1)
+           + QString::number(sm).rightJustified(4, '0') + ";";
 }
 
 QString SmartCatProtocol::cmdZZSM(const QString& /*arg*/)
@@ -668,6 +699,27 @@ static QString zzToAgcMode(const QString& code)
 
 QString SmartCatProtocol::cmdAG(const QString& arg)
 {
+    // ANAN fork build 885: TS-2000 / Thetis -- "AG<P1><000-255>", P1 0 = main
+    // (VFO A), 1 = sub (VFO B); read "AG0;" (or "AG;") -> "AG0nnn;". The AF
+    // gain 0-100 % scaled to 0-255 (Thetis AG: raw / 2.55). The 3-digit
+    // 0-100 form is the SmartSDR CAT one (Flex dialect).
+    if (kenwoodStrict()) {
+        if (arg.size() > 4) return "?;";
+        const QChar p1 = arg.isEmpty() ? QChar('0') : arg[0];
+        if (p1 != QChar('0') && p1 != QChar('1')) return "?;";
+        SliceModel* s = (p1 == QChar('1')) ? sliceB() : sliceA();
+        if (!s) return "?;";
+        if (arg.size() <= 1) {
+            const int raw = std::clamp(static_cast<int>(std::lround(s->audioGain() * 2.55)), 0, 255);
+            return "AG" + QString(p1) + fmt3(raw) + ";";
+        }
+        if (arg.size() != 4) return "?;";
+        bool okRaw = false;
+        const int raw = arg.mid(1).toInt(&okRaw);
+        if (!okRaw || raw < 0 || raw > 255) return "?;";
+        s->setAudioGain(static_cast<float>(std::lround(raw / 2.55)));
+        return {};
+    }
     SliceModel* a = sliceA();
     if (!a) return "?;";
     if (arg.isEmpty())
@@ -787,6 +839,36 @@ QString SmartCatProtocol::cmdGT(const QString& arg)
 {
     SliceModel* a = sliceA();
     if (!a) return "?;";
+    // ANAN fork build 885: three digits in the TS-2000 and Thetis dialects.
+    // Thetis: GT = its ZZGT code (0 fixed, 1 long, 2 slow, 3 med, 4 fast, 5
+    // custom) padded to 3. TS-2000: the AGC time constant 000-020 (Hamlib: 0
+    // off, up to 5 fast, up to 10 medium, slow above).
+    if (m_thetis) {
+        if (arg.isEmpty()) {
+            const QString m = a->agcMode().toLower();
+            const int code = m == "off" ? 0 : m == "long" ? 1 : m == "slow" ? 2 : m == "fast" ? 4 : 3;
+            return "GT" + fmt3(code) + ";";
+        }
+        static const char* kAgc[] = {"off", nullptr, "slow", "med", "fast", nullptr};
+        bool okCode = false;
+        const int v = arg.toInt(&okCode);
+        if (arg.size() != 3 || !okCode || v < 0 || v > 5 || !kAgc[v]) return "?;";
+        a->setAgcMode(QString::fromLatin1(kAgc[v]));
+        return {};
+    }
+    if (!m_flexExtensions) {
+        if (arg.isEmpty()) {
+            const QString m = a->agcMode().toLower();
+            const int tc = m == "off" ? 0 : m == "fast" ? 5 : (m == "slow" || m == "long") ? 20 : 10;
+            return "GT" + fmt3(tc) + ";";
+        }
+        bool okTc = false;
+        const int tc = arg.toInt(&okTc);
+        if (arg.size() != 3 || !okTc || tc < 0 || tc > 20) return "?;";
+        a->setAgcMode(tc == 0 ? QStringLiteral("off") : tc <= 5 ? QStringLiteral("fast")
+                      : tc <= 10 ? QStringLiteral("med") : QStringLiteral("slow"));
+        return {};
+    }
     if (arg.isEmpty())
         return QString("GT%1;").arg(agcModeToZZ(a->agcMode()));
     a->setAgcMode(zzToAgcMode(arg));
@@ -877,6 +959,17 @@ QString SmartCatProtocol::cmdZZMG(const QString& arg)
 
 QString SmartCatProtocol::cmdRG(const QString& arg)
 {
+    // ANAN fork build 885: in the TS-2000 dialect RG is the RF gain (000-255),
+    // not RIT -- a logger reading the RF gain must not set RIT. Not reachable
+    // here: full gain is reported and a set is accepted without effect.
+    // Thetis has no RG (CATStructs.xml): "?;".
+    if (m_thetis) return "?;";
+    if (!m_flexExtensions) {
+        if (arg.isEmpty()) return QStringLiteral("RG255;");
+        bool okRg = false;
+        const int v = arg.toInt(&okRg);
+        return (arg.size() == 3 && okRg && v >= 0 && v <= 255) ? QString() : QStringLiteral("?;");
+    }
     SliceModel* a = sliceA();
     if (!a) return "?;";
     if (arg.isEmpty())
@@ -1099,8 +1192,13 @@ QString SmartCatProtocol::cmdKY(const QString& arg)
         return QString("KY%1;").arg(m_model->cwxActive() ? 1 : 0);
     }
     if (arg.size() < 2) return "?;";
-    // arg[0] is the fixed P1 space; text starts at arg[1], max 24 chars
-    const QString text = arg.mid(1).left(24);
+    // arg[0] is the fixed P1 space; text starts at arg[1], max 24 chars.
+    // ANAN fork build 885: the TS-2000 pads P2 with spaces to 24 characters
+    // (Thetis KY: TrimEnd) -- the padding is not text to send (it keyed up to
+    // 23 word spaces after every message).
+    QString text = arg.mid(1).left(24);
+    while (text.size() > 1 && text.endsWith(QLatin1Char(' ')))
+        text.chop(1);
     if (!m_model->cwTextValidationError(text).isEmpty()) {
         return "?;";
     }
@@ -1271,15 +1369,23 @@ QString SmartCatProtocol::cmdSQ(const QString& arg)
 {
     SliceModel* a = sliceA();
     if (!a) return "?;";
+    // ANAN fork build 885: in the TS-2000 / Thetis dialects the Kenwood
+    // 000-255 is scaled to the slice's squelch level 0-100 (it was taken as
+    // is, so any level above 100 was out of range).
+    const bool scale = kenwoodStrict();
     // Read: SQ; or SQ0; (P1 channel selector only)
-    if (arg.isEmpty() || arg.size() == 1)
-        return QString("SQ0%1;").arg(a->squelchLevel(), 3, 10, QChar('0'));
+    if (arg.isEmpty() || arg.size() == 1) {
+        const int lvl = scale ? std::clamp(static_cast<int>(std::lround(a->squelchLevel() * 2.55)), 0, 255)
+                              : a->squelchLevel();
+        return QString("SQ0%1;").arg(lvl, 3, 10, QChar('0'));
+    }
     // Set: SQP1LLL; — P1 is 1 char (0=main, 1=sub), LLL is 3-digit level
     if (arg.size() < 4) return "?;";
     // arg[0] is the P1 channel selector (ignore, we only have main)
     bool ok;
     int level = arg.mid(1).toInt(&ok);
     if (!ok || level < 0 || level > 255) return "?;";
+    if (scale) level = static_cast<int>(std::lround(level / 2.55));
     a->setSquelch(a->squelchOn(), level);
     return {};
 }
@@ -1459,6 +1565,26 @@ QString SmartCatProtocol::cmdBY(const QString& /*arg*/)
     if (a && a->squelchOn() && a->squelchLevel() == 0)
         busy = 1;  // squelch at 0 means always open = busy
     return QStringLiteral("BY") + QChar('0' + busy) + "0;";
+}
+
+// ── IF / OI in the TS-2000 / Thetis dialects (build 885) ─────────────────────
+// Thetis' IF (CATCommands.cs), the layout Hamlib's TS-2000 backend and the
+// loggers behind it read: VFO 11, step 4 (Thetis' step code), RIT/XIT value
+// sign + 5, RIT, XIT, memory 3, TX, mode 1, FR/FT, scan, split, 4 -- 35.
+// The RIT / XIT state and offset are the receiver's (they were always 0, and
+// the offset field sat one place to the right).
+
+// ── PR — speech processor on/off (build 885; TS-2000 PR, Thetis ZZCP) ───────
+
+QString SmartCatProtocol::cmdPR(const QString& arg)
+{
+    if (!m_model) return "?;";
+    TransmitModel& tx = m_model->transmitModel();
+    if (arg.isEmpty())
+        return QString("PR%1;").arg(tx.speechProcessorEnable() ? 1 : 0);
+    if (arg != "0" && arg != "1") return "?;";
+    tx.setSpeechProcessorEnable(arg == "1");
+    return {};
 }
 
 // ── OI — Opposite IF (VFO B composite status, same format as IF) ─────────────
@@ -1777,6 +1903,29 @@ bool parseThetisInt(const QString& s, int& out)
 
 } // namespace
 
+QString SmartCatProtocol::kenwoodIF(SliceModel* s, const QString& prefix)
+{
+    if (!s) return "?;";
+    QString incr = QStringLiteral("+00000");
+    const QChar rit = s->ritOn() ? '1' : '0';
+    const QChar xit = (!s->ritOn() && s->xitOn()) ? '1' : '0';
+    if (s->ritOn())       incr = ritField(s->ritFreq());
+    else if (s->xitOn())  incr = ritField(s->xitFreq());
+    QString body;
+    body += freqField(s->frequency());                  // 11
+    body += thetisStepCode(s->stepHz());                //  4
+    body += incr;                                       //  6
+    body += rit;                                        //  1
+    body += xit;                                        //  1
+    body += QStringLiteral("000");                      //  3 memory
+    body += m_model->isRadioTransmitting() ? '1' : '0'; //  1
+    body += modeToKenwood(s->mode());                   //  1
+    body += QStringLiteral("00");                       //  2 FR/FT, scan
+    body += m_splitEnabled ? '1' : '0';                 //  1
+    body += QStringLiteral("0000");                     //  4
+    return prefix + body + ";";
+}
+
 QString SmartCatProtocol::thetisIF()
 {
     // CATCommands.cs ZZIF: 36 characters.
@@ -1921,6 +2070,37 @@ QString SmartCatProtocol::processThetisZZ(const QString& name, const QString& ar
         return {};
     }
     if (name == "ZZNA") return relabel(cmdNB(arg), 2);
+    // ANAN fork build 885: Thetis commands a logger / controller sends that
+    // were answered "?;" though the function exists here.
+    if (name == "ZZNB") {   // NB2 (WDSP's second blanker, the flag's NB2)
+        if (!a) return "?;";
+        if (arg.isEmpty()) return onOff(a->nbKind() == AetherSDR::NoiseBlankerKind::Advanced);
+        if (arg != "0" && arg != "1") return "?;";
+        a->setNbKind(arg == "1" ? AetherSDR::NoiseBlankerKind::Advanced : AetherSDR::NoiseBlankerKind::Off);
+        return {};
+    }
+    if (name == "ZZBI") return relabel(cmdZZBI(arg), 4);
+    if (name == "ZZLB") return relabel(cmdZZLB(arg), 4);
+    if (name == "ZZLF") return relabel(cmdZZLF(arg), 4);
+    if (name == "ZZAR" || name == "ZZAS") {   // AGC-T, sign + 3 digits (Thetis -20 ... +120)
+        SliceModel* s = (name == "ZZAR") ? a : sliceB();
+        if (!s) return "?;";
+        if (arg.isEmpty()) return name + thetisSigned(s->agcThreshold(), 4) + ";";
+        int v = 0;
+        if (arg.size() != 4 || !parseThetisInt(arg, v)) return "?;";
+        s->setAgcThreshold(std::clamp(v, 0, 100));
+        return {};
+    }
+    if (name == "ZZCP") return relabel(cmdPR(arg), 2);   // compander = our speech processor
+    if (name == "ZZCS") {   // CW speed, 2 digits
+        TransmitModel& tx = m_model->transmitModel();
+        if (arg.isEmpty()) return "ZZCS" + QString::number(std::clamp(tx.cwSpeed(), 0, 99)).rightJustified(2, '0') + ";";
+        int v = 0;
+        if (arg.size() != 2 || !parseThetisInt(arg, v)
+            || v < m_model->cwTextMinWpm() || v > m_model->cwTextMaxWpm()) return "?;";
+        tx.setCwSpeed(v);
+        return {};
+    }
     if (name == "ZZNR") return relabel(cmdZZNR(arg), 4);
     if (name == "ZZNT") return relabel(cmdNT(arg), 2);
 
