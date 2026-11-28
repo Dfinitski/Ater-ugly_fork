@@ -1328,6 +1328,35 @@ void P2Transport::publishTelemetry()
         t.forwardPowerPeakRaw = t.forwardPowerRaw;
         t.forwardPowerSamples = 1;
     }
+    // ANAN fork build 888 (operator, 28.11: "the radio now sends zeros once
+    // at the end of a transmission, it did not help, the power needle still
+    // jerks"): the counts as the radio sends them, receive included, around
+    // the key and the unkey -- "ms:fwd/rev(window peak fwd/rev)".
+    {
+        const qint64 now = steadyMs();
+        const QString item = QStringLiteral("%1/%2(%3/%4)").arg(m_fwdRaw).arg(m_revRaw)
+                                 .arg(m_fwdPeakWin).arg(m_revPeakWin);
+        if (m_mox != m_ctMox) {
+            if (!m_ctTrace.isEmpty())
+                qCInfo(lcAnanP2T).noquote() << m_ctTrace << "(cut short)";
+            m_ctMox = m_mox;
+            m_ctStartMs = now;
+            m_ctTrace = QStringLiteral("ANAN coupler counts after the %1 (ms: fwd/rev(peak)); before it: %2 --")
+                            .arg(m_mox ? QStringLiteral("MOX on") : QStringLiteral("MOX off"))
+                            .arg(m_ctRxRing.join(QLatin1Char(' ')));
+            m_ctRxRing.clear();
+        }
+        if (!m_ctTrace.isEmpty()) {
+            m_ctTrace += QStringLiteral(" +%1:%2").arg(now - m_ctStartMs).arg(item);
+            if (now - m_ctStartMs >= 1000) {
+                qCInfo(lcAnanP2T).noquote() << m_ctTrace;
+                m_ctTrace.clear();
+            }
+        }
+        m_ctRxRing.append(item);
+        while (m_ctRxRing.size() > 6)
+            m_ctRxRing.removeFirst();
+    }
     m_fwdPeakWin = -1;
     m_revPeakWin = -1;
     if (hl2) {
