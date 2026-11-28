@@ -51,7 +51,6 @@
 #include <complex>
 #include <deque>
 #include <QVariantMap>
-#include <QStringList>   // build 888: coupler trace
 #include <functional>
 #include <optional>
 #include <vector>
@@ -805,13 +804,6 @@ private:
     // the last sample only).
     int m_fwdPeakWin = -1;
     int m_revPeakWin = -1;
-    // ANAN fork build 888: log trace of the radio's coupler counts as they
-    // arrive, keyed or not -- the last receive publishes before the key, and
-    // 1 s after the key and after the unkey (the power needle's jump).
-    QString m_ctTrace;
-    qint64 m_ctStartMs = 0;
-    bool m_ctMox = false;
-    QStringList m_ctRxRing;
     QTimer* m_meterTimer = nullptr;
     int m_excRaw = 0;
     int m_supplyRaw = 0;     // status bytes 49-50
