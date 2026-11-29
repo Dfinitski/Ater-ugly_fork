@@ -16,6 +16,8 @@ class QScrollArea;
 class QScrollBar;
 class QTimer;
 class QVBoxLayout;
+class QShowEvent;
+class QHideEvent;
 class QHBoxLayout;
 class QGridLayout;
 
@@ -290,6 +292,16 @@ public:
     // flips.
     void setScrollBarOnLeft(bool onLeft);
 
+    // ANAN fork build 894 (Appearance > "Show 2 Side Panels"): the second
+    // side panel -- a column of tiles on the other wall, without the button
+    // bar and the S-Meter. MainWindow places it in its splitter. In two-panel
+    // mode each tile is in one of the two panels (dragged between them); that
+    // layout is remembered on its own ("AppletOrderDual", "AppletSecondPanel"),
+    // the one-panel order ("AppletOrder") stays as it was.
+    QWidget* secondPanel() const { return m_second; }
+    void setDualMode(bool on);
+    bool dualMode() const { return m_dualMode; }
+
     // Show / hide an applet by ID — used to drive visibility from
     // external state (e.g. the CHAIN widget mirrors DSP bypass onto
     // CEQ and CMP tile visibility).  No-op for unknown IDs.
@@ -376,6 +388,8 @@ signals:
 
 protected:
     bool eventFilter(QObject* obj, QEvent* ev) override;
+    void showEvent(QShowEvent* ev) override;   // build 894: the second panel follows
+    void hideEvent(QHideEvent* ev) override;
     // ANAN-100D port: panel width follows the widest open applet's minimum.
     // ANAN-100D port: 260 + the always-shown 18 px scroll bar, less the
     // 12 px it took before -- the applets keep the width they had.
@@ -387,9 +401,13 @@ protected:
 private:
     void rebuildStackOrder();
     void saveOrder();
-    int dropIndexFromY(int localY) const;
+    int dropIndexFromY(int localY, bool second = false) const;
     // ANAN-100D port: drop marker at content y; drag-to-float/dock handlers.
-    void placeDropIndicator(int localY);
+    void placeDropIndicator(int localY, bool second = false);
+    // Build 894: two-panel helpers.
+    void moveEntryTo(int srcIdx, int dropIdx, bool toSecond);
+    void applyOrderIds(const QStringList& ids);
+    void fitSecondWidth();
     void installDockDropHandlers();
     void setScrollHandleActive(bool active);
 
@@ -551,6 +569,15 @@ private:
     // Ordered list of applets (drag-reorderable)
     QVector<AppletEntry> m_appletOrder;
     bool m_recallInProgress{false};
+    // Build 894: the second side panel.
+    bool inSecond(const AppletEntry& entry) const;
+    bool          m_dualMode{false};
+    QSet<QString> m_secondIds;
+    QWidget*      m_second{nullptr};
+    QScrollArea*  m_scrollArea2{nullptr};
+    QVBoxLayout*  m_stack2{nullptr};
+    QHBoxLayout*  m_scrollRow2{nullptr};
+    QScrollBar*   m_vBar2{nullptr};
     static const QStringList kDefaultOrder;
 };
 

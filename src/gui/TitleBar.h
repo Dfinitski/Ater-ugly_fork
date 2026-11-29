@@ -122,6 +122,10 @@ public:
     //  - visible=false: both icons dim (no active side).
     //  - visible=true:  the icon matching `left` is highlighted.
     void setAppletDockState(bool visible, bool left);
+    // ANAN fork build 894: `allowed` (Appearance "Show 2 Side Panels") shows
+    // the both-sides icon; `active` (two-panel mode) lights it instead of a
+    // side icon and hides the pop-out icon.
+    void setAppletDualState(bool allowed, bool active);
 
     // Highlight the pop-out icon when the applet panel is floating in its
     // own Qt::Window.
@@ -169,6 +173,7 @@ signals:
     // Dock-side selectors — applet panel left vs right of the panadapter.
     void dockAppletLeftRequested();
     void dockAppletRightRequested();
+    void dockAppletBothRequested();   // build 894
     // Toggle applet panel between docked and floating-window mode.
     void popOutAppletRequested();
     // A radio tab was activated, or the popover's "Connect manually…" row
@@ -261,6 +266,10 @@ private:
     int          m_menuBarSlot{0};
     QLabel*      m_dockLeftLbl{nullptr};
     QLabel*      m_dockRightLbl{nullptr};
+    QLabel*      m_dockBothLbl{nullptr};      // build 894
+    bool         m_dualAllowed{false};        // build 894
+    bool         m_dualActive{false};         // build 894
+    bool         m_panelControlsVisible{true};   // build 894
     QLabel*      m_popOutLbl{nullptr};
     bool         m_appletPanelVisible{true};
     bool         m_appletPanelDockedLeft{false};

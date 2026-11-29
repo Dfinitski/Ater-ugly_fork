@@ -185,6 +185,26 @@ QPixmap buildDockSideIcon(const QWidget* widget, bool fillLeft, bool active)
     return pm;
 }
 
+// ANAN fork build 894: the both-sides indicator -- the dock-side icon's
+// window with a strip against each wall (two side panels).
+QPixmap buildDockBothIcon(const QWidget* widget, bool active)
+{
+    QPixmap pm(16, 18);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, false);
+    const QColor stroke = ThemeManager::instance().color(
+        widget, active ? QStringLiteral("color.titlebar.caption.glyph.hover")
+                       : QStringLiteral("color.titlebar.caption.glyph"));
+    p.setPen(QPen(stroke, 1));
+    p.setBrush(Qt::NoBrush);
+    p.drawRect(1, 2, 13, 14);
+    p.fillRect(2,  3, 4, 13, stroke);
+    p.fillRect(10, 3, 4, 13, stroke);
+    p.end();
+    return pm;
+}
+
 // Build an 18×18 hamburger glyph: three 2 px bars, the conventional
 // "application menu" mark.  One pixmap per common device pixel ratio, so the
 // bars stay crisp when the window moves to a screen with another scale.
@@ -718,6 +738,24 @@ TitleBar::TitleBar(QWidget* parent)
     m_dockRightLbl->setFixedWidth(kRightCell);   // build 465
     rightLayout->addWidget(m_dockRightLbl);
 
+    // ANAN fork build 894: both sides (two side panels); shown only with
+    // Appearance > "Show 2 Side Panels".
+    m_dockBothLbl = new QLabel;
+    m_dockBothLbl->setObjectName(QStringLiteral("appletDockBothBtn"));
+    m_dockBothLbl->setFixedHeight(24);
+    m_dockBothLbl->setAlignment(Qt::AlignCenter);
+    m_dockBothLbl->setCursor(Qt::PointingHandCursor);
+    m_dockBothLbl->setToolTip(QStringLiteral(
+        "Two applet panels, one on each side of the panadapter\n"
+        "(drag a tile's title bar to move it to the other panel)"));
+    m_dockBothLbl->setAccessibleName(tr("Applet panels on both sides"));
+    ThemeManager::instance().applyStyleSheet(m_dockBothLbl, dockLblStyle);
+    m_dockBothLbl->setPixmap(buildDockBothIcon(m_dockBothLbl, false));
+    m_dockBothLbl->installEventFilter(this);
+    m_dockBothLbl->setFixedWidth(kRightCell);
+    m_dockBothLbl->setVisible(false);
+    rightLayout->addWidget(m_dockBothLbl);
+
     m_popOutLbl = new QLabel;
     m_popOutLbl->setObjectName(QStringLiteral("appletPopOutBtn"));
     m_popOutLbl->setFixedHeight(24);
@@ -1133,9 +1171,11 @@ void TitleBar::handleTitleDoubleClick(QMouseEvent* ev)
 
 void TitleBar::setAppletPanelControlsVisible(bool visible)
 {
+    m_panelControlsVisible = visible;   // build 894
     if (m_dockLeftLbl)  m_dockLeftLbl->setVisible(visible);
     if (m_dockRightLbl) m_dockRightLbl->setVisible(visible);
-    if (m_popOutLbl)    m_popOutLbl->setVisible(visible);
+    if (m_dockBothLbl)  m_dockBothLbl->setVisible(visible && m_dualAllowed);
+    if (m_popOutLbl)    m_popOutLbl->setVisible(visible && !(m_dualAllowed && m_dualActive));
     // The trio is BRACKETED by separators; with the icons gone the two
     // dividers sit adjacent and one dangles (8600 field report).  The
     // trailing one belongs to the cluster and hides with it.
@@ -1198,6 +1238,10 @@ bool TitleBar::eventFilter(QObject* obj, QEvent* ev)
                 emit dockAppletRightRequested();
                 return true;
             }
+            if (obj == m_dockBothLbl) {
+                emit dockAppletBothRequested();   // build 894
+                return true;
+            }
             if (obj == m_popOutLbl) {
                 emit popOutAppletRequested();
                 return true;
@@ -1218,12 +1262,28 @@ void TitleBar::setAppletDockState(bool visible, bool left)
 {
     m_appletPanelVisible = visible;
     m_appletPanelDockedLeft = left;
+    // Build 894: in two-panel mode the both-sides icon is the lit one.
+    const bool dual = m_dualAllowed && m_dualActive;
     if (m_dockLeftLbl)
         m_dockLeftLbl->setPixmap(
-            buildDockSideIcon(m_dockLeftLbl, true, visible && left));
+            buildDockSideIcon(m_dockLeftLbl, true, visible && left && !dual));
     if (m_dockRightLbl)
         m_dockRightLbl->setPixmap(
-            buildDockSideIcon(m_dockRightLbl, false, visible && !left));
+            buildDockSideIcon(m_dockRightLbl, false, visible && !left && !dual));
+    if (m_dockBothLbl)
+        m_dockBothLbl->setPixmap(buildDockBothIcon(m_dockBothLbl, visible && dual));
+}
+
+void TitleBar::setAppletDualState(bool allowed, bool active)
+{
+    m_dualAllowed = allowed;
+    m_dualActive = active;
+    if (m_dockBothLbl)
+        m_dockBothLbl->setVisible(m_panelControlsVisible && allowed);
+    // No pop-out in two-panel mode (the panels are always docked).
+    if (m_popOutLbl)
+        m_popOutLbl->setVisible(m_panelControlsVisible && !(allowed && active));
+    setAppletDockState(m_appletPanelVisible, m_appletPanelDockedLeft);
 }
 
 void TitleBar::updateMaximizeIcon()

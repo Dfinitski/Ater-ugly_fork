@@ -396,6 +396,7 @@ void ContainerManager::dockContainer(const QString& id)
         released->setContainerVisible(false);
     }
     saveState();
+    emit containerDocked(id);   // build 894
 }
 
 ContainerWidget* ContainerManager::detachForCanvas(const QString& id)

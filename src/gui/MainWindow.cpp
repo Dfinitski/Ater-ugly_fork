@@ -6111,11 +6111,30 @@ void MainWindow::buildUI()
         // and on screen — while floating, or while hidden, the same click
         // means "bring it back to this wall", which is why the floating case
         // must not fall through to the hide branch.
+        // Build 894: from two-panel mode a side icon means "one panel, on
+        // this wall" -- never the hide gesture.
+        if (m_dualPanelsActive) {
+            setDualPanels(false);
+            applyAppletPanelState(/*floating=*/false, wantLeft, true);
+            return;
+        }
         const bool alreadyThere = !floating && visible && dockedLeft == wantLeft;
         applyAppletPanelState(/*floating=*/false, wantLeft, !alreadyThere);
     };
     connect(m_titleBar, &TitleBar::dockAppletLeftRequested,  this, [handleDockClick]() { handleDockClick(true);  });
     connect(m_titleBar, &TitleBar::dockAppletRightRequested, this, [handleDockClick]() { handleDockClick(false); });
+    // Build 894: the both-sides icon -- two panels (the main one stays on its
+    // wall); clicked while both are shown, it hides them, as the side icons do.
+    connect(m_titleBar, &TitleBar::dockAppletBothRequested, this, [this]() {
+        bool floating = false, dockedLeft = false, visible = false;
+        appletPanelState(&floating, &dockedLeft, &visible);
+        if (m_dualPanelsActive && visible && !floating) {
+            applyAppletPanelState(false, dockedLeft, false);
+            return;
+        }
+        setDualPanels(true);
+        applyAppletPanelState(false, dockedLeft, true);
+    });
     // Pop-out icon: flip only the floating field, leaving the wall alone, so
     // the icon, the Ctrl+Shift+S shortcut and the float-window close-X all
     // agree on what one activation does.
@@ -6828,6 +6847,16 @@ void MainWindow::buildUI()
             setAppletPanelDockedLeft(true);
         else if (m_titleBar)
             m_titleBar->setAppletDockState(m_appletPanel->isVisible(), false);
+    }
+    // ANAN fork build 894: two side panels, if chosen last time (after the
+    // first layout, as the floating restore).
+    updateDualTitleBar();
+    if (dualPanelsAllowed()
+        && AppSettings::instance().value(QStringLiteral("AppletPanelDual"),
+                                         QStringLiteral("False")).toString() == QLatin1String("True")
+        && AppSettings::instance().value(QStringLiteral("AppletPanelFloating"),
+                                         QStringLiteral("False")).toString() != QLatin1String("True")) {
+        QTimer::singleShot(0, this, [this]() { setDualPanels(true, false); });
     }
 
     // ── Status bar (SmartSDR-style, double height) ─────────────────────
@@ -12066,6 +12095,103 @@ void MainWindow::setAppletPanelDockedLeft(bool left)
 
     if (m_titleBar)
         m_titleBar->setAppletDockState(m_appletPanel->isVisible(), left);
+    placeSecondPanel();   // build 894: the second panel on the other wall
+}
+
+// ── ANAN fork build 894: two side panels ────────────────────────────────────
+
+bool MainWindow::dualPanelsAllowed() const
+{
+    return AppSettings::instance().value(QStringLiteral("ShowTwoSidePanels"),
+                                         QStringLiteral("False")).toString()
+           == QLatin1String("True");
+}
+
+void MainWindow::setDualPanels(bool on, bool persist)
+{
+    if (!m_appletPanel)
+        return;
+    on = on && dualPanelsAllowed();
+    if (on && m_appletPanelFloatWindow)
+        toggleAppletPanelFloating(false);   // two panels are always docked
+    if (persist) {
+        AppSettings::instance().setValue(QStringLiteral("AppletPanelDual"),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+        AppSettings::instance().save();
+    }
+    if (on != m_dualPanelsActive) {
+        m_dualPanelsActive = on;
+        m_appletPanel->setDualMode(on);
+        placeSecondPanel();
+    }
+    updateDualTitleBar();
+}
+
+void MainWindow::placeSecondPanel()
+{
+    QWidget* second = m_appletPanel ? m_appletPanel->secondPanel() : nullptr;
+    if (!second || !m_splitter)
+        return;
+    const int secondIdx = m_splitter->indexOf(second);
+    if (!m_dualPanelsActive || m_appletPanelFloatWindow) {
+        if (secondIdx >= 0) {
+            // Out of the splitter, so its slot count is what the rest of
+            // this window expects of one-panel mode.
+            second->hide();
+            second->setParent(m_appletPanel);
+            if (m_panStack)
+                m_panStack->refreshAfterLayoutShift();
+        }
+        return;
+    }
+    const int panIdx = m_splitter->indexOf(centralPanWidget());
+    const int appletIdx = m_splitter->indexOf(m_appletPanel);
+    if (panIdx < 0 || appletIdx < 0)
+        return;
+    const bool mainLeft = appletIdx < panIdx;
+    const bool rightPlace = secondIdx >= 0 && (mainLeft ? secondIdx > panIdx : secondIdx < panIdx);
+    if (!rightPlace) {
+        if (mainLeft)
+            m_splitter->addWidget(second);   // right wall
+        else
+            m_splitter->insertWidget(m_splitter->indexOf(centralPanWidget()), second);   // left wall
+    }
+    m_appletPanel->setScrollBarOnLeft(mainLeft);   // each bar on its outside edge
+    second->setVisible(m_appletPanel->isVisible());
+    for (int i = 0; i < m_splitter->count(); ++i) {
+        QWidget* w = m_splitter->widget(i);
+        m_splitter->setStretchFactor(i, w == centralPanWidget() ? 1 : 0);
+        m_splitter->setCollapsible(i, false);
+    }
+    int total = m_splitter->width();
+    if (total <= 0)
+        total = width();
+    if (total > 0) {
+        const int appletW = m_appletPanel->isVisible() ? m_appletPanel->maximumWidth() : 0;
+        const int secondW = second->isVisible() ? second->maximumWidth() : 0;
+        const int centerW = qMax(200, total - appletW - secondW);
+        QList<int> sizes(m_splitter->count(), 0);
+        for (int i = 0; i < m_splitter->count(); ++i) {
+            QWidget* w = m_splitter->widget(i);
+            if (w == centralPanWidget())  sizes[i] = centerW;
+            else if (w == m_appletPanel)  sizes[i] = appletW;
+            else if (w == second)         sizes[i] = secondW;
+        }
+        m_splitter->setSizes(sizes);
+    }
+    if (!rightPlace && m_panStack)
+        m_panStack->refreshAfterLayoutShift();
+}
+
+void MainWindow::updateDualTitleBar()
+{
+    if (!m_titleBar)
+        return;
+    m_titleBar->setAppletDualState(dualPanelsAllowed(), m_dualPanelsActive);
+    bool floating = false, dockedLeft = false, visible = false;
+    appletPanelState(&floating, &dockedLeft, &visible);
+    if (!floating)
+        m_titleBar->setAppletDockState(visible, dockedLeft);
 }
 
 void MainWindow::setAppletPanelVisible(bool visible)
@@ -12154,6 +12280,11 @@ void MainWindow::applyAppletPanelState(bool floating, bool dockedLeft, bool visi
     // "white space" state — so this combination is not representable.
     if (floating)
         visible = true;
+
+    // Build 894: two panels are never floating -- popping out (the menu,
+    // Ctrl+Shift+S, the bridge) goes back to one panel first.
+    if (floating && m_dualPanelsActive)
+        setDualPanels(false);
 
     if (floating) {
         // Record the wall to return to without moving the panel while it

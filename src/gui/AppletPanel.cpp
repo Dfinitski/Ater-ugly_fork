@@ -89,6 +89,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
+#include <QShowEvent>
+#include <QHideEvent>
+#include <algorithm>
 #include "core/LogManager.h"
 #include "core/ThemeManager.h"
 #include "FavoritesPickerDialog.h"
@@ -178,7 +181,10 @@ const QStringList AppletPanel::kDefaultOrder = {
 
 class AppletDropArea : public QScrollArea {
 public:
-    AppletDropArea(AppletPanel* panel) : QScrollArea(panel), m_panel(panel) {
+    // ANAN fork build 894: `second` -- the area of the second side panel
+    // (two-panel mode), parented to that panel's widget.
+    AppletDropArea(AppletPanel* panel, QWidget* parent = nullptr, bool second = false)
+        : QScrollArea(parent ? parent : panel), m_panel(panel), m_second(second) {
         setAcceptDrops(true);
         // Opt out of the app-wide touch-scroll hook: applets are rearranged by
         // touch-dragging them, which QScroller would swallow as a scroll.
@@ -194,7 +200,8 @@ protected:
     void dragMoveEvent(QDragMoveEvent* ev) override {
         if (!ev->mimeData()->hasFormat("application/x-aethersdr-applet")) return;
         ev->acceptProposedAction();
-        m_panel->placeDropIndicator(ev->position().toPoint().y() + verticalScrollBar()->value());
+        m_panel->placeDropIndicator(ev->position().toPoint().y() + verticalScrollBar()->value(),
+                                    m_second);
     }
 
     void dragLeaveEvent(QDragLeaveEvent*) override {
@@ -207,7 +214,7 @@ protected:
 
         QString draggedId = QString::fromUtf8(ev->mimeData()->data("application/x-aethersdr-applet"));
         int localY = ev->position().toPoint().y() + verticalScrollBar()->value();
-        int dropIdx = m_panel->dropIndexFromY(localY);
+        int dropIdx = m_panel->dropIndexFromY(localY, m_second);
 
         // Find the dragged applet's current index.  Composite tiles
         // (e.g. TXDSP) set ContainerWidget::setDragId() at construction
@@ -225,22 +232,15 @@ protected:
         // WorkspaceCanvas::itemDraggedOut and the controller's return
         // target instead.
 
-        // Adjust drop index if moving down (after removing source)
-        if (dropIdx > srcIdx) dropIdx--;
-        if (dropIdx == srcIdx) return;
-
-        // Move the entry
-        auto entry = m_panel->m_appletOrder[srcIdx];
-        m_panel->m_appletOrder.remove(srcIdx);
-        m_panel->m_appletOrder.insert(dropIdx, entry);
-        m_panel->rebuildStackOrder();
-        m_panel->saveOrder();
+        // Build 894: the move (and, in two-panel mode, the side) in one place.
+        m_panel->moveEntryTo(srcIdx, dropIdx, m_second);
 
         ev->acceptProposedAction();
     }
 
 private:
     AppletPanel* m_panel;
+    bool m_second{false};
 };
 
 // ── AppletPanel ──────────────────────────────────────────────────────────────
@@ -581,7 +581,74 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     m_dropIndicator->setFixedHeight(2);
     AetherSDR::ThemeManager::instance().applyStyleSheet(m_dropIndicator, "background: {{color.accent}};");
     m_dropIndicator->hide();
+
+    // ── ANAN fork build 894: the second side panel (two-panel mode) ────────
+    // Its own column of tiles on the other side of the panadapter, without
+    // the button bar and the S-Meter. MainWindow puts it into the splitter;
+    // it is hidden (and out of the splitter) in one-panel mode.
+    {
+        m_second = new QWidget(this);
+        m_second->setObjectName(QStringLiteral("appletPanel2"));
+        m_second->setAttribute(Qt::WA_StyledBackground, true);
+        theme::setContainer(m_second, QStringLiteral("applet"));
+        ThemeManager::instance().applyStyleSheet(
+            m_second,
+            QStringLiteral("QWidget#appletPanel2 { background: {{color.background.app}}; }"));
+        m_second->setFixedWidth(kPanelWidth);
+        m_scrollRow2 = new QHBoxLayout(m_second);
+        m_scrollRow2->setContentsMargins(0, 0, 0, 0);
+        m_scrollRow2->setSpacing(0);
+        m_scrollArea2 = new AppletDropArea(this, m_second, /*second=*/true);
+        m_scrollArea2->setFrameShape(QFrame::NoFrame);
+        m_scrollArea2->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_scrollArea2->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_scrollArea2->setWidgetResizable(true);
+        m_vBar2 = new QScrollBar(Qt::Vertical, m_second);
+        m_vBar2->setObjectName(QStringLiteral("appletPanelScrollBar2"));
+        AetherSDR::ThemeManager::instance().applyStyleSheet(m_vBar2,
+            "QScrollBar:vertical { background: {{color.background.0}}; width: 18px; }"
+            "QScrollBar::handle:vertical { background: #4a6880; border-radius: 5px; min-height: 30px;"
+            " margin: 0px 4px; }"
+            "QScrollBar::handle:vertical[active=\"true\"] { background: #6a90b0; }"
+            "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }");
+        m_vBar2->setProperty("active", false);
+        m_vBar2->installEventFilter(this);
+        m_scrollRow2->addWidget(m_vBar2);   // left of the column (left wall) by default
+        m_scrollRow2->addWidget(m_scrollArea2, 1);
+        if (auto* inner = m_scrollArea2->verticalScrollBar()) {
+            const auto syncRange = [this, inner] {
+                m_vBar2->setRange(inner->minimum(), inner->maximum());
+                m_vBar2->setPageStep(inner->pageStep());
+                m_vBar2->setSingleStep(inner->singleStep());
+                m_vBar2->setEnabled(inner->maximum() > inner->minimum());
+            };
+            connect(inner, &QScrollBar::rangeChanged, m_vBar2, syncRange);
+            connect(inner, &QScrollBar::valueChanged, m_vBar2, &QScrollBar::setValue);
+            connect(m_vBar2, &QScrollBar::valueChanged, inner, &QScrollBar::setValue);
+            syncRange();
+        }
+        auto* container2 = new FlexContainer;
+        m_stack2 = new QVBoxLayout(container2);
+        m_stack2->setSizeConstraint(QLayout::SetNoConstraint);
+        m_stack2->setContentsMargins(0, 0, 0, kStackBottomMargin);
+        m_stack2->setSpacing(0);
+        m_stack2->addStretch(1);
+        m_scrollArea2->setWidget(container2);
+        m_scrollArea2->viewport()->installEventFilter(this);
+        container2->installEventFilter(this);
+        m_second->hide();
+    }
     installDockDropHandlers();   // ANAN-100D port: drag to float / dock
+    // Build 894: a tile docked back from its window returns to the slot it
+    // left -- in two-panel mode that may be the other panel's; the rebuild
+    // puts it in its own panel, in its place.
+    if (m_containerMgr) {
+        connect(m_containerMgr, &ContainerManager::containerDocked, this,
+                [this](const QString&) {
+            if (m_dualMode)
+                rebuildStackOrder();
+        });
+    }
 
     auto& settings = AppSettings::instance();
 
@@ -1724,6 +1791,9 @@ void AppletPanel::rebuildStackOrder()
         auto* item = m_stack->takeAt(0);
         delete item;  // deletes the layout item, NOT the widget
     }
+    // Build 894: the second panel's stack too.
+    while (m_stack2 && m_stack2->count() > 0)
+        delete m_stack2->takeAt(0);
     // Re-add in current order.  Skip containers the panel does not currently
     // own: floating ones live in their own window, and canvas ones are
     // children of a WorkspaceCanvas (RFC #4887 phase 3).  Adding either here
@@ -1732,9 +1802,87 @@ void AppletPanel::rebuildStackOrder()
         auto* cw = qobject_cast<ContainerWidget*>(entry.widget);
         if (cw && (cw->isFloating() || cw->isOnCanvas()))
             continue;
-        m_stack->addWidget(entry.widget);
+        // Build 894: in two-panel mode a tile of the second panel goes there
+        // (addWidget reparents it from the other panel's stack).
+        if (m_stack2 && inSecond(entry))
+            m_stack2->addWidget(entry.widget);
+        else
+            m_stack->addWidget(entry.widget);
     }
     m_stack->addStretch(1);  // factor 1: absorb all surplus, pin tiles to sizeHint (#3461)
+    if (m_stack2)
+        m_stack2->addStretch(1);
+}
+
+// ── ANAN fork build 894: two side panels ────────────────────────────────────
+
+bool AppletPanel::inSecond(const AppletEntry& entry) const
+{
+    return m_dualMode && m_secondIds.contains(entry.id);
+}
+
+void AppletPanel::applyOrderIds(const QStringList& ids)
+{
+    // The listed ids first, in that order; the rest keep their relative order
+    // after them (as the constructor's restore does for new applets).
+    QVector<AppletEntry> reordered;
+    QVector<AppletEntry> rest = m_appletOrder;
+    for (const QString& id : ids) {
+        for (int i = 0; i < rest.size(); ++i) {
+            if (rest[i].id == id) {
+                reordered.append(rest[i]);
+                rest.remove(i);
+                break;
+            }
+        }
+    }
+    reordered.append(rest);
+    m_appletOrder = reordered;
+}
+
+void AppletPanel::setDualMode(bool on)
+{
+    if (on == m_dualMode || !m_second)
+        return;
+    auto& st = AppSettings::instance();
+    m_dualMode = on;
+    if (on) {
+        // The two-panel layout has its own memory; the one-panel order
+        // ("AppletOrder") is left as it is. First time: the current order,
+        // the second panel empty.
+        const QString dual = st.value(QStringLiteral("AppletOrderDual")).toString();
+        if (!dual.isEmpty())
+            applyOrderIds(dual.split(QLatin1Char(','), Qt::SkipEmptyParts));
+        m_secondIds.clear();
+        for (const QString& id : st.value(QStringLiteral("AppletSecondPanel")).toString()
+                                     .split(QLatin1Char(','), Qt::SkipEmptyParts))
+            m_secondIds.insert(id);
+    } else {
+        const QString single = st.value(QStringLiteral("AppletOrder")).toString();
+        applyOrderIds(single.isEmpty() ? kDefaultOrder
+                                       : single.split(QLatin1Char(','), Qt::SkipEmptyParts));
+    }
+    rebuildStackOrder();
+    // Shown by MainWindow once it is in the splitter (placeSecondPanel).
+    if (!on)
+        m_second->hide();
+    scheduleFitWidth();
+}
+
+void AppletPanel::showEvent(QShowEvent* ev)
+{
+    QWidget::showEvent(ev);
+    // The second panel shows and hides with this one (the title bar's
+    // buttons, the canvas mode, the minimal mode all act on this panel).
+    if (!ev->spontaneous() && m_second && m_dualMode && m_second->parentWidget() != this)
+        m_second->show();   // only once it is out of this panel (in the splitter)
+}
+
+void AppletPanel::hideEvent(QHideEvent* ev)
+{
+    QWidget::hideEvent(ev);
+    if (!ev->spontaneous() && m_second && m_second->isVisible())
+        m_second->hide();
 }
 
 QList<AppletPanel::AppletCatalogEntry> AppletPanel::appletCatalog() const
@@ -1839,7 +1987,17 @@ void AppletPanel::saveOrder()
     QStringList ids;
     for (const auto& entry : m_appletOrder)
         ids.append(entry.id);
-    AppSettings::instance().setValue("AppletOrder", ids.join(","));
+    // Build 894: the two-panel layout is remembered on its own.
+    if (m_dualMode) {
+        QStringList second;
+        for (const auto& entry : m_appletOrder)
+            if (m_secondIds.contains(entry.id))
+                second.append(entry.id);
+        AppSettings::instance().setValue("AppletOrderDual", ids.join(","));
+        AppSettings::instance().setValue("AppletSecondPanel", second.join(","));
+    } else {
+        AppSettings::instance().setValue("AppletOrder", ids.join(","));
+    }
     AppSettings::instance().save();
 }
 
@@ -1967,6 +2125,12 @@ void AppletPanel::setScrollBarOnLeft(bool onLeft)
         m_scrollRow->removeWidget(m_vBar);
         m_scrollRow->insertWidget(onLeft ? 0 : -1, m_vBar);
     }
+    // Build 894: the second panel is on the other wall -- its bar on its
+    // own outside edge.
+    if (m_scrollRow2 && m_vBar2) {
+        m_scrollRow2->removeWidget(m_vBar2);
+        m_scrollRow2->insertWidget(onLeft ? -1 : 0, m_vBar2);
+    }
 }
 
 void AppletPanel::setVintageMeter(bool on)
@@ -2022,26 +2186,37 @@ void AppletPanel::resetOrder()
     }
     reordered.append(m_appletOrder);
     m_appletOrder = reordered;
+    // Build 894: in two-panel mode the reset is of that layout -- default
+    // order, everything back in this panel.
+    if (m_dualMode) {
+        m_secondIds.clear();
+        rebuildStackOrder();
+        AppSettings::instance().remove("AppletOrderDual");
+        AppSettings::instance().remove("AppletSecondPanel");
+        AppSettings::instance().save();
+        return;
+    }
     rebuildStackOrder();
     AppSettings::instance().remove("AppletOrder");
     AppSettings::instance().save();
 }
 
-void AppletPanel::placeDropIndicator(int localY)
+void AppletPanel::placeDropIndicator(int localY, bool second)
 {
-    if (!m_scrollArea || !m_scrollArea->widget() || !m_dropIndicator)
+    QScrollArea* area = second ? m_scrollArea2 : m_scrollArea;
+    if (!area || !area->widget() || !m_dropIndicator)
         return;
-    QWidget* content = m_scrollArea->widget();
+    QWidget* content = area->widget();
     m_dropIndicator->setVisible(true);
-    const int idx = dropIndexFromY(localY);
+    const int idx = dropIndexFromY(localY, second);
     int indicatorY = 0;
     bool indicatorPlaced = false;
-    auto isDockedVisible = [](const AppletEntry& entry) {
+    auto isDockedVisible = [this, second](const AppletEntry& entry) {
         auto* w = entry.widget;
         if (!w || !w->isVisible()) return false;
         if (auto* cw = qobject_cast<ContainerWidget*>(w); cw && cw->isFloating())
             return false;
-        return true;
+        return inSecond(entry) == second;   // build 894: this panel's tiles only
     };
     for (int i = idx; i < m_appletOrder.size(); ++i) {
         const auto& entry = m_appletOrder[i];
@@ -2074,59 +2249,101 @@ void AppletPanel::installDockDropHandlers()
 {
     if (!m_containerMgr)
         return;
+    // Build 894: in two-panel mode the second panel is "the panel" too -- a
+    // tile dragged between the two tears off over the panadapter and docks
+    // where it is released.
     auto overPanel = [this](const QPoint& g) {
-        return isVisible() && rect().contains(mapFromGlobal(g));
+        if (isVisible() && rect().contains(mapFromGlobal(g)))
+            return true;
+        return m_dualMode && m_second && m_second->isVisible()
+            && m_second->rect().contains(m_second->mapFromGlobal(g));
     };
+    // 0: no stack under g; 1: this panel's; 2: the second panel's.
     auto overStack = [this](const QPoint& g) {
-        return m_scrollArea && m_scrollArea->isVisible()
-            && m_scrollArea->rect().contains(m_scrollArea->mapFromGlobal(g));
+        if (m_scrollArea && m_scrollArea->isVisible()
+            && m_scrollArea->rect().contains(m_scrollArea->mapFromGlobal(g)))
+            return 1;
+        if (m_dualMode && m_scrollArea2 && m_scrollArea2->isVisible()
+            && m_scrollArea2->rect().contains(m_scrollArea2->mapFromGlobal(g)))
+            return 2;
+        return 0;
     };
     m_containerMgr->setDockDropHandlers(
         overPanel,
         [this, overStack](const QPoint& g, bool active) {
             if (!m_dropIndicator)
                 return;
-            if (active && overStack(g))
-                placeDropIndicator(m_scrollArea->widget()->mapFromGlobal(g).y());
+            const int over = active ? overStack(g) : 0;
+            if (over == 1)
+                placeDropIndicator(m_scrollArea->widget()->mapFromGlobal(g).y(), false);
+            else if (over == 2)
+                placeDropIndicator(m_scrollArea2->widget()->mapFromGlobal(g).y(), true);
             else
                 m_dropIndicator->setVisible(false);
         },
         [this, overStack](ContainerWidget* c, const QPoint& g) {
-            if (!c || !overStack(g))
+            const int over = c ? overStack(g) : 0;
+            if (over == 0)
                 return false;
-            const int dropIdxBefore = dropIndexFromY(m_scrollArea->widget()->mapFromGlobal(g).y());
+            const bool second = over == 2;
+            QScrollArea* area = second ? m_scrollArea2 : m_scrollArea;
+            const int dropIdxBefore = dropIndexFromY(area->widget()->mapFromGlobal(g).y(), second);
             m_containerMgr->dockContainer(c->id());   // back into its own slot
             int srcIdx = -1;
             for (int i = 0; i < m_appletOrder.size(); ++i) {
                 if (m_appletOrder[i].widget == c) { srcIdx = i; break; }
             }
-            if (srcIdx >= 0) {
-                int dropIdx = dropIdxBefore;
-                if (dropIdx > srcIdx) --dropIdx;
-                if (dropIdx != srcIdx && dropIdx >= 0 && dropIdx <= m_appletOrder.size() - 1) {
-                    auto entry = m_appletOrder[srcIdx];
-                    m_appletOrder.remove(srcIdx);
-                    m_appletOrder.insert(dropIdx, entry);
-                    rebuildStackOrder();
-                    saveOrder();
-                }
-            }
+            if (srcIdx >= 0)
+                moveEntryTo(srcIdx, dropIdxBefore, second);
             return true;
         });
 }
 
-int AppletPanel::dropIndexFromY(int localY) const
+int AppletPanel::dropIndexFromY(int localY, bool second) const
 {
+    QScrollArea* area = second ? m_scrollArea2 : m_scrollArea;
+    if (!area || !area->widget())
+        return 0;
     int idx = 0;
     for (int i = 0; i < m_appletOrder.size(); ++i) {
         auto* w = m_appletOrder[i].widget;
         if (!w) continue;
         if (auto* cw = qobject_cast<ContainerWidget*>(w); cw && cw->isFloating()) continue;
         if (!w->isVisible()) continue;
-        int mid = w->mapTo(m_scrollArea->widget(), QPoint(0, w->height() / 2)).y();
+        if (inSecond(m_appletOrder[i]) != second) continue;   // build 894
+        int mid = w->mapTo(area->widget(), QPoint(0, w->height() / 2)).y();
         if (localY > mid) idx = i + 1;
     }
     return idx;
+}
+
+// ANAN fork build 894: move m_appletOrder[srcIdx] to before `dropIdx` (an
+// index into the order as it is now) and, in two-panel mode, into the
+// second panel or out of it. The order is one list; each panel shows its
+// own tiles in that list's order.
+void AppletPanel::moveEntryTo(int srcIdx, int dropIdx, bool toSecond)
+{
+    if (srcIdx < 0 || srcIdx >= m_appletOrder.size())
+        return;
+    const QString id = m_appletOrder[srcIdx].id;
+    const bool sideChanges = m_dualMode && (m_secondIds.contains(id) != toSecond);
+    if (dropIdx > srcIdx) --dropIdx;
+    dropIdx = std::clamp(dropIdx, 0, int(m_appletOrder.size()) - 1);
+    if (dropIdx == srcIdx && !sideChanges)
+        return;
+    if (dropIdx != srcIdx) {
+        auto entry = m_appletOrder[srcIdx];
+        m_appletOrder.remove(srcIdx);
+        m_appletOrder.insert(dropIdx, entry);
+    }
+    if (m_dualMode) {
+        if (toSecond)
+            m_secondIds.insert(id);
+        else
+            m_secondIds.remove(id);
+    }
+    rebuildStackOrder();
+    saveOrder();
 }
 
 // Conditional-presence setters for hardware-dependent tiles (tuner,
@@ -2531,8 +2748,52 @@ void AppletPanel::fitWidthToApplets()
                       << "needing" << need << "px, scroll bar" << chrome << "px";
 }
 
+// Build 894: the second panel's width, by the same rule as this panel's.
+void AppletPanel::fitSecondWidth()
+{
+    if (!m_second || !m_scrollArea2 || !m_scrollArea2->widget())
+        return;
+    const int vw = m_scrollArea2->viewport()->width();
+    if (vw <= 0)
+        return;
+    int need = 0;
+    const auto kids = m_scrollArea2->widget()->findChildren<QWidget*>(
+        QString(), Qt::FindDirectChildrenOnly);
+    for (QWidget* w : kids) {
+        if (w->isHidden())
+            continue;
+        need = std::max({need, w->minimumWidth(), w->minimumSizeHint().width()});
+    }
+    const int chrome = m_second->width() - vw;
+    const int target = std::max(kPanelWidth, need + chrome);
+    if (target != m_second->width())
+        m_second->setFixedWidth(target);
+}
+
 bool AppletPanel::eventFilter(QObject* obj, QEvent* ev)
 {
+    if (m_scrollArea2 && ((obj == m_scrollArea2->viewport() && ev->type() == QEvent::Resize)
+                          || (obj == m_scrollArea2->widget() && ev->type() == QEvent::LayoutRequest))) {
+        QTimer::singleShot(0, this, [this] { fitSecondWidth(); });
+    }
+    if (m_vBar2 && obj == m_vBar2) {
+        switch (ev->type()) {
+        case QEvent::Enter:
+        case QEvent::MouseButtonPress:
+            m_vBar2->setProperty("active", true);
+            m_vBar2->style()->unpolish(m_vBar2);
+            m_vBar2->style()->polish(m_vBar2);
+            break;
+        case QEvent::Leave:
+        case QEvent::MouseButtonRelease:
+            m_vBar2->setProperty("active", false);
+            m_vBar2->style()->unpolish(m_vBar2);
+            m_vBar2->style()->polish(m_vBar2);
+            break;
+        default:
+            break;
+        }
+    }
     if (m_scrollArea && ((obj == m_scrollArea->viewport() && ev->type() == QEvent::Resize)
                          || (obj == m_scrollArea->widget() && ev->type() == QEvent::LayoutRequest))) {
         scheduleFitWidth();

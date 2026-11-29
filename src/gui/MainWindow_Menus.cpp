@@ -1775,6 +1775,33 @@ void MainWindow::buildMenuBar()
             if (m_titleBar && m_titleBar->radioTabBar())
                 m_titleBar->radioTabBar()->applySimplePower();
         });
+        // Build 894 (operator, 29.11): two side panels.
+        auto* twoPanels = new QCheckBox(QStringLiteral("Show 2 Side Panels"), titleGroup);
+        twoPanels->setObjectName(QStringLiteral("appearanceTwoSidePanelsCheck"));
+        twoPanels->setToolTip(QStringLiteral(
+            "Adds a title-bar button for two applet panels, one on each side of the panadapter.\n"
+            "In that mode the panel cannot be popped out (its pop-out button is hidden); drag a\n"
+            "tile's title bar to the other panel to move it there. The two-panel layout is\n"
+            "remembered on its own; the one-panel layout stays as it is."));
+        twoPanels->setChecked(dualPanelsAllowed());
+        titleLay->addWidget(twoPanels);
+        connect(twoPanels, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowTwoSidePanels"),
+                        on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (!on) {
+                // Back to one panel; the choice of two is kept for later.
+                setDualPanels(false, /*persist=*/false);
+            } else if (st.value(QStringLiteral("AppletPanelDual"), QStringLiteral("False"))
+                           .toString() == QLatin1String("True")) {
+                bool floating = false, dockedLeft = false, visible = false;
+                appletPanelState(&floating, &dockedLeft, &visible);
+                setDualPanels(true, /*persist=*/false);
+                applyAppletPanelState(false, dockedLeft, true);
+            }
+            updateDualTitleBar();
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched

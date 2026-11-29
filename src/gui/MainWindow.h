@@ -1015,6 +1015,16 @@ private:
     // stranding an invisible panel that took two more clicks to recover.
     void applyAppletPanelState(bool floating, bool dockedLeft, bool visible);
 
+    // ANAN fork build 894 (Appearance > Title Bar "Show 2 Side Panels"):
+    // two-panel mode -- the applet panel on its wall and AppletPanel's
+    // second panel on the other. Never floating. `persist` records the
+    // operator's choice ("AppletPanelDual"); turning the mode off because the
+    // checkbox went off does not.
+    bool dualPanelsAllowed() const;
+    void setDualPanels(bool on, bool persist = true);
+    void placeSecondPanel();
+    void updateDualTitleBar();
+
     // Current applet-panel state, read off the real widgets rather than the
     // settings store so a caller sees what is actually on screen.
     void appletPanelState(bool* floating, bool* dockedLeft, bool* visible) const;
@@ -2128,6 +2138,7 @@ private:
     // slot is removed; re-dock appends a fresh slot and re-applies the
     // canonical {0, 0, width-260, 260} sizing.
     QWidget*    m_appletPanelFloatWindow{nullptr};
+    bool        m_dualPanelsActive{false};   // build 894
     void floatAppletPanel();
     void dockAppletPanel();
     bool m_displaySettingsPushed{false};  // one-shot: push client-rendered settings after pan creation

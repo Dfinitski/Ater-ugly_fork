@@ -140,6 +140,8 @@ public:
 signals:
     void containerCreated(const QString& id);
     void containerDestroyed(const QString& id);
+    // ANAN fork build 894: a floating container went back into its slot.
+    void containerDocked(const QString& id);
 
 private slots:
     void onFloatRequested();
