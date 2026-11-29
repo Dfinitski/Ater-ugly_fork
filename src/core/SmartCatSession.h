@@ -5,6 +5,9 @@
 #include <QObject>
 #include <QIODevice>
 #include <QByteArray>
+#include <QString>
+
+class QTimer;
 
 namespace AetherSDR {
 
@@ -42,20 +45,27 @@ signals:
 private slots:
     void onReadyRead();
     void onDisconnected();
-    void onVfoAFrequencyChanged(double mhz);
-    void onVfoAModeChanged(const QString& mode);
 
 private:
-    void setAI(bool on);
+    // ANAN fork build 895: `level` as in Kenwood AI0..AI3 / ZZAI -- any
+    // non-zero turns the push on (Thetis ZZAI / AI: "anything but 0").
+    void setAI(int level);
     void send(const QString& data);
-
-    SliceModel* vfoA() const;
+    // Build 895: the auto-information push -- every 50 ms the session
+    // compares VFO A / VFO B frequency and VFO A mode with what it last sent
+    // and sends FA / FB / MD for what changed, so it follows the slices the
+    // protocol resolves now (radio connected later, receivers rebuilt).
+    void aiTick();
 
     SmartCatProtocol m_protocol;
     QIODevice*       m_socket;
     RadioModel*      m_model;
     QByteArray       m_buffer;
     bool             m_aiEnabled{false};
+    QTimer*          m_aiTimer{nullptr};
+    QString          m_aiLastA;     // last FA / FB / MD sent
+    QString          m_aiLastB;
+    QString          m_aiLastMode;
 };
 
 } // namespace AetherSDR

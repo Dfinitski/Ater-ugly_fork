@@ -61,6 +61,12 @@ public:
     // processCommand() reads this for AI query responses (AI; / ZZAI;).
     bool aiEnabled() const           { return m_aiEnabled; }
     void setAiEnabled(bool on)       { m_aiEnabled = on; }
+    // ANAN fork build 895: the Kenwood AI level as set (AI1 / AI2 / AI3), for
+    // the AI; answer.
+    void setAiLevel(int level)       { m_aiLevel = level; }
+    // Build 895: the slices the session's auto-information push reports.
+    SliceModel* catSliceA() const    { return sliceA(); }
+    SliceModel* catSliceB() const    { return sliceB(); }
 
     // PTT safety: release transmit if this protocol instance asserted it.
     // Call from the session's onDisconnected() / dtor so an abrupt client
@@ -224,6 +230,7 @@ private:
     bool        m_thetis{false};
     bool        m_weTuned{false};   // ZZTU1 from this client started a tune
     bool        m_aiEnabled{false};
+    int         m_aiLevel{0};   // build 895
     // Reported split state (this client's intent). Set SYNCHRONOUSLY in
     // enableSplit/teardownSplit because setTxSlice() updates the slice's TX flag
     // only asynchronously (radio status echo); a model-derived read would be stale

@@ -302,8 +302,8 @@ QString SmartCatProtocol::processCommandImpl(const QString& cmd)
         if (name == "IF") return kenwoodStrict() ? kenwoodIF(sliceA(), QStringLiteral("IF")) : cmdIF();
         if (name == "AI") {
             // AI query — report state; session handles wiring
-            if (arg.isEmpty())
-                return QString("AI%1;").arg(m_aiEnabled ? 1 : 0);
+            if (arg.isEmpty())   // build 895: the level that was set (AI2 answers AI2)
+                return QString("AI%1;").arg(m_aiEnabled ? std::clamp(m_aiLevel, 1, 3) : 0);
             return {};  // set handled by session
         }
         if (name == "FT") return cmdFT(arg);
@@ -1956,16 +1956,24 @@ QString SmartCatProtocol::kenwoodIF(SliceModel* s, const QString& prefix)
     else if (s->xitOn())  incr = ritField(s->xitFreq());
     QString body;
     body += freqField(s->frequency());                  // 11
-    body += thetisStepCode(s->stepHz());                //  4
+    // Build 895: TS-2000 keeps its own layout -- P2 five characters, the
+    // memory channel two -- so the RIT value sits at 18..23 where Hamlib
+    // and the loggers read it (the transmit flag, mode and split were at
+    // 28 / 29 / 32 either way). Thetis: its step code (4) and bank (3).
+    if (m_thetis)
+        body += thetisStepCode(s->stepHz());            //  4
+    else
+        body += QStringLiteral("00010");                //  5 (as before build 885)
     body += incr;                                       //  6
     body += rit;                                        //  1
     body += xit;                                        //  1
-    body += QStringLiteral("000");                      //  3 memory
+    body += m_thetis ? QStringLiteral("000")            //  3 memory (Thetis)
+                     : QStringLiteral("00");            //  2 memory channel (TS-2000)
     body += m_model->isRadioTransmitting() ? '1' : '0'; //  1
     body += modeToKenwood(s->mode());                   //  1
     body += QStringLiteral("00");                       //  2 FR/FT, scan
     body += m_splitEnabled ? '1' : '0';                 //  1
-    body += QStringLiteral("0000");                     //  4
+    body += QStringLiteral("0000");                     //  4 (TS-2000: tone, tone no., shift)
     return prefix + body + ";";
 }
 

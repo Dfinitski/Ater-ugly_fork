@@ -4,6 +4,7 @@
 #include "models/SliceModel.h"
 
 #include <QAbstractSocket>
+#include <QTimer>
 
 namespace AetherSDR {
 
@@ -24,7 +25,7 @@ SmartCatSession::SmartCatSession(QIODevice* socket, RadioModel* model,
 
 SmartCatSession::~SmartCatSession()
 {
-    setAI(false);
+    setAI(0);
     m_protocol.releasePtt();
 }
 
@@ -46,16 +47,18 @@ void SmartCatSession::onReadyRead()
 
         // AI enable/disable — handled at session level to wire/unwire signals
         const QString upper = cmd.toUpper();
+        // Build 895: AI2 / AI3 (what TS-2000 loggers send) turned the push
+        // OFF -- only "AI1" counted. Any non-zero level is on, as in Thetis.
         if (upper.left(2) == "AI" && upper.size() > 2) {
-            setAI(upper.mid(2) == "1");
-            m_protocol.setAiEnabled(m_aiEnabled);
+            bool ok = false;
+            const int val = upper.mid(2).toInt(&ok);
+            setAI(ok ? val : 0);
             continue;
         }
         if (upper.left(4) == "ZZAI" && upper.size() > 4) {
-            bool ok;
-            int val = upper.mid(4).toInt(&ok);
-            setAI(ok && val > 0);
-            m_protocol.setAiEnabled(m_aiEnabled);
+            bool ok = false;
+            const int val = upper.mid(4).toInt(&ok);
+            setAI(ok ? val : 0);
             continue;
         }
 
@@ -76,47 +79,60 @@ void SmartCatSession::onDisconnected()
 }
 
 // ── AI mode — async frequency / mode push ───────────────────────────────────
+// ANAN fork build 895: polled instead of wired to VFO A's signals at the
+// moment AI arrived. The wiring was lost when AI came before the radio was
+// connected (no slice yet: nothing was ever connected) or when the receivers
+// were rebuilt; VFO B was never reported.
 
-void SmartCatSession::setAI(bool on)
+void SmartCatSession::setAI(int level)
 {
+    const bool on = level > 0;
+    m_protocol.setAiLevel(on ? level : 0);
+    m_protocol.setAiEnabled(on);
     if (m_aiEnabled == on) return;
     m_aiEnabled = on;
-
-    SliceModel* a = vfoA();
-    if (!a) return;
-
     if (on) {
-        connect(a, &SliceModel::frequencyChanged,
-                this, &SmartCatSession::onVfoAFrequencyChanged);
-        connect(a, &SliceModel::modeChanged,
-                this, &SmartCatSession::onVfoAModeChanged);
-    } else {
-        disconnect(a, &SliceModel::frequencyChanged,
-                   this, &SmartCatSession::onVfoAFrequencyChanged);
-        disconnect(a, &SliceModel::modeChanged,
-                   this, &SmartCatSession::onVfoAModeChanged);
+        // What the client has now (it read it, or is about to): only changes
+        // from here on are pushed.
+        SliceModel* a = m_protocol.catSliceA();
+        SliceModel* b = m_protocol.catSliceB();
+        m_aiLastA = a ? SmartCatProtocol::freqField(a->frequency()) : QString();
+        m_aiLastB = b ? SmartCatProtocol::freqField(b->frequency()) : QString();
+        m_aiLastMode = a ? SmartCatProtocol::modeToKenwood(a->mode()) : QString();
+        if (!m_aiTimer) {
+            m_aiTimer = new QTimer(this);
+            m_aiTimer->setInterval(50);
+            connect(m_aiTimer, &QTimer::timeout, this, &SmartCatSession::aiTick);
+        }
+        m_aiTimer->start();
+    } else if (m_aiTimer) {
+        m_aiTimer->stop();
     }
 }
 
-void SmartCatSession::onVfoAFrequencyChanged(double mhz)
+void SmartCatSession::aiTick()
 {
-    send("FA" + SmartCatProtocol::freqField(mhz) + ";");
-}
-
-void SmartCatSession::onVfoAModeChanged(const QString& mode)
-{
-    send("MD" + SmartCatProtocol::modeToKenwood(mode) + ";");
-}
-
-SliceModel* SmartCatSession::vfoA() const
-{
-    if (!m_model) return nullptr;
-    const int idx = m_protocol.vfoA();
-    for (auto* s : m_model->slices()) {
-        if (s->sliceId() == idx) return s;
+    if (!m_aiEnabled || !m_model)
+        return;
+    if (SliceModel* a = m_protocol.catSliceA()) {
+        const QString f = SmartCatProtocol::freqField(a->frequency());
+        if (f != m_aiLastA) {
+            m_aiLastA = f;
+            send("FA" + f + ";");
+        }
+        const QString md = SmartCatProtocol::modeToKenwood(a->mode());
+        if (md != m_aiLastMode) {
+            m_aiLastMode = md;
+            send("MD" + md + ";");
+        }
     }
-    const auto& slices = m_model->slices();
-    return slices.isEmpty() ? nullptr : slices.first();
+    if (SliceModel* b = m_protocol.catSliceB()) {
+        const QString f = SmartCatProtocol::freqField(b->frequency());
+        if (f != m_aiLastB) {
+            m_aiLastB = f;
+            send("FB" + f + ";");
+        }
+    }
 }
 
 } // namespace AetherSDR
