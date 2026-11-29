@@ -75,20 +75,19 @@ a radio as "<model> (Protocol 1)"; a radio that answers both protocols is driven
 - Protocol 1 is new and has not been tested on a radio yet: try receive first, then transmit at
   low power, and report what you see.
 
-## Build 880
+## Build 896
 
-Full notes: [docs/release-notes-build-880.md](docs/release-notes-build-880.md).
+Full notes: [docs/release-notes-build-896.md](docs/release-notes-build-896.md).
 
-- **BAND applet** in place of GHE; **View → Appearance → Extra Applets:** detach the active flag
-  to an applet of its own, Extra Band and Extra Mode applets (scalable buttons).
-- **Zoom on Bottom Left / Right** for the panadapter's zoom row and indicators; the frequency
-  digit under the mouse is highlighted; ADC2 receivers list ANT1 ... ANT3.
-- **Odyssey-3:** drive full scale 70 on 160 ... 20 m (calibrate these bands again), PA Level
-  Calibration and CW trim defaults.
-- TX power meters reset after every transmission; Multi Meter PO; cross-needle RANGE lit, Uplight
-  face lighter; MIDI APF and BIN.
+- **Show 2 Side Panels:** applet panels on both sides of the panadapter (drag applets between
+  them); **Simple Power Button** for the radio's tab; **Show SWR on S-Meter** (coloured by SWR).
+- **Panadapter:** Slice on Bottom, Zoom on Bottom; spot rows **Fill** the spectrum height.
+- **Auto Mute RX B-D on TX / RX A on VFO B-D TX**; many new **MIDI** parameters as in Thetis.
+- **CAT:** auto-information works with AI2 / AI3 (TS-2000 loggers) and reports VFO B; TS-2000
+  and Thetis dialect fixes. **TCI:** volume / balance / squelch / monitor in dB, CW messages in
+  the TCI form with Thetis' text escapes and speed steps.
 
-Earlier notes: [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
