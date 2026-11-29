@@ -46,6 +46,7 @@
 #include "SpectrumWidget.h"
 #include "SupportDialog.h"
 #include "TitleBar.h"
+#include "RadioTabBar.h"
 #include "UpdatesWindow.h"
 #include "MidiMappingDialog.h"
 #include "ProfileImportExportDialog.h"
@@ -1737,6 +1738,27 @@ void MainWindow::buildMenuBar()
         vintage->setChecked(m_appletPanel && m_appletPanel->vintageMeter());
         metersLay->addWidget(vintage);
         root->addWidget(meters);
+        // ── Title Bar ── (ANAN fork build 892, operator 29.11)
+        auto* titleGroup = new QGroupBox(QStringLiteral("Title Bar"), dlg);
+        auto* titleLay = new QVBoxLayout(titleGroup);
+        auto* simplePower = new QCheckBox(QStringLiteral("Simple Power Button"), titleGroup);
+        simplePower->setObjectName(QStringLiteral("appearanceSimplePowerCheck"));
+        simplePower->setToolTip(QStringLiteral(
+            "The radio's tab in the title bar becomes a power button: the power symbol,\n"
+            "lit while the radio is connected. A click starts / stops the radio, as the tab does;\n"
+            "the radio's name is in the tooltip."));
+        simplePower->setChecked(RadioTab::simplePower());
+        titleLay->addWidget(simplePower);
+        connect(simplePower, &QCheckBox::toggled, this, [this](bool on) {
+            RadioTab::setSimplePower(on);
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("TitleBarSimplePowerButton"),
+                        on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_titleBar && m_titleBar->radioTabBar())
+                m_titleBar->radioTabBar()->applySimplePower();
+        });
+        root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched
         // on goes after the last (left) / before the first (right) and keeps

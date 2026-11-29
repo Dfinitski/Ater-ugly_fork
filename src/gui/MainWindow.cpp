@@ -35,6 +35,7 @@
 #include "ClientDisconnectDialog.h"
 #include "ConnectedStationsDialog.h"
 #include "TitleBar.h"
+#include "RadioTabBar.h"
 #include "WindowCaptionButtons.h"
 #include "WindowChrome.h"
 #ifdef Q_OS_MACOS
@@ -6636,6 +6637,12 @@ void MainWindow::buildUI()
     }
     for (SpectrumWidget* sw : findChildren<SpectrumWidget*>())
         sw->applyZoomCorner();
+    // Build 892: the radio's tab as a simple power button (Appearance > Title Bar).
+    RadioTab::setSimplePower(AppSettings::instance()
+        .value(QStringLiteral("TitleBarSimplePowerButton"), QStringLiteral("False")).toString()
+        == QLatin1String("True"));
+    if (m_titleBar && m_titleBar->radioTabBar())
+        m_titleBar->radioTabBar()->applySimplePower();
     // Build 891: the slice title at the bottom left (Appearance > Panadapter).
     PanadapterApplet::setSliceOnBottom(AppSettings::instance()
         .value(QStringLiteral("PanSliceOnBottom"), QStringLiteral("False")).toString() == QLatin1String("True"));

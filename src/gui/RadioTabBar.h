@@ -94,6 +94,13 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return sizeHint(); }
 
+    // ANAN fork build 892 (Appearance > Title Bar "Simple Power Button"):
+    // every tab is drawn as a square power button with the power symbol,
+    // lit (accent fill and outline) while its radio is connected. The click
+    // is unchanged: start / stop. RadioTabBar::applySimplePower() re-lays.
+    static void setSimplePower(bool on);
+    [[nodiscard]] static bool simplePower();
+
     // The second line exactly as painted: [model ·] status [· detail].  The
     // name is line one and is deliberately not repeated here.
     QString statusLine() const;
@@ -167,6 +174,9 @@ public:
     // ANAN fork build 465 (operator, 16.11): no "+" while a radio runs
     // (it ran into the radio's tab and is not needed then)
     void setAddButtonHidden(bool hidden);
+    // ANAN fork build 892: re-size and repaint the tabs after
+    // RadioTab::setSimplePower().
+    void applySimplePower();
 
     // Open the discovered-radios popover programmatically (the automation
     // bridge and the keyboard both need a non-mouse entry point).

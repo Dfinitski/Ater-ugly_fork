@@ -55,6 +55,7 @@ constexpr int  kStripSpacing  = 6;
 constexpr int  kStripMinWidth = 112;
 constexpr qreal kNameSizePx   = 12.5;
 [[maybe_unused]] constexpr qreal kStatusSizePx = 9.5;   // build 251: no status line
+constexpr int  kPowerTabWidth = 26;   // ANAN fork build 892: the simple power button
 // A heartbeat swells the dot's glow and lets it fall away over this long.  The
 // glow is data, not decoration: one swell per discovery packet, so a stalled
 // link simply stops breathing.  Long enough to read as a pulse rather than the
@@ -190,6 +191,8 @@ QString RadioTab::descriptionLine() const
 
 QRect RadioTab::dotDirtyRect() const
 {
+    if (simplePower())
+        return rect();   // build 892: the link light is the whole button
     // Everything the link indicator paints — the dot and its heartbeat glow
     // (radius kDotDiameter * 1.9, see paintEvent) — plus a pixel for
     // antialiasing.  The heartbeat repaints only this, not the whole tab.
@@ -283,8 +286,24 @@ QColor RadioTab::dotColor() const
     return ThemeManager::instance().color(this, statusToken(m_entry.status));
 }
 
+namespace {
+bool s_simplePower = false;   // ANAN fork build 892, GUI thread only
+}
+
+void RadioTab::setSimplePower(bool on)
+{
+    s_simplePower = on;
+}
+
+bool RadioTab::simplePower()
+{
+    return s_simplePower;
+}
+
 QSize RadioTab::sizeHint() const
 {
+    if (simplePower())
+        return QSize(kPowerTabWidth, kTabHeight);
     // Build 251 (operator, 10.11): the name only, on the dot's line; the
     // status is the dot's colour and the tooltip, and the title bar says it in
     // words when the radio is not connected.
@@ -333,6 +352,62 @@ void RadioTab::paintEvent(QPaintEvent* ev)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     p.setRenderHint(QPainter::TextAntialiasing, true);
+
+    if (simplePower()) {
+        // ANAN fork build 892 (operator, 29.11: "in our style, a plain power
+        // symbol, lit when on"): the button sheet of the receiver applet's
+        // NB / NR / AGC-A buttons -- background.1 with a background.2 outline,
+        // radius 3; on (radio connected): accent.dim fill, accent.bright
+        // outline and symbol. Link lost: the symbol and outline in the link
+        // colour, blinking as the dot did; discovering: the symbol in it.
+        const bool on = m_entry.status == RadioTabStatus::Connected && !m_alarm;
+        const QRectF btn = QRectF(rect()).adjusted(1.5, 1.5, -1.5, -1.5);
+        QPainterPath shape;
+        shape.addRoundedRect(btn, 3.0, 3.0);
+        QColor fill = theme.color(this, on ? QStringLiteral("color.accent.dim")
+                                           : (m_hovered || isDown())
+                                                 ? QStringLiteral("color.background.2")
+                                                 : QStringLiteral("color.background.1"));
+        QColor border = theme.color(this, on ? QStringLiteral("color.accent.bright")
+                                             : QStringLiteral("color.background.2"));
+        QColor glyph = on ? theme.color(this, QStringLiteral("color.accent.bright"))
+                          : theme.color(this, QStringLiteral("color.text.secondary"));
+        if (m_alarm) {
+            glyph = dotColor();
+            border = glyph;
+            if (!m_alarmVisible)
+                glyph.setAlphaF(0.3);
+        } else if (!on && m_overrideColor.isValid()) {
+            glyph = m_overrideColor;
+        }
+        p.fillPath(shape, fill);
+        if (on && m_pulse > 0.0) {
+            // The heartbeat swells the button's light, as it did the dot's.
+            const QColor glowBase = m_beatColor.isValid() ? m_beatColor : glyph;
+            QRadialGradient glow(btn.center(), btn.width() * 0.6);
+            QColor inner = glowBase;
+            inner.setAlphaF(0.35 * m_pulse);
+            QColor outer = glowBase;
+            outer.setAlphaF(0.0);
+            glow.setColorAt(0.0, inner);
+            glow.setColorAt(1.0, outer);
+            p.fillPath(shape, glow);
+        }
+        p.setPen(QPen(m_focusVisible ? theme.color(this, QStringLiteral("color.border.accent"))
+                                     : border,
+                      m_focusVisible ? 2 : 1));
+        p.setBrush(Qt::NoBrush);
+        p.drawPath(shape);
+        // The power symbol: an open ring with a bar through its gap.
+        const QPointF c = btn.center();
+        const qreal r = btn.height() * 0.27;
+        QPen pen(glyph, 1.8);
+        pen.setCapStyle(Qt::RoundCap);
+        p.setPen(pen);
+        p.drawArc(QRectF(c.x() - r, c.y() - r + 0.5, 2 * r, 2 * r), 125 * 16, 290 * 16);
+        p.drawLine(QPointF(c.x(), c.y() - r - 1.5), QPointF(c.x(), c.y() - 0.5));
+        return;
+    }
 
     const QRectF body = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     QPainterPath shape;
@@ -697,6 +772,9 @@ QSize RadioTabBar::sizeHint() const
 
 QSize RadioTabBar::minimumSizeHint() const
 {
+    // Build 892: the simple power buttons need less than the strip minimum.
+    if (RadioTab::simplePower())
+        return QSize(std::min(kStripMinWidth, sizeHint().width()), kTabHeight);
     return QSize(kStripMinWidth, kTabHeight);
 }
 
@@ -785,6 +863,17 @@ RadioTab* RadioTabBar::linkCarrierTab() const
         }
     }
     return nullptr;
+}
+
+void RadioTabBar::applySimplePower()
+{
+    // ANAN fork build 892: the tabs change size and look.
+    for (RadioTab* tab : m_tabs) {
+        tab->updateGeometry();
+        tab->update();
+    }
+    updateTabViewport();
+    updateGeometry();
 }
 
 void RadioTabBar::updateTabViewport(RadioTab* ensureVisible)
