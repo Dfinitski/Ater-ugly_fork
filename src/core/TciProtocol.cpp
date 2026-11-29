@@ -12,6 +12,7 @@
 #include "models/EqualizerModel.h"
 #include "models/SpotModel.h"
 #include "models/DaxIqModel.h"
+#include "core/backends/anan/AnanUiState.h"
 
 #include <QList>
 #include <QMetaObject>
@@ -369,7 +370,15 @@ static QString ifLimitsLine(RadioModel* model)
 {
     const bool nativeIq = model && !model->backendCapabilities().hasDaxStreams
                           && model->backendDeclaresExtension(QStringLiteral("hl2"));
-    const int half = nativeIq ? 192000 : 48000;
+    // Build 899 (operator, 29.11: "if_limits:-192000,192000 and
+    // iq_samplerate:384000 -- the program is at 96 kHz, and that is what
+    // must go to the client"): half the receiver's rate as it is set now;
+    // +-192 kHz only while the radio has not reported its rate yet.
+    int half = 48000;
+    if (nativeIq) {
+        const int ddc = anan::AnanUiState::instance().sampleRateHz;
+        half = ddc > 0 ? ddc / 2 : 192000;
+    }
     return QStringLiteral("if_limits:%1,%2;").arg(-half).arg(half);
 }
 

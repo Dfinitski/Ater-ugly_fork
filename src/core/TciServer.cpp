@@ -935,6 +935,26 @@ void TciServer::onClientOpened(std::shared_ptr<TciClientLifetime> lifetime,
     // if no focus change has been observed yet, in which case the
     // protocol falls back to scanning.
     protocol->setActiveSlice(m_activeTrx, m_activeLetter);
+    // ANAN fork build 899 (operator, 29.11): with no I/Q stream running, the
+    // rate a new client is told is the receiver's own rate as set in the
+    // program (96 kHz -> iq_samplerate:96000), not what an earlier client
+    // asked for (it stayed, e.g. 384000, and was announced to everyone after
+    // it). The client asks for something else if it wants to; that request
+    // still raises the receiver rate (build 324 / 354).
+    if (nativeIq() && m_tciIqChannels.isEmpty()) {
+        const int ddc = anan::AnanUiState::instance().sampleRateHz;
+        int rate = 0;
+        for (int r : {384000, 192000, 96000, 48000, 24000}) {
+            if (ddc >= r) { rate = r; break; }
+        }
+        if (rate > 0 && rate != m_iqSampleRate) {
+            qCInfo(lcCat) << "TCI: I/Q rate for the new client" << rate
+                          << "Hz (the receiver rate; was" << m_iqSampleRate << ")";
+            m_iqSampleRate = rate;
+            m_announcedIqSampleRate = rate;
+            m_iqRaiseTriedRate = m_iqRaiseTriedDdcRate = 0;
+        }
+    }
     // The IQ rate is shared across clients; a client joining after another
     // has moved it must not be told the 48000 default in its init burst.
     protocol->setIqSampleRate(achievedIqSampleRate());
