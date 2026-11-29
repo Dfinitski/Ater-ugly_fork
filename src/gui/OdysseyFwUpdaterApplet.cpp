@@ -744,11 +744,24 @@ OdysseyFwUpdaterApplet::OdysseyFwUpdaterApplet(QWidget* parent) : QWidget(parent
         QMetaObject::invokeMethod(w, [w, slot, image] { w->verifyFirmware(slot, image); },
                                   Qt::QueuedConnection);
     });
-    connect(m_cancelBtn, &QPushButton::clicked, this, [this] { m_worker->cancel = true; });
+    // ANAN fork build 903: after a successful write Cancel stays lit and
+    // closes that job (clears the progress) without resetting the radio.
+    connect(m_cancelBtn, &QPushButton::clicked, this, [this] {
+        if (m_busy) {
+            m_worker->cancel = true;
+            return;
+        }
+        m_writeDone = false;
+        m_progress->setValue(0);
+        m_status->setText(QStringLiteral("Done. The device was not reset."));
+        setBusy(false);
+    });
     connect(m_resetBtn, &QPushButton::clicked, this, [this] {
         OdysseyFwWorker* w = m_worker;
         QMetaObject::invokeMethod(w, [w] { w->reset(); }, Qt::QueuedConnection);
         m_status->setText(QStringLiteral("Reset command sent."));
+        m_writeDone = false;
+        setBusy(false);
         setConnected(false);
     });
 
@@ -811,12 +824,20 @@ bool OdysseyFwUpdaterApplet::loadImage(int slot, QByteArray* image)
     return true;
 }
 
+QSize OdysseyFwUpdaterApplet::sizeHint() const
+{
+    const QSize h = QWidget::sizeHint();
+    return QSize(std::max(h.width(), 640), h.height());
+}
+
 void OdysseyFwUpdaterApplet::setBusy(bool busy)
 {
     m_busy = busy;
+    if (busy)
+        m_writeDone = false;
     m_connectBtn->setEnabled(!busy);
     m_discoverBtn->setEnabled(!busy);
-    m_cancelBtn->setEnabled(busy);
+    m_cancelBtn->setEnabled(busy || m_writeDone);
     setConnected(m_connected);
 }
 
@@ -887,12 +908,13 @@ void OdysseyFwUpdaterApplet::onFinished(const QString& job, bool ok, const QStri
                                  QStringLiteral("The new IP address was written.\n"
                                                 "Adjust the PC Ethernet settings if needed, then Connect again."));
     } else if (job == QLatin1String("write")) {
-        if (QMessageBox::question(this, QStringLiteral("Write FW"), message + QStringLiteral("\n\nReset the device now?"))
-            == QMessageBox::Yes) {
-            OdysseyFwWorker* w = m_worker;
-            QMetaObject::invokeMethod(w, [w] { w->reset(); }, Qt::QueuedConnection);
-            setConnected(false);
-        }
+        // ANAN fork build 903 (operator, 29.11: "Cancel and Reset must become
+        // active after a successful write, and the message window is not
+        // needed then"): no question box -- Reset device (start the new
+        // firmware) and Cancel (leave the radio as it is) are both lit.
+        m_writeDone = true;
+        m_status->setText(message + QStringLiteral("  Press Reset device to start it."));
+        setBusy(false);
     }
 }
 

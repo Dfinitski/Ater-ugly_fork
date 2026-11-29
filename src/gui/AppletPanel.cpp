@@ -3253,6 +3253,10 @@ void AppletPanel::showClosableApplet(const QString& id)
     if (c->isPanelDocked())
         m_containerMgr->floatContainer(id);
     if (QWidget* w = c->window()) {
+        // ANAN fork build 903: the FW updater opens wide (its rows of IP,
+        // file and buttons are cramped at the side-panel width).
+        if (id == QLatin1String("ODYFW") && w != window() && w->width() < 640)
+            w->resize(640, qMax(w->height(), 560));
         w->show();
         w->raise();
         w->activateWindow();

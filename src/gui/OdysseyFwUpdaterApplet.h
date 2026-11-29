@@ -24,6 +24,7 @@
 #include <QByteArray>
 #include <QHash>
 #include <QObject>
+#include <QSize>
 #include <QString>
 #include <QWidget>
 
@@ -109,6 +110,10 @@ public:
     explicit OdysseyFwUpdaterApplet(QWidget* parent = nullptr);
     ~OdysseyFwUpdaterApplet() override;
 
+    // Build 903: opens wide in its own window (the floating window sizes
+    // itself to the content's hint on opening).
+    QSize sizeHint() const override;
+
 private:
     void setBusy(bool busy);
     void setConnected(bool on);
@@ -121,6 +126,7 @@ private:
     OdysseyFwWorker* m_worker{nullptr};
     bool             m_busy{false};
     bool             m_connected{false};
+    bool             m_writeDone{false};   // build 903: a write just succeeded
     int              m_caps{0};
     QHash<QString, OdysseyBoard> m_found;
 
