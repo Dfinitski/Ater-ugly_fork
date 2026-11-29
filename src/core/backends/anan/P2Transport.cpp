@@ -300,7 +300,8 @@ QList<hl2::MetisClient::Discovered> P2Transport::discover(int timeoutMs,
                 seen.insert(key);
                 noteRoute(dg);
                 noteProtocol1Host(dg.senderAddress().toIPv4Address(),
-                                  Protocol1HostInfo{*id, r1->gatewareVersion});
+                                  Protocol1HostInfo{*id, r1->gatewareVersion,
+                                                    isRedPitayaMac(r1->mac)});   // build 906
                 Discovered d;
                 d.reply.mac = r1->mac;
                 d.reply.gatewareVersion = r1->gatewareVersion;
@@ -406,6 +407,7 @@ bool P2Transport::start(const hl2::MetisClient::Params& params)
     m_up = false;
     m_discoveredNumDdc = 0;
     m_p1 = false;
+    m_redPitaya.store(false, std::memory_order_relaxed);   // build 906
     m_p1Pending.reset();
     m_p1Seq = 0;
     m_p1CcIdx = 0;
@@ -690,6 +692,7 @@ void P2Transport::onBoardWaitTimeout()
                 << " (gateware " << int(known->gateware) << ") at this address -- starting Protocol 1";
             m_p1 = true;
             m_p1Gateware = known->gateware;
+            m_redPitaya.store(known->redPitaya, std::memory_order_relaxed);   // build 906
             configureSession(*profile, false);
             return;
         }
@@ -1441,6 +1444,11 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
                 if (id) {
                     noteProtocol1Host(m_p.host.toIPv4Address(), true);
                     m_p1Gateware = r1->gatewareVersion;
+                    // Build 906: a Red Pitaya -- CW from the PC as host carrier.
+                    m_redPitaya.store(isRedPitayaMac(r1->mac), std::memory_order_relaxed);
+                    if (m_redPitaya.load(std::memory_order_relaxed))
+                        qCInfo(lcAnanP2T) << "ANAN transport: a Red Pitaya (MAC 00:26:32...) -- it takes no "
+                                             "CW key lines from the PC; CW from the program is the host's carrier";
                     m_p1Pending = boardProfileFor(*id);
                     // A Protocol 2 reply would have come first; give it until
                     // the board wait ends, then run Protocol 1.
@@ -3337,7 +3345,9 @@ bool P2Transport::fpgaCwxActive() const noexcept
     // Build 854 (operator, 27.11): build 853's Hermes-Lite 2 undone -- it has
     // no keyer of its own (HL2 wiki, Protocol: "There is no internal keyer"),
     // only the CWX bit, and MOX must be zero while it sends CW.
+    // Build 906: nor a Red Pitaya -- it takes no key lines from the PC.
     return !isHl2Session() && m_profile.boardId != kBoardIdHermesLite
+           && !m_redPitaya.load(std::memory_order_relaxed)
            && effectiveCwKeyer().enabled;
 }
 
@@ -3895,7 +3905,9 @@ void P2Transport::sendP1Ep2()
     // Build 850 (Thetis networkproto1.c, cw_enable): with the radio's keyer
     // on, the I/Q words carry the PC's key lines -- on receive too, so a
     // CWX key reaches the keyer before MOX. Not a Hermes-Lite 2.
-    if (st.cwKeyer && !st.hermesLite)
+    // Build 906: not a Red Pitaya either -- its I/Q words go to the DAC as
+    // they are, so the host's CW carrier must stay in them.
+    if (st.cwKeyer && !st.hermesLite && !m_redPitaya.load(std::memory_order_relaxed))
         hl2::ep2WriteTxCwBits(pkt, cwxBitsP1());
     sendDatagram(*m_sock, pkt, m_txHost, kRadioPort, m_counters.txBytes, m_counters.txPackets);
 }

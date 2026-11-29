@@ -216,7 +216,19 @@ void noteProtocol1Host(std::uint32_t ipv4, bool protocol1);
 struct Protocol1HostInfo {
     std::uint8_t boardId = 0;     // Protocol 2 board id (p2BoardIdForP1)
     std::uint8_t gateware = 0;
+    bool redPitaya = false;       // build 906, isRedPitayaMac()
 };
+// ANAN fork build 906 (a user with a Red Pitaya, Protocol 1: "macros key the
+// transmitter, but no Morse goes out"). Pavel Demin's HPSDR-compatible Red
+// Pitaya server (red-pitaya-notes, sdr-transceiver-hpsdr.c) keys its CW keyer
+// only from its own GPIO pins (cw_input() reads gpio_in) and passes the TX I/Q
+// words straight to the DAC: the PC's key bits in those words (CWX / Dot /
+// Dash, Thetis networkproto1.c) do nothing there. Its Ethernet MAC carries the
+// Red Pitaya OUI 00:26:32 (Instrumentation Technologies; Red Pitaya FAQ).
+[[nodiscard]] inline bool isRedPitayaMac(const std::array<std::uint8_t, 6>& mac) noexcept
+{
+    return mac[0] == 0x00 && mac[1] == 0x26 && mac[2] == 0x32;
+}
 void noteProtocol1Host(std::uint32_t ipv4, const Protocol1HostInfo& info);
 [[nodiscard]] std::optional<Protocol1HostInfo> protocol1HostInfo(std::uint32_t ipv4);
 // Build 221: the local IPv4 address (host order) the radio's discovery reply

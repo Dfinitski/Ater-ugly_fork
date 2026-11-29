@@ -396,7 +396,8 @@ void AnanDiscovery::onReadyRead()
         if (protocol1)
             noteProtocol1Host(dg.senderAddress().toIPv4Address(),
                               Protocol1HostInfo{reply->boardId,
-                                                static_cast<std::uint8_t>(reply->firmwareVer)});
+                                                static_cast<std::uint8_t>(reply->firmwareVer),
+                                                isRedPitayaMac(reply->mac)});   // build 906
         else
             noteProtocol1Host(dg.senderAddress().toIPv4Address(), false);
         m_log.replyListed();

@@ -3408,9 +3408,15 @@ void Hl2Backend::ananPushCwKeyer()
     // radio-mic PTT gave voice in CW, and the modulator's 300..900 Hz CW
     // passband put a hump ~600 Hz off the filter centre. So in CW the host
     // sends silence.
-    m_ananCwTxSilent.store(k.enabled, std::memory_order_relaxed);
+    // ANAN fork build 906: a Red Pitaya takes no key lines from the PC
+    // (MetisClient::radioIgnoresCwLines): CW from the program -- the text
+    // keyer (CWX / TCI macros), the PC key -- is the host's carrier under MOX
+    // there, as on the Hermes-Lite 2, so the host is not silenced in CW.
+    // Its own keyer (paddles on its pins) stays on.
+    const bool hostCw = m_metis && m_metis->radioIgnoresCwLines();
+    m_ananCwTxSilent.store(k.enabled && !hostCw, std::memory_order_relaxed);
     if (m_txEngine)
-        m_txEngine->setCwSilent(k.enabled);
+        m_txEngine->setCwSilent(k.enabled && !hostCw);
     // Build 840: the CW key trim follows the keyer on / off at once.
     if (m_ananLastDrivePercent >= 0 && m_ananPaCalApplied != ananPaCalKey())
         applyDrive(m_ananLastDrivePercent);

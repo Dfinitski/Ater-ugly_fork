@@ -141,6 +141,10 @@ public:
     // it with the feedback attenuator before the feedback level moves.
     int driveLevel() const { return m_driveAtomic.load(std::memory_order_relaxed); }
     void setCwKeyDown(bool down, const TxCoordinator::Operation& operation) override;
+    [[nodiscard]] bool radioIgnoresCwLines() const noexcept override
+    {
+        return m_redPitaya.load(std::memory_order_relaxed);   // build 906
+    }
     Q_INVOKABLE void clearCwKeying() override;
     // ANAN fork build 851: an external key / paddles (COM port, or a program
     // keying a virtual COM port) straight onto the dot / dash lines of the
@@ -533,6 +537,7 @@ private:
     QTimer* m_watchdog = nullptr;
 
     hl2::MetisClient::Params m_p;
+    std::atomic<bool> m_redPitaya{false};   // build 906: a Red Pitaya (isRedPitayaMac)
     BoardProfile m_profile = defaultBoardProfile();
     bool m_run = false;
     bool m_up = false;

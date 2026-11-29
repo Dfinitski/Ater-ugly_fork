@@ -231,6 +231,10 @@ public:
     Q_INVOKABLE virtual void setTxDriveLevel(int level) = 0;
     // Software CW for a PC/USB/MIDI keyer; requires MOX.
     virtual void setCwKeyDown(bool down, const TxCoordinator::Operation& operation) = 0;
+    // ANAN fork build 906: the radio takes no key lines from the PC (a Red
+    // Pitaya, P1Protocol.h isRedPitayaMac): CW from the PC is the host's own
+    // carrier under MOX, as on the Hermes-Lite 2. Thread-safe.
+    [[nodiscard]] virtual bool radioIgnoresCwLines() const noexcept { return false; }
     Q_INVOKABLE virtual void clearCwKeying() = 0;
     // Transmit IQ from Hl2TxDsp. Underflow is silence, overflow drops the oldest.
     virtual void queueTxIq(std::span<const std::complex<float>> iq,

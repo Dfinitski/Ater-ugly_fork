@@ -15414,6 +15414,25 @@ PS — оператор снял (вход ответвителя без PS не
 - `ForkBuild.h`: 905.
 - Не проверено на радио. Для разбора нужен лог сеанса с попыткой: строки `TCI: cw_macros`, `CWX text keyer speed`, `ANAN CW text keyer`, `CW text not sent`, `CWX send refused`.
 
+### Сборка 906 — Red Pitaya: CW программы (макросы CWX / TCI, ключ ПК) несущей хоста
+
+- Оператор (29.11): «пользователь говорит, что в макросах то же самое — идёт передача без посылки» → «у пользователя Red Pitaya на первом протоколе. Возможно, у него нет поддержки какого-то метода манипуляции».
+- Причина. Проверено по исходнику сервера Павла Демина (red-pitaya-notes, `projects/sdr_transceiver_hpsdr/server/sdr-transceiver-hpsdr.c`):
+  - кейер Red Pitaya берёт ключ только со своих выводов GPIO (`cw_input()` читает `gpio_in`), бит `cw_int` лишь включает его;
+  - слова TX I/Q из EP2 уходят в ЦАП как есть, биты ключа в них (CWX / Dot / Dash, Thetis networkproto1.c) не читаются;
+  - Red Pitaya отвечает на discovery как Hermes (board 1, gateware 32).
+- С 850 при включённом кейере радио (любой CW) программа шлёт ключ битами в словах I/Q, а несущей не делает: MOX стоит, Red Pitaya передаёт эти слова — почти ноль.
+- Как узнаём Red Pitaya: MAC с OUI 00:26:32 (Instrumentation Technologies; Red Pitaya FAQ).
+- Сделано:
+  - `P1Protocol.h`: `isRedPitayaMac()`, `Protocol1HostInfo::redPitaya` (заполняется в `AnanDiscovery` и в поиске `P2Transport`);
+  - `P2Transport`: `m_redPitaya` (из ответа discovery сеанса или из сведений поиска, сброс при старте); при нём `fpgaCwxActive()` = false — ключ с ПК идёт несущей хоста (`m_cwMode`), а `sendP1Ep2` не пишет биты ключа в слова I/Q; лог «a Red Pitaya (MAC 00:26:32...)»;
+  - `MetisClient::radioIgnoresCwLines()` (по умолчанию false, у `P2Transport` — `m_redPitaya`);
+  - `Hl2Backend::ananPushCwKeyer`: для такого радио хост в CW не глушится (`m_ananCwTxSilent`, `setCwSilent`) — как у Hermes-Lite 2. Отсюда `ananRadioKeyerOn()` = false: ключ COM-порта тоже идёт через несущую хоста.
+  - Собственный кейер Red Pitaya (паддлы на его выводах, бит `cw_int`) не тронут.
+- Другие радио без изменений.
+- `ForkBuild.h`: 906.
+- Не проверено на радио (Red Pitaya нет). В логе при подключении должна появиться строка «a Red Pitaya (MAC 00:26:32...)», при макросе — «ANAN CW text keyer: … MOX raised».
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
