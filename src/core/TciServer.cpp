@@ -1535,6 +1535,27 @@ void TciServer::onTextMessage(const QString& msg)
                                     .arg(tciSampleTypeName(client.audioFormat)));
             continue;
         }
+        // ANAN fork build 902: rx_smeter:trx,channel; -- a query, answered
+        // to this client only: rx_smeter:trx,channel,level_dbm;
+        if (trimmed.startsWith("rx_smeter")) {
+            const int colonIdx2 = trimmed.indexOf(':');
+            const QStringList args = colonIdx2 >= 0
+                ? trimmed.mid(colonIdx2 + 1).split(',')
+                : QStringList();
+            const int trx = args.isEmpty() ? 0 : args.at(0).trimmed().toInt();
+            const int channel = args.size() > 1 ? args.at(1).trimmed().toInt() : 0;
+            float dbm = -140.0f;
+            if (m_model) {
+                SliceModel* s = m_trxMap.sliceForTrx(m_model, trx);
+                const int meterIndex = s ? s->sliceId() : -1;
+                if (meterIndex >= 0 && meterIndex < 8
+                    && m_cachedSLevel[meterIndex] > -200.0f)
+                    dbm = m_cachedSLevel[meterIndex];
+            }
+            replyText(ws, QStringLiteral("rx_smeter:%1,%2,%3;")
+                              .arg(trx).arg(channel).arg(static_cast<int>(dbm)));
+            continue;
+        }
         // Sensor enable/disable
         if (trimmed.startsWith("rx_sensors_enable:")) {
             int colonIdx2 = trimmed.indexOf(':');
@@ -3780,22 +3801,14 @@ void TciServer::broadcastStatus()
     if (m_clients.isEmpty() || !m_model || !m_model->isConnected())
         return;
 
-    // Broadcast S-meter for each owned slice (throttled to 200ms)
-    // TCI 1.x spec: rx_smeter:trx,channel,level_dbm; (3 args, as ExpertSDR
-    // sends it). ANAN fork build 833 (a user, 27.11: 5M Contest reports
-    // "RX_METER:0 is not valid integer value"): it went out with 2 args --
-    // trx and level, no channel -- so a client reading the level from the
-    // third field found none. Channel 0 (the receiver's own meter).
-    for (auto* s : m_model->slices()) {
-        const int trx = m_trxMap.trxForSlice(m_model,s);
-        const int meterIndex = s->sliceId();
-        if (trx >= 0 && meterIndex >= 0 && meterIndex < 8) {
-            float dbm = m_cachedSLevel[meterIndex];
-            if (dbm > -200.0f)
-                broadcast(QStringLiteral("rx_smeter:%1,0,%2;")
-                              .arg(trx).arg(static_cast<int>(dbm)));
-        }
-    }
+    // ANAN fork build 902 (operator, 29.11: "SERVER -> CLIENT
+    // rx_smeter:0,0,-124; -- the client does not ask, yet the server keeps
+    // hammering it"). rx_smeter is a query in the TCI spec: the client sends
+    // rx_smeter:trx,channel; and the server answers once (handled in the
+    // command loop). Thetis never pushes it either -- its periodic meter is
+    // rx_channel_sensors, and only after rx_sensors_enable:true. The
+    // unsolicited rx_smeter push (every status tick since build 833) is gone;
+    // clients that want a stream use rx_sensors_enable, below.
 
     // Broadcast RX/TX sensor telemetry to clients that enabled them
     for (auto& cs : m_clients) {

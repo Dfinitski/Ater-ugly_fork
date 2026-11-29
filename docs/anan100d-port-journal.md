@@ -15362,6 +15362,17 @@ PS — оператор снял (вход ответвителя без PS не
 
 Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
 
+### Сборка 902 — TCI: rx_smeter только по запросу клиента
+
+- Жалоба оператора (29.11): «SERVER -> CLIENT rx_smeter:0,0,-124; — клиент не просит, а сервер долбит постоянно».
+- Причина. С 833 `TciServer::broadcastStatus` на каждом такте статуса рассылал `rx_smeter:<trx>,0,<dBm>;` всем клиентам безусловно. По спецификации TCI `rx_smeter` — запрос: клиент шлёт `rx_smeter:trx,channel;`, сервер отвечает один раз. Thetis (TCIServer.cs) `rx_smeter` не рассылает вовсе; периодический измеритель у него — `rx_channel_sensors`, и только после `rx_sensors_enable:true`.
+- `TciServer.cpp`:
+  - безусловная рассылка `rx_smeter` убрана;
+  - в цикле команд клиента добавлен ответ на `rx_smeter[:trx[,channel]];` — только этому клиенту: `rx_smeter:trx,channel,level_dbm;` (уровень из `m_cachedSLevel` слайса этого trx, −140, если неизвестен);
+  - `rx_channel_sensors` / `tx_sensors` по `rx_sensors_enable` / `tx_sensors_enable` не менялись.
+- `ForkBuild.h`: 902.
+- Не проверено на радио.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
