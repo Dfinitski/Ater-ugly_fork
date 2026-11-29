@@ -483,10 +483,15 @@ void TxApplet::requestTune(bool on, const TxController::Input& input)
 // ANAN fork build 766 (operator, 26.11): see the header.
 void TxApplet::setMultiMeterShown(bool shown)
 {
-    for (QWidget* w : {m_fwdGauge, m_swrGauge}) {
-        if (w && w->isHidden() != shown)
-            w->setVisible(!shown);
-    }
+    setDuplicateGauges(shown, shown);
+}
+
+void TxApplet::setDuplicateGauges(bool hidePower, bool hideSwr)
+{
+    if (m_fwdGauge && m_fwdGauge->isHidden() != hidePower)
+        m_fwdGauge->setVisible(!hidePower);
+    if (m_swrGauge && m_swrGauge->isHidden() != hideSwr)
+        m_swrGauge->setVisible(!hideSwr);
     updateGeometry();
     if (QWidget* top = window(); top && top->inherits("AetherSDR::FloatingContainerWindow")) {
         QTimer::singleShot(0, top, [top] {

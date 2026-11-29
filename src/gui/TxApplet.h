@@ -34,6 +34,9 @@ public:
     // gauges" (AppletPanel), RF Pwr and SWR -- its PWR and SWR rows -- are
     // hidden and the applet shrinks to suit.
     void setMultiMeterShown(bool shown);
+    // ANAN fork build 898: the RF Pwr and SWR gauges hidden one by one (the
+    // standard S-meter repeats both, the vintage one only the power).
+    void setDuplicateGauges(bool hidePower, bool hideSwr);
     explicit TxApplet(QWidget* parent = nullptr);
 
     void setTransmitModel(TransmitModel* model);

@@ -1555,7 +1555,12 @@ void AppletPanel::syncMicMeterDuplicates()
 {
     if (!m_phoneCwApplet)
         return;
-    const bool mmUp = m_ananMm && m_ananMmShown && m_vuBtn && m_vuBtn->isChecked();
+    const bool meterUp = m_vuBtn && m_vuBtn->isChecked();
+    const bool mmUp = m_ananMm && m_ananMmShown && meterUp;
+    // Build 898 (operator, 29.11): the S-meter face repeats the TX applet's
+    // gauges too -- the standard one both RF Pwr and SWR, the Icom vintage
+    // one only the power. ANAN only (m_ananMm), as the option itself.
+    const bool sUp = m_ananMm && !m_ananMmShown && meterUp && m_sMeter;
     // Build 766 (operator, 26.11): the multi meter's right-click option
     // "Hide duplicate gauges" (setting AnanMmHideDuplicates, on by default)
     // -- off, the applets keep all their gauges. With it: the Mic applet's
@@ -1564,8 +1569,14 @@ void AppletPanel::syncMicMeterDuplicates()
         .value(QStringLiteral("AnanMmHideDuplicates"), QStringLiteral("True")).toString()
         == QLatin1String("True");
     m_phoneCwApplet->setMultiMeterShown(hide);
-    if (m_txApplet)
-        m_txApplet->setMultiMeterShown(hide);
+    const bool hideOn = AppSettings::instance()
+        .value(QStringLiteral("AnanMmHideDuplicates"), QStringLiteral("True")).toString()
+        == QLatin1String("True");
+    if (m_txApplet) {
+        const bool hidePower = hideOn && (mmUp || sUp);
+        const bool hideSwr = hideOn && (mmUp || (sUp && !vintageMeter()));
+        m_txApplet->setDuplicateGauges(hidePower, hideSwr);
+    }
 }
 
 void AppletPanel::showStandardMeterContextMenu(QWidget* source,
@@ -1653,7 +1664,8 @@ void AppletPanel::showStandardMeterContextMenu(QWidget* source,
                 == QLatin1String("True"));
             hideDup->setToolTip(QStringLiteral(
                 "While the multi meter is shown, hide the gauges it repeats:\n"
-                "Mic applet -- Compression, ALC Gain, ALC; TX applet -- RF Pwr, SWR."));
+                "Mic applet -- Compression, ALC Gain, ALC; TX applet -- RF Pwr, SWR.\n"
+                "With the S-meter: TX applet -- RF Pwr and SWR (Icom vintage meter: RF Pwr)."));
             connect(hideDup, &QAction::toggled, this, [this](bool on) {
                 auto& s = AppSettings::instance();
                 s.setValue(QStringLiteral("AnanMmHideDuplicates"),
@@ -1780,6 +1792,26 @@ void AppletPanel::showStandardMeterContextMenu(QWidget* source,
     QAction* resetAction = menu.addAction(QStringLiteral("Reset Peak Hold"));
     connect(resetAction, &QAction::triggered,
             m_sMeter, &SMeterWidget::resetPeak);
+
+    // Build 898: the multi meter's option, here too (one setting for both).
+    if (m_ananMm) {
+        menu.addSeparator();
+        QAction* hideDup = menu.addAction(QStringLiteral("Hide duplicate gauges"));
+        hideDup->setCheckable(true);
+        hideDup->setChecked(AppSettings::instance()
+            .value(QStringLiteral("AnanMmHideDuplicates"), QStringLiteral("True")).toString()
+            == QLatin1String("True"));
+        hideDup->setToolTip(QStringLiteral(
+            "While the S-meter is shown, hide the TX applet's gauges it repeats:\n"
+            "RF Pwr and SWR (Icom vintage meter: RF Pwr). Multi meter: also the Mic applet's."));
+        connect(hideDup, &QAction::toggled, this, [this](bool on) {
+            auto& s = AppSettings::instance();
+            s.setValue(QStringLiteral("AnanMmHideDuplicates"),
+                       on ? QStringLiteral("True") : QStringLiteral("False"));
+            s.save();
+            syncMicMeterDuplicates();
+        });
+    }
 
     menu.exec(source->mapToGlobal(position));
 }
@@ -2141,6 +2173,7 @@ void AppletPanel::setVintageMeter(bool on)
     st.setValue(QStringLiteral("SMeterPhotoFace"),
                 on ? QStringLiteral("True") : QStringLiteral("False"));
     st.save();
+    syncMicMeterDuplicates();   // build 898: the vintage face repeats only the power
 }
 
 void AppletPanel::setVintageMeterVariant(int variant)
