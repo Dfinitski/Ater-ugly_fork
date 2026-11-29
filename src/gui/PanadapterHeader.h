@@ -36,7 +36,9 @@ struct PanadapterHeader {
     // Places both pieces at the top of a host `hostWidth` wide: the title at
     // its natural width at the left, the buttons right-aligned. Returns the
     // width the visible buttons take at the top right, 0 when none shows.
-    int place(int hostWidth) const;
+    // ANAN fork build 891: hostHeight > 0 puts the grip and title at the
+    // bottom left instead, on a half-transparent backdrop.
+    int place(int hostWidth, int hostHeight = -1) const;
 };
 
 } // namespace AetherSDR

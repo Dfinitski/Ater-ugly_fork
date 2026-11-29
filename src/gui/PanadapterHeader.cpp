@@ -39,7 +39,9 @@ QString PanadapterHeader::styleSheet()
         "QWidget#panHeader, QWidget#panHeaderButtons { background: transparent; }"
         "QLabel { background: transparent; }"
         "QLabel#panHeaderGrip { color: {{color.canon.muted}}; font-size: 11px; }"
-        "QLabel#panHeaderTitle { color: {{color.canon.ink}}; font-size: 12px; font-weight: 700; }"
+        // ANAN fork build 891 (operator, 29.11): the slice title as dim as
+        // the zoom text (SpectrumWidget's panZoomLabel).
+        "QLabel#panHeaderTitle { color: rgba(200,216,232,150); font-size: 12px; font-weight: 700; }"
         "QPushButton, QToolButton { background: transparent; color: {{color.canon.muted}}; "
         "border: 1px solid transparent; border-radius: 9px; font-size: 11px; padding: 0; }"
         "QPushButton:hover, QToolButton:hover { background: {{color.canon.nested}}; "
@@ -96,10 +98,19 @@ PanadapterHeader PanadapterHeader::build(QWidget* host)
     return h;
 }
 
-int PanadapterHeader::place(int hostWidth) const
+int PanadapterHeader::place(int hostWidth, int hostHeight) const
 {
-    const int titleW = std::min(titleBar->sizeHint().width(), hostWidth);
-    titleBar->setGeometry(0, 0, titleW, kHeight);
+    // ANAN fork build 891: at the bottom left of the waterfall, 4 px in from
+    // the left and 2 px up from the bottom (its backdrop is painted by the
+    // owner, PanadapterApplet::eventFilter).
+    const bool bottom = hostHeight > kHeight + 4;
+    if (bottom) {
+        const int titleW = std::min(titleBar->sizeHint().width(), std::max(0, hostWidth - 8));
+        titleBar->setGeometry(4, hostHeight - 2 - kHeight, titleW, kHeight);
+    } else {
+        const int titleW = std::min(titleBar->sizeHint().width(), hostWidth);
+        titleBar->setGeometry(0, 0, titleW, kHeight);
+    }
     const int buttonsW = buttons->sizeHint().width();
     buttons->setGeometry(hostWidth - buttonsW, 0, buttonsW, kHeight);
 

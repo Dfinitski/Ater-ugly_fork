@@ -54,6 +54,13 @@ public:
     int titleSliceId() const { return m_titleSliceId; }
 
     void setMultiPanMode(bool multi);
+
+    // ANAN fork build 891 (Appearance > Panadapter "Slice on Bottom"): the
+    // grip and slice title at the bottom left of the waterfall, for every
+    // panadapter; relayoutHeader() re-places this one.
+    static void setSliceOnBottom(bool on);
+    [[nodiscard]] static bool sliceOnBottom();
+    void relayoutHeader() { layoutHeader(); }
     void setFloatingState(bool floating);
 
     // Canvas hosting (RFC #4887 phase 4): while the applet is an item on the

@@ -38,9 +38,13 @@
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QAccessible>
+#include <QColor>
+#include <QPainter>
+#include <QRectF>
 #include "core/ThemeManager.h"
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 
 namespace AetherSDR {
@@ -1029,6 +1033,20 @@ void PanadapterApplet::clearCwText()
     m_lastCwTextSource = CwTextSource::None;
 }
 
+namespace {
+std::atomic<bool> s_sliceOnBottom{false};   // ANAN fork build 891
+}
+
+void PanadapterApplet::setSliceOnBottom(bool on)
+{
+    s_sliceOnBottom.store(on, std::memory_order_relaxed);
+}
+
+bool PanadapterApplet::sliceOnBottom()
+{
+    return s_sliceOnBottom.load(std::memory_order_relaxed);
+}
+
 void PanadapterApplet::layoutHeader()
 {
     if (!m_titleBar || !m_headerButtons) {
@@ -1041,11 +1059,24 @@ void PanadapterApplet::layoutHeader()
     // they end where the visible buttons begin. Not raised: built after the
     // spectrum's overlay menu, the header sits above it, while the slice
     // flags, created and raised later, ride over the header.
-    m_spectrum->setTopRightReserve(header.place(m_spectrum->width()));
+    m_spectrum->setTopRightReserve(header.place(
+        m_spectrum->width(), sliceOnBottom() ? m_spectrum->height() : -1));
+    m_titleBar->update();   // build 891: the backdrop follows the setting
 }
 
 bool PanadapterApplet::eventFilter(QObject* obj, QEvent* ev)
 {
+    // ANAN fork build 891: at the bottom of the waterfall the grip and title
+    // sit on the zoom group's backdrop (SpectrumWidget::drawZoomCornerBackdrop:
+    // 14,18,26 at alpha 150, radius 4). Painted under the header's own
+    // (transparent) paint and its child labels.
+    if (obj == m_titleBar && ev->type() == QEvent::Paint && sliceOnBottom()) {
+        QPainter p(m_titleBar);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(14, 18, 26, 150));
+        p.drawRoundedRect(QRectF(m_titleBar->rect()), 4.0, 4.0);
+    }
     // The header pieces size themselves to their content: a new title, or a
     // button shown or hidden, asks for a layout, and the spectrum's width
     // places the buttons.

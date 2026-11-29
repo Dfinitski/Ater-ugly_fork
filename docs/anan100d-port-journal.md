@@ -15095,6 +15095,23 @@ PS — оператор снял (вход ответвителя без PS не
 
 Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
 
+### Сборка 891 — надпись Slice тусклее, как текст зума; «Slice on Bottom»; одна галка «Zoom on Bottom»
+
+Оператор (29.11): «надпись Slice на панорамах притемни на текст зума; убери в Appearance галку Show zoom at the left bottom, оставь только галку показывать снизу и сделай такую же галку для Slice — показывать снизу, с теми же правилами с подставкой фона».
+
+**Сделано:**
+- **Цвет.** Название приёмника в шапке панорамы (`QLabel#panHeaderTitle`, `PanadapterHeader::styleSheet`): было `color.canon.ink`, стало `rgba(200,216,232,150)` — как текст кнопки зума (`panZoomLabel`). Размер 12 px bold — как был.
+- **Appearance → Panadapter**, строка галок под «Jump From…»:
+  - «Zoom on Bottom Left» убрана.
+  - Осталась одна галка **«Zoom on Bottom»** — правый нижний угол водопада (`PanZoomCorner` = 2). Сохранённое значение 1 (левый низ) читается как правый низ.
+  - Новая галка **«Slice on Bottom»** (`PanSliceOnBottom`, по умолчанию выключена). Ручка и название приёмника переходят из левого верхнего угла в левый нижний угол водопада: 4 px от левого края, 2 px от низа.
+  - Подложка — та же, что у зума: (14, 18, 26) с прозрачностью 150, радиус 4. Её рисует `PanadapterApplet::eventFilter` (Paint ручки) под надписью.
+  - Применяется сразу ко всем панорамам (`PanadapterApplet::setSliceOnBottom` / `relayoutHeader`) и при запуске (`MainWindow.cpp`).
+  - Кнопки шапки (отцепить, развернуть, закрыть) остаются наверху.
+- Файлы: `src/gui/PanadapterHeader.cpp/.h` (`place(hostWidth, hostHeight)`), `src/gui/PanadapterApplet.cpp/.h`, `src/gui/MainWindow_Menus.cpp`, `src/gui/MainWindow.cpp`, `src/core/ForkBuild.h` (891).
+
+Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

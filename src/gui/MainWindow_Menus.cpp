@@ -1854,48 +1854,43 @@ void MainWindow::buildMenuBar()
         panLay->addWidget(fromDisplay, 1, 0);
         panLay->addWidget(fromEnd, 1, 1);
         // Build 870 (operator, 28.11): the zoom group and the indicators
-        // beside it in a bottom corner of the waterfall, on a backdrop. Both
-        // off: top right, as before; one at a time.
-        auto* zoomBl = new QCheckBox(QStringLiteral("Zoom on Bottom Left"), panGroup);
-        zoomBl->setObjectName(QStringLiteral("appearanceZoomBottomLeft"));
-        auto* zoomBr = new QCheckBox(QStringLiteral("Zoom on Bottom Right"), panGroup);
-        zoomBr->setObjectName(QStringLiteral("appearanceZoomBottomRight"));
-        const QString zoomTip = QStringLiteral(
+        // beside it in a bottom corner of the waterfall, on a backdrop. Build
+        // 891 (operator, 29.11): the bottom-left choice removed -- one
+        // checkbox, bottom right (PanZoomCorner 2; a stored 1 is read as 2);
+        // and the same for the slice title: bottom left, same backdrop.
+        auto* zoomBottom = new QCheckBox(QStringLiteral("Zoom on Bottom"), panGroup);
+        zoomBottom->setObjectName(QStringLiteral("appearanceZoomBottom"));
+        zoomBottom->setToolTip(QStringLiteral(
             "The zoom and rate buttons and the indicators beside them (WIDE, preamp, RF gain,\n"
-            "WNB, K/A/SFI) move from the top right of the panadapter to this corner of the\n"
-            "waterfall, on a half-transparent background. Off: top right.");
-        zoomBl->setToolTip(zoomTip);
-        zoomBr->setToolTip(zoomTip);
-        {
-            const int corner = SpectrumWidget::zoomCorner();
-            zoomBl->setChecked(corner == 1);
-            zoomBr->setChecked(corner == 2);
-        }
-        panLay->addWidget(zoomBl, 2, 0);
-        panLay->addWidget(zoomBr, 2, 1);
-        auto applyCorner = [this](int corner) {
+            "WNB, K/A/SFI) move from the top right of the panadapter to the bottom right of the\n"
+            "waterfall, on a half-transparent background. Off: top right."));
+        zoomBottom->setChecked(SpectrumWidget::zoomCorner() != 0);
+        auto* sliceBottom = new QCheckBox(QStringLiteral("Slice on Bottom"), panGroup);
+        sliceBottom->setObjectName(QStringLiteral("appearanceSliceBottom"));
+        sliceBottom->setToolTip(QStringLiteral(
+            "The slice title (and the grip beside it) moves from the top left of the panadapter\n"
+            "to the bottom left of the waterfall, on a half-transparent background. Off: top left."));
+        sliceBottom->setChecked(PanadapterApplet::sliceOnBottom());
+        panLay->addWidget(zoomBottom, 2, 0);
+        panLay->addWidget(sliceBottom, 2, 1);
+        connect(zoomBottom, &QCheckBox::toggled, this, [this](bool on) {
+            const int corner = on ? 2 : 0;
             SpectrumWidget::setZoomCorner(corner);
             auto& st = AppSettings::instance();
             st.setValue(QStringLiteral("PanZoomCorner"), corner);
             st.save();
             for (SpectrumWidget* sw : findChildren<SpectrumWidget*>())
                 sw->applyZoomCorner();
-        };
-        connect(zoomBl, &QCheckBox::toggled, this, [zoomBl, zoomBr, applyCorner](bool on) {
-            if (on && zoomBr->isChecked()) {
-                const QSignalBlocker b(zoomBr);
-                zoomBr->setChecked(false);
-            }
-            applyCorner(on ? 1 : (zoomBr->isChecked() ? 2 : 0));
-            (void)zoomBl;
         });
-        connect(zoomBr, &QCheckBox::toggled, this, [zoomBl, zoomBr, applyCorner](bool on) {
-            if (on && zoomBl->isChecked()) {
-                const QSignalBlocker b(zoomBl);
-                zoomBl->setChecked(false);
+        connect(sliceBottom, &QCheckBox::toggled, this, [this](bool on) {
+            PanadapterApplet::setSliceOnBottom(on);
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("PanSliceOnBottom"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_panStack) {
+                for (PanadapterApplet* pa : m_panStack->allApplets())
+                    pa->relayoutHeader();
             }
-            applyCorner(on ? 2 : (zoomBl->isChecked() ? 1 : 0));
-            (void)zoomBr;
         });
         root->addWidget(panGroup);
         connect(jumpCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [jumpCombo](int) {

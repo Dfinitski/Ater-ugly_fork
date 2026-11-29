@@ -6629,10 +6629,20 @@ void MainWindow::buildUI()
             [this](int sliceId) { reattachFlag(sliceId); });
 
     // ANAN fork build 870: the zoom group's corner (Appearance > Panadapter).
-    SpectrumWidget::setZoomCorner(
-        AppSettings::instance().value(QStringLiteral("PanZoomCorner"), 0).toInt());
+    // Build 891: bottom left is no longer offered -- a stored 1 is bottom right.
+    {
+        const int corner = AppSettings::instance().value(QStringLiteral("PanZoomCorner"), 0).toInt();
+        SpectrumWidget::setZoomCorner(corner != 0 ? 2 : 0);
+    }
     for (SpectrumWidget* sw : findChildren<SpectrumWidget*>())
         sw->applyZoomCorner();
+    // Build 891: the slice title at the bottom left (Appearance > Panadapter).
+    PanadapterApplet::setSliceOnBottom(AppSettings::instance()
+        .value(QStringLiteral("PanSliceOnBottom"), QStringLiteral("False")).toString() == QLatin1String("True"));
+    if (m_panStack) {
+        for (PanadapterApplet* pa : m_panStack->allApplets())
+            pa->relayoutHeader();
+    }
 
     // ANAN fork build 868: Extra Band Applet -- the bottom panel's HAM Bands
     // (build 829) as an applet: 160 ... 6 m and GEN, the band of the active
