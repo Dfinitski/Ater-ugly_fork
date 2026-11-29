@@ -75,13 +75,14 @@ a radio as "<model> (Protocol 1)"; a radio that answers both protocols is driven
 - Protocol 1 is new and has not been tested on a radio yet: try receive first, then transmit at
   low power, and report what you see.
 
-## Build 896
+## Build 897
 
-Full notes: [docs/release-notes-build-896.md](docs/release-notes-build-896.md).
+Full notes: [docs/release-notes-build-897.md](docs/release-notes-build-897.md).
 
 - **Show 2 Side Panels:** applet panels on both sides of the panadapter (drag applets between
   them); **Simple Power Button** for the radio's tab; **Show SWR on S-Meter** (coloured by SWR).
-- **Panadapter:** Slice on Bottom, Zoom on Bottom; spot rows **Fill** the spectrum height.
+- **Panadapter:** Slice on Bottom, Zoom on Bottom; spot rows **Fill** the spectrum height; a
+  detached flag comes back whole when its applet is closed.
 - **Auto Mute RX B-D on TX / RX A on VFO B-D TX**; many new **MIDI** parameters as in Thetis.
 - **CAT:** auto-information works with AI2 / AI3 (TS-2000 loggers) and reports VFO B; TS-2000
   and Thetis dialect fixes. **TCI:** volume / balance / squelch / monitor in dB, CW messages in

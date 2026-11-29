@@ -1,4 +1,4 @@
-# Ater-ugly_fork build 896
+# Ater-ugly_fork build 897
 
 Unofficial fork of AetherSDR v26.10.4 for the Apache Labs ANAN transceivers over openHPSDR
 Protocol 2 and Protocol 1, and the Hermes-Lite 2. Windows, Linux and macOS (Apple silicon).
@@ -7,10 +7,10 @@ Protocol 2 and Protocol 1, and the Hermes-Lite 2. Windows, Linux and macOS (Appl
 
 | System | File | Notes |
 |---|---|---|
-| Windows 10 / 11 x64 | `AetherSDR-ANAN-build896-win64-portable.zip` | unpack anywhere, run `AetherSDR.exe` |
-| Windows 10 / 11 x64 | `AetherSDR-OpenHPSDR-N7DDC-build896-win64-setup.exe` | installer: Start menu, desktop shortcut, Apps entry; settings kept on reinstall |
-| Linux x86_64 | `AetherSDR-ANAN-build-896-x86_64.AppImage` | `chmod +x`, run; glibc 2.35+ (Ubuntu 22.04+) |
-| macOS 14.4+ on Apple silicon (M1 ... M5) | `AetherSDR-ANAN-build-896-macOS-arm64.dmg` | not notarized: right click → **Open** the first time |
+| Windows 10 / 11 x64 | `AetherSDR-ANAN-build897-win64-portable.zip` | unpack anywhere, run `AetherSDR.exe` |
+| Windows 10 / 11 x64 | `AetherSDR-OpenHPSDR-N7DDC-build897-win64-setup.exe` | installer: Start menu, desktop shortcut, Apps entry; settings kept on reinstall |
+| Linux x86_64 | `AetherSDR-ANAN-build-897-x86_64.AppImage` | `chmod +x`, run; glibc 2.35+ (Ubuntu 22.04+) |
+| macOS 14.4+ on Apple silicon (M1 ... M5) | `AetherSDR-ANAN-build-897-macOS-arm64.dmg` | not notarized: right click → **Open** the first time |
 
 Windows, upgrading from build 880 or 854: copying `AetherSDR.exe` is enough. From an older
 build: unpack the whole archive.
@@ -34,6 +34,8 @@ build: unpack the whole archive.
 
 ### Panadapter
 
+- **Detach Flag to Applet:** closing the flag's applet brought the flag back on the panadapter
+  empty (only its close / lock / record buttons) -- fixed.
 - **Slice title** at the top left is as dim as the zoom text.
 - **View → Appearance → Panadapter:** **Zoom on Bottom** (the zoom row and indicators at the
   bottom right of the waterfall; the bottom-left choice is gone, a saved bottom left becomes
@@ -93,7 +95,7 @@ build: unpack the whole archive.
 
 ## Not tested on a radio
 
-Reported working by users: the Auto Mute boxes. Not confirmed yet: the two side panels, the
+Reported working: the Auto Mute boxes; the flag coming back whole from its applet. Not confirmed yet: the two side panels, the
 simple power button, Show SWR on S-Meter, Slice / Zoom on Bottom, the spot Fill, the new MIDI
 parameters, the CAT and TCI changes (CAT auto-information with a contest logger, TCI CW from a
 logger); PureSignal on the Hermes-Lite 2 (since 744, no HL2 available).
@@ -104,7 +106,7 @@ logger); PureSignal on the Hermes-Lite 2 (since 744, no HL2 available).
 issue (logs are in `%LOCALAPPDATA%\AetherSDR_ugly_fork\logs`). Say which radio, Protocol 1
 or 2, which model is selected in Setup -> Radio, and which system (Windows / Linux / macOS).
 
-Source: https://github.com/Dfinitski/Ater-ugly_fork at tag `build-896`. License: GPL v3.
+Source: https://github.com/Dfinitski/Ater-ugly_fork at tag `build-897`. License: GPL v3.
 Vintage meter photo: "S-Meter (ICOM IC-732 HF Transceiver)" by Chaz360, Wikimedia Commons
 (https://commons.wikimedia.org/wiki/File:ICOM_IC-732_S-Meter.jpg), licensed CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/); modified: the needle retouched out (the
