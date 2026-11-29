@@ -6637,6 +6637,11 @@ void MainWindow::buildUI()
     }
     for (SpectrumWidget* sw : findChildren<SpectrumWidget*>())
         sw->applyZoomCorner();
+    // Build 893: the SWR on the S-meter (Appearance > Meters).
+    if (m_appletPanel && m_appletPanel->sMeterWidget())
+        m_appletPanel->sMeterWidget()->setShowSwrReadout(AppSettings::instance()
+            .value(QStringLiteral("SMeterShowSwr"), QStringLiteral("False")).toString()
+            == QLatin1String("True"));
     // Build 892: the radio's tab as a simple power button (Appearance > Title Bar).
     RadioTab::setSimplePower(AppSettings::instance()
         .value(QStringLiteral("TitleBarSimplePowerButton"), QStringLiteral("False")).toString()

@@ -443,6 +443,27 @@ void SMeterWidget::setReceiveMeterReading(
     }
 }
 
+void SMeterWidget::setShowSwrReadout(bool on)
+{
+    if (m_showSwrReadout == on)
+        return;
+    m_showSwrReadout = on;
+    update();
+}
+
+void SMeterWidget::setSwrReadout(float swr, bool valid)
+{
+    // As the multi meter (AnanMultiMeterWidget::setTxMeters): below 1 or not
+    // a number reads 1.
+    const float v = (std::isfinite(swr) && swr >= 1.0f) ? swr : 1.0f;
+    if (v == m_swrReadout && valid == m_swrReadoutValid)
+        return;
+    m_swrReadout = v;
+    m_swrReadoutValid = valid;
+    if (m_showSwrReadout && m_transmitting)
+        update();
+}
+
 void SMeterWidget::setTxMeters(float fwdPower, float swr)
 {
     m_txPower = fwdPower;
@@ -1323,6 +1344,32 @@ void SMeterWidget::paintEvent(QPaintEvent*)
         p.drawText(qRound(faceRight) - vfm.horizontalAdvance(valText)
                        - m_geometry.readout.sideMarginPixels,
                    valueBaseline, valText);
+
+        // ANAN fork build 893 (operator, 29.11): the SWR at the bottom right,
+        // coloured by its value.
+        if (m_showSwrReadout) {
+            QFont swrFont = font();
+            swrFont.setPixelSize(std::max(10, qRound(layout.valueFontPixels * 0.8)));
+            swrFont.setBold(true);
+            const QFontMetrics wfm(swrFont);
+            QColor swrColor;
+            QString swrText;
+            if (m_swrReadoutValid) {
+                const float v = std::min(m_swrReadout, 99.99f);
+                swrText = QStringLiteral("SWR %1").arg(v, 0, 'f', 2);
+                swrColor = v <= 2.0f ? QColor(0x30, 0xd0, 0x50)
+                         : v <= 3.0f ? QColor(0xff, 0xd0, 0x20)
+                                     : QColor(0xff, 0x44, 0x44);
+            } else {
+                swrText = QStringLiteral("SWR _.__");
+                swrColor = sourceColor;
+            }
+            p.setFont(swrFont);
+            p.setPen(swrColor);
+            p.drawText(qRound(faceRight) - wfm.horizontalAdvance(swrText)
+                           - m_geometry.readout.sideMarginPixels,
+                       qRound(faceBottom) - wfm.descent() - 4, swrText);
+        }
     } else {
         // RX mode: show source label (center), S-units (left), dBm (right)
         if (unavailableRxScale) {

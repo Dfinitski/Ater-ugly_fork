@@ -46,6 +46,7 @@
 #include "SpectrumWidget.h"
 #include "SupportDialog.h"
 #include "TitleBar.h"
+#include "SMeterWidget.h"
 #include "RadioTabBar.h"
 #include "UpdatesWindow.h"
 #include "MidiMappingDialog.h"
@@ -1737,6 +1738,22 @@ void MainWindow::buildMenuBar()
             "Photo: Chaz360, Wikimedia Commons, CC BY-SA 4.0."));
         vintage->setChecked(m_appletPanel && m_appletPanel->vintageMeter());
         metersLay->addWidget(vintage);
+        // Build 893 (operator, 29.11): the SWR on the S-meter while transmitting.
+        auto* showSwr = new QCheckBox(QStringLiteral("Show SWR on S-Meter"), meters);
+        showSwr->setObjectName(QStringLiteral("appearanceShowSwrOnSMeterCheck"));
+        showSwr->setToolTip(QStringLiteral(
+            "While transmitting, the SWR (as on the multi meter) at the bottom right of the\n"
+            "S-meter: green up to 2.00, yellow up to 3.00, red above."));
+        showSwr->setChecked(m_appletPanel && m_appletPanel->sMeterWidget()
+                            && m_appletPanel->sMeterWidget()->showSwrReadout());
+        metersLay->addWidget(showSwr);
+        connect(showSwr, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("SMeterShowSwr"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel && m_appletPanel->sMeterWidget())
+                m_appletPanel->sMeterWidget()->setShowSwrReadout(on);
+        });
         root->addWidget(meters);
         // ── Title Bar ── (ANAN fork build 892, operator 29.11)
         auto* titleGroup = new QGroupBox(QStringLiteral("Title Bar"), dlg);

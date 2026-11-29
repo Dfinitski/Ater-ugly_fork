@@ -58,6 +58,13 @@ public:
     // (paper) version.
     void setPhotoVariant(int variant);
     int photoVariant() const { return m_photoVariant; }
+    // ANAN fork build 893 (Appearance > Meters "Show SWR on S-Meter"): while
+    // transmitting, "SWR x.xx" at the bottom right of the drawn face, green
+    // up to 2.00, yellow up to 3.00, red above; the multi meter's reading
+    // (setSwrReadout, from the radio's TX meters; "_.__" unmeasured).
+    void setShowSwrReadout(bool on);
+    bool showSwrReadout() const { return m_showSwrReadout; }
+    void setSwrReadout(float swr, bool valid);
 
     enum class TxMode { Power, SWR, Level, Compression };
     enum class RxMode { SMeter, SMeterPeak };
@@ -146,6 +153,9 @@ private:
     AnalogMeterFaceTheme m_backgroundCacheTheme{AnalogMeterFaceTheme::AetherDefault};
     bool m_backgroundCacheValid{false};
     // Build 811: the photo face.
+    bool m_showSwrReadout{false};    // build 893
+    float m_swrReadout{1.0f};        // build 893
+    bool m_swrReadoutValid{false};   // build 893
     bool m_photoFace{false};
     int m_photoVariant{0};      // build 816
     int m_photoLoaded{-1};      // which variant m_photo holds
