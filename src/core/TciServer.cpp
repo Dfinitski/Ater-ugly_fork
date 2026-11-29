@@ -3801,6 +3801,41 @@ void TciServer::broadcastStatus()
     if (m_clients.isEmpty() || !m_model || !m_model->isConnected())
         return;
 
+    // ANAN fork build 904 (operator, 29.11: "when the sample rate is changed
+    // the command does not go out over TCI"): as Thetis does on a hardware
+    // rate change (TCIServer.cs OnHWSampleRateChanged -> sendIQSampleRate +
+    // sendIFLimits), the receiver rate changed in the program goes to every
+    // client as iq_samplerate (the largest TCI I/Q rate the receiver gives)
+    // and if_limits (+- half the receiver rate). The backend has no signal for
+    // it, so it is watched here, on the 200 ms status tick.
+    if (nativeIq()) {
+        const int ddc = anan::AnanUiState::instance().sampleRateHz;
+        if (ddc > 0 && ddc != m_lastSeenDdcRate) {
+            const bool first = (m_lastSeenDdcRate == 0);
+            m_lastSeenDdcRate = ddc;
+            int rate = 0;
+            for (int r : {384000, 192000, 96000, 48000, 24000}) {
+                if (ddc >= r) { rate = r; break; }
+            }
+            if (rate > 0) {
+                qCInfo(lcCat) << "TCI: receiver rate" << ddc << "Hz -> iq_samplerate"
+                              << rate << "(was" << m_iqSampleRate << ")"
+                              << (first ? "[first report]" : "");
+                m_iqSampleRate = rate;
+                m_iqRaiseTriedRate = m_iqRaiseTriedDdcRate = 0;
+                const int prevAnnounced = m_announcedIqSampleRate;
+                announceEffectiveIqSampleRate();
+                // Same rate as announced already: still tell the clients the
+                // new receiver width (if_limits) -- and the rate once more, so
+                // a client always sees the pair together.
+                if (m_announcedIqSampleRate == prevAnnounced)
+                    broadcast(QStringLiteral("iq_samplerate:%1;").arg(rate));
+                const int half = ddc / 2;
+                broadcast(QStringLiteral("if_limits:%1,%2;").arg(-half).arg(half));
+            }
+        }
+    }
+
     // ANAN fork build 902 (operator, 29.11: "SERVER -> CLIENT
     // rx_smeter:0,0,-124; -- the client does not ask, yet the server keeps
     // hammering it"). rx_smeter is a query in the TCI spec: the client sends
