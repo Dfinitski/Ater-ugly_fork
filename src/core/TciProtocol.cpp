@@ -17,6 +17,7 @@
 #include <QMetaObject>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 namespace AetherSDR {
@@ -131,6 +132,65 @@ QString TciProtocol::tciToSmartSDR(const QString& mode, bool* ok)
 // callers drop the command on false (the TCI "ignore silently" posture). Range
 // clamps and lenient forms remain the caller's. Base 10 only: auto-base would
 // make `mute:0x1,false` address slice 1 (tested).
+// ANAN fork build 896: TCI CW text as Thetis takes it (TCIServer.cs,
+// decodeTciText / parseMacroText): '^' ':', '~' ',', '*' ';' (the escapes of
+// the protocol's own separators); |SK| |AR| |KN| |SN| |BT| |BK| |AS| -> the
+// prosign characters; '>' / '<' -- 5 WPM faster / slower from there on.
+// The speed steps become the program's keyer modifiers: each word after a
+// step gets as many '+' / '-' as make up the change (speedStep WPM each).
+static QString tciCwTextToKeyer(const QString& raw, int speedStep)
+{
+    QString text = raw;
+    text.replace(QLatin1Char('^'), QLatin1Char(':'));
+    text.replace(QLatin1Char('~'), QLatin1Char(','));
+    text.replace(QLatin1Char('*'), QLatin1Char(';'));
+    const int step = std::max(1, speedStep);
+    QString out;
+    int levelWpm = 0;
+    bool wordStart = true;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text[i];
+        if (ch == QLatin1Char('|')) {
+            const int end = text.indexOf(QLatin1Char('|'), i + 1);
+            if (end > i + 1) {
+                const QString tok = text.mid(i + 1, end - i - 1).trimmed().toUpper();
+                QString pro = tok;
+                if (tok == QLatin1String("SK")) pro = QStringLiteral("*");
+                else if (tok == QLatin1String("AR")) pro = QStringLiteral("+");
+                else if (tok == QLatin1String("KN")) pro = QStringLiteral("(");
+                else if (tok == QLatin1String("SN")) pro = QStringLiteral("!");
+                else if (tok == QLatin1String("BT")) pro = QStringLiteral("=");
+                else if (tok == QLatin1String("BK")) pro = QStringLiteral("\\");
+                else if (tok == QLatin1String("AS")) pro = QStringLiteral("%");
+                if (wordStart && levelWpm != 0) {
+                    const int n = std::max(1, (std::abs(levelWpm) + step / 2) / step);
+                    out += QString(n, levelWpm > 0 ? QLatin1Char('+') : QLatin1Char('-'));
+                }
+                out += pro;
+                wordStart = false;
+                i = end;
+                continue;
+            }
+        }
+        if (ch == QLatin1Char('>') || ch == QLatin1Char('<')) {
+            levelWpm += ch == QLatin1Char('>') ? 5 : -5;
+            continue;
+        }
+        if (ch.isSpace()) {
+            out += QLatin1Char(' ');
+            wordStart = true;
+            continue;
+        }
+        if (wordStart && levelWpm != 0) {
+            const int n = std::max(1, (std::abs(levelWpm) + step / 2) / step);
+            out += QString(n, levelWpm > 0 ? QLatin1Char('+') : QLatin1Char('-'));
+        }
+        out += ch;
+        wordStart = false;
+    }
+    return out;
+}
+
 static bool argToInt(const QStringList& args, int idx, int& out)
 {
     if (idx < 0 || idx >= args.size()) return false;
@@ -607,6 +667,21 @@ QString TciProtocol::handleCommand(const QString& cmd)
     if (name == "split_enable")     return cmdSplitEnable(args, isSet);
     if (name == "rx_filter_band")   return cmdRxFilterBand(args, isSet);
     if (name == "cw_macros_speed")  return cmdCwMacrosSpeed(args, isSet);
+    // Build 896: Thetis' speed steps (cw_macros_speed_up:5 / _down:5).
+    if (name == "cw_macros_speed_up" || name == "cw_macros_speed_down") {
+        int step = 0;
+        if (!m_model || args.size() != 1 || !argToInt(args, 0, step) || step <= 0)
+            return {};
+        const int now = m_model->transmitModel().cwSpeed();
+        const int wpm = std::clamp(now + (name == "cw_macros_speed_up" ? step : -step),
+                                   m_model->cwTextMinWpm(), m_model->cwTextMaxWpm());
+        qCInfo(lcCat) << "TCI:" << name << step << "->" << wpm << "WPM";
+        QMetaObject::invokeMethod(m_model, [model = m_model, wpm]() {
+            model->transmitModel().setCwSpeed(wpm);
+        }, Qt::QueuedConnection);
+        m_pendingNotification = QStringLiteral("cw_macros_speed:%1;").arg(wpm);
+        return {};
+    }
     if (name == "lock")             return cmdLock(args, isSet);
     if (name == "sql_enable")       return cmdSqlEnable(args, isSet);
     if (name == "sql_level")        return cmdSqlLevel(args, isSet);
@@ -1117,6 +1192,7 @@ QString TciProtocol::cmdCwMacrosSpeed(const QStringList& args, bool /*isSet*/)
     }
 
     if (!m_model) return {};
+    qCInfo(lcCat).noquote() << "TCI: cw_macros_speed" << args.join(QLatin1Char(','));   // build 896
     int wpm = 0;
     if (!argToInt(args, args.size() == 1 ? 0 : 1, wpm)) return {};
     if (wpm < m_model->cwTextMinWpm() || wpm > m_model->cwTextMaxWpm()) {
@@ -1132,11 +1208,41 @@ QString TciProtocol::cmdCwMacrosSpeed(const QStringList& args, bool /*isSet*/)
 
 QString TciProtocol::cmdCwMsg(const QStringList& args)
 {
-    if (args.isEmpty()) return {};
-    // cw_msg:text — send CW macro text
-    QString text = args.join(',');  // rejoin in case text had commas
-    if (text.isEmpty()) return {};
-    QMetaObject::invokeMethod(m_model, [model = m_model, text]() {
+    if (args.isEmpty() || !m_model) return {};
+    // ANAN fork build 896: the TCI form (Thetis TCIServer.cs handleCwMsg):
+    // cw_msg:trx,prefix,callsign,suffix -- the three parts sent in a row, "_"
+    // an empty part, "CALL$3" the callsign three times; cw_msg:callsign alone
+    // corrects the callsign of a message being sent (not done here: the text
+    // is already queued). It keyed "0,PREFIX,CALL,SUFFIX" as one text before.
+    qCInfo(lcCat).noquote() << "TCI: cw_msg" << args.join(QLatin1Char(','));
+    if (args.size() < 4) {
+        qCInfo(lcCat) << "TCI: cw_msg callsign update ignored (no live message edit)";
+        return {};
+    }
+    auto field = [](QString f) {
+        f = f.trimmed() == QLatin1String("_") ? QString() : f;
+        return f;
+    };
+    const QString prefix = field(args[1]);
+    QString callsign = field(args[2]).trimmed();
+    const QString suffix = field(args.mid(3).join(QLatin1Char(',')));
+    int repeat = 1;
+    const int dollar = callsign.lastIndexOf(QLatin1Char('$'));
+    if (dollar > 0 && dollar < callsign.size() - 1) {
+        bool ok = false;
+        const int n = callsign.mid(dollar + 1).toInt(&ok);
+        if (ok) {
+            repeat = std::clamp(n, 1, 9);
+            callsign = callsign.left(dollar).trimmed();
+        }
+    }
+    QStringList calls;
+    for (int i = 0; i < repeat; ++i)
+        calls << callsign;
+    const QString rawText = prefix + calls.join(QLatin1Char(' ')) + suffix;
+    if (rawText.trimmed().isEmpty()) return {};
+    QMetaObject::invokeMethod(m_model, [model = m_model, rawText]() {
+        const QString text = tciCwTextToKeyer(rawText, model->cwxModel().speedStep());
         // Capability check runs HERE, on the model's thread, not in the caller:
         // this method is driven by the TCI client socket and RadioModel state is
         // not ours to read from it.
@@ -1150,6 +1256,7 @@ QString TciProtocol::cmdCwMsg(const QStringList& args)
             qCWarning(lcCat) << "TCI: cw_msg ignored:" << rejection;
             return;
         }
+        qCInfo(lcCat).noquote() << "TCI: cw_msg ->" << text;
         model->cwxModel().send(text);
     }, Qt::QueuedConnection);
     return {};
@@ -1687,12 +1794,17 @@ QString TciProtocol::cmdCwMacros(const QStringList& args)
         return {};
     }
 
-    QMetaObject::invokeMethod(m_model, [model = m_model, text]() {
+    qCInfo(lcCat).noquote() << "TCI: cw_macros" << args.join(QLatin1Char(','));
+    QMetaObject::invokeMethod(m_model, [model = m_model, rawText = text]() {
         if (!model->hasRadioSideCwKeyer()) {
             qCWarning(lcCat) << "TCI: cw_macros ignored \u2014 radio has no "
                                 "radio-side CW keyer";
             return;
         }
+        // Build 896: TCI escapes, prosigns and '>' / '<' speed steps.
+        const QString text = tciCwTextToKeyer(rawText, model->cwxModel().speedStep());
+        qCInfo(lcCat).noquote() << "TCI: cw_macros ->" << text << "at"
+                                << model->transmitModel().cwSpeed() << "WPM";
         const QString rejection = model->cwTextValidationError(text);
         if (!rejection.isEmpty()) {
             qCWarning(lcCat) << "TCI: cw_macros ignored:" << rejection;
@@ -1739,6 +1851,7 @@ QString TciProtocol::cmdCwKeyerSpeed(const QStringList& args, bool /*isSet*/)
         return QStringLiteral("cw_keyer_speed:%1;").arg(wpm);
     }
     if (!m_model) return {};
+    qCInfo(lcCat).noquote() << "TCI: cw_keyer_speed" << args.join(QLatin1Char(','));   // build 896
     int wpm = 0;
     if (!argToInt(args, args.size() == 1 ? 0 : 1, wpm)) return {};
     if (wpm < m_model->cwTextMinWpm() || wpm > m_model->cwTextMaxWpm()) return {};

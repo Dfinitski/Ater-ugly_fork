@@ -869,11 +869,13 @@ bool RadioModel::dispatchCwxText(const QString& text, TxCoordinator::Operation o
     }
     if (!m_backend || !backendCapabilities().hasRadioSideCwKeyer
         || !original.permitsDispatch(txMonotonicMs())) {
+        qCWarning(lcCw) << "CWX text not dispatched: no backend keyer or the TX operation ended";   // build 896
         return false;
     }
     const TxCoordinator::Operation operation = original.withKeyingPermit(m_cwxModel.queuedTransmissionPermit());
     const QString rejection = m_backend->sendCwText(text, operation, trackCwxQueue(operation));
     if (!rejection.isEmpty()) {
+        qCWarning(lcCw).noquote() << "CW text not sent:" << rejection;   // build 896
         emit radioMessageReceived(tr("CW text not sent: %1").arg(rejection), MessageSeverity::Warning);
     }
     return rejection.isEmpty();

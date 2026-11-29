@@ -2626,10 +2626,12 @@ RadioModel::RadioModel(QObject* parent)
     m_cwxModel.setTransmissionAdmission([this]() -> CwxModel::TransmissionPermit {
         const std::shared_ptr<TxController> controller = localTxController();
         if (!controller) {
+            qCWarning(lcCw) << "CWX send refused: no local TX controller";   // build 896
             return {};
         }
         const TxCoordinator::Request input = controller->capture(TxActivity::Cwx).request();
         if (!beginTxActivity(TxActivity::Cwx, &input)) {
+            qCWarning(lcCw) << "CWX send refused: the CWX TX activity was not admitted";   // build 896
             return {};
         }
         const TxCoordinator::Operation operation = m_txCoordinator.requestOperation(input);
@@ -2656,6 +2658,10 @@ RadioModel::RadioModel(QObject* parent)
                                                 .value(QStringLiteral("AnanKeyerSpeed"), 20).toInt(), 10, 63);
                 w = std::clamp(base + (wpm - m_cwxModel.speed()), 5, 63);
             }
+            // Build 896: what the text keyer is given, for the TCI reports.
+            qCInfo(lcCw) << "CWX text keyer speed" << w << "WPM (segment" << wpm
+                         << ", CWX" << m_cwxModel.speed() << ", CW applet"
+                         << AppSettings::instance().value(QStringLiteral("AnanKeyerSpeed"), 20).toInt() << ")";
             m_backend->setCwSpeed(w);
         }
         return dispatchCwxText(text, m_cwxCommandOperation);
