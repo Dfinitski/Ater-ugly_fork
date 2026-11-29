@@ -9,6 +9,7 @@
 #include "models/SliceModel.h"
 #include "models/PanadapterModel.h"
 #include "models/TransmitModel.h"
+#include "models/TxController.h"
 #include "models/EqualizerModel.h"
 #include "models/SpotModel.h"
 #include "models/DaxIqModel.h"
@@ -126,6 +127,34 @@ QString TciProtocol::tciToSmartSDR(const QString& mode, bool* ok)
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+
+// ANAN fork build 905 (operator, 29.11: "TCI macros put the radio on transmit
+// but nothing is keyed -- check it is wired to our keyer; it must use the same
+// mechanism as our own macro"). The CWX panel's F-keys send through the local
+// TX controller: a captured CWX input, admitted by the TX coordinator, whose
+// route dispatches each text segment under that input's own operation
+// (RadioModel::requestProducerCwx). TCI went through CwxModel::send(text) with
+// no route -- the model's default admission and the shared CWX operation
+// member. Now TCI text takes the panel's path; the old one only when there is
+// no local TX controller. Runs on the model's thread.
+static void sendCwTextAsPanel(RadioModel* model, const QString& text, const char* what)
+{
+    if (const std::shared_ptr<TxController> controller = model->localTxController()) {
+        const TxController::Input input = controller->capture(TxController::Activity::Cwx);
+        if (input.belongsTo(model)) {
+            const QString shown = text;
+            const bool ok = input.send(text, [what, shown] {
+                qCInfo(lcCat).noquote() << "TCI:" << what << "admitted, keying" << shown;
+            });
+            if (!ok)
+                qCWarning(lcCat) << "TCI:" << what << "refused by the TX coordinator "
+                                    "(the CWX panel's F-key would be refused too)";
+            return;
+        }
+    }
+    qCWarning(lcCat) << "TCI:" << what << "-- no local TX controller, the CWX model's own path";
+    model->cwxModel().send(text);
+}
 
 // Parse an int argument (#4867). QString::toInt() returns 0 on failure, which
 // turns malformed input into a valid-looking command (#4345, #4523); a bad trx
@@ -1266,7 +1295,7 @@ QString TciProtocol::cmdCwMsg(const QStringList& args)
             return;
         }
         qCInfo(lcCat).noquote() << "TCI: cw_msg ->" << text;
-        model->cwxModel().send(text);
+        sendCwTextAsPanel(model, text, "cw_msg");
     }, Qt::QueuedConnection);
     return {};
 }
@@ -1819,7 +1848,7 @@ QString TciProtocol::cmdCwMacros(const QStringList& args)
             qCWarning(lcCat) << "TCI: cw_macros ignored:" << rejection;
             return;
         }
-        model->cwxModel().send(text);
+        sendCwTextAsPanel(model, text, "cw_macros");
     }, Qt::QueuedConnection);
     return {};
 }
