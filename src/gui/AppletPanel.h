@@ -34,6 +34,7 @@ class RxApplet;
 class BandApplet;   // build 858
 class DetachedFlagApplet;   // build 864
 class ExtraButtonsApplet;   // build 868
+class OdysseyFwUpdaterApplet;   // build 900
 class SMeterWidget;
 class CrossNeedleMeterApplet;
 class CrossNeedleMeterWidget;
@@ -194,6 +195,9 @@ public:
     ExtraButtonsApplet* extraBandApplet() const { return m_extraBand; }
     ExtraButtonsApplet* extraModeApplet() const { return m_extraMode; }
     void showClosableApplet(const QString& id);
+    // Build 900: hide it again / is it shown (Appearance's checkboxes).
+    void hideClosableApplet(const QString& id);
+    bool closableAppletShown(const QString& id) const;
     [[nodiscard]] bool isDetachedFlagShown(int sliceId) const;
     PsApplet*     psApplet()     { return m_psApplet; }
 
@@ -529,6 +533,7 @@ private:
     BandApplet*          m_bandApplet{nullptr};         // build 858
     DetachedFlagApplet*  m_detachedFlags[kDetachedFlagCount]{};   // build 864
     ExtraButtonsApplet*  m_extraBand{nullptr};   // build 868
+    OdysseyFwUpdaterApplet* m_odysseyFw{nullptr};   // build 900
     ExtraButtonsApplet*  m_extraMode{nullptr};   // build 868
     ProfileSwitcherApplet* m_profApplet{nullptr};
 #ifdef HAVE_RADE

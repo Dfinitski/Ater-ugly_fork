@@ -52,6 +52,7 @@
 #include "BandApplet.h"   // build 858
 #include "DetachedFlagApplet.h"   // build 864
 #include "ExtraButtonsApplet.h"   // build 868
+#include "OdysseyFwUpdaterApplet.h"   // build 900
 #include "PsApplet.h"
 #ifdef HAVE_MQTT
 #include "MqttApplet.h"
@@ -1381,6 +1382,11 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     m_extraMode = new ExtraButtonsApplet(QStringLiteral("extraModeApplet"), 2, 4, 30.0 / 15.0);
     m_appletOrder.append(makeEntry("XMODE", "Extra Modes", m_extraMode, false, nullptr, nullptr));
     m_containerMgr->setCloseHides(QStringLiteral("XMODE"));
+    // ANAN fork build 900: the Odyssey-3 firmware updater (View > Appearance
+    // > Extra Applets > Odyssey-3 FW Updater), no bar button, closed by its x.
+    m_odysseyFw = new OdysseyFwUpdaterApplet;
+    m_appletOrder.append(makeEntry("ODYFW", "Odyssey-3 FW Updater", m_odysseyFw, false, nullptr, nullptr));
+    m_containerMgr->setCloseHides(QStringLiteral("ODYFW"));
 
 #ifdef HAVE_MQTT
     m_mqttApplet = new MqttApplet;
@@ -3252,6 +3258,28 @@ void AppletPanel::showClosableApplet(const QString& id)
         w->activateWindow();
     }
     m_containerMgr->saveState();
+}
+
+void AppletPanel::hideClosableApplet(const QString& id)
+{
+    if (!m_containerMgr)
+        return;
+    ContainerWidget* c = m_containerMgr->container(id);
+    if (!c)
+        return;
+    if (c->isFloating())
+        m_containerMgr->dockContainer(id);
+    c->setContainerVisible(false);
+    AppSettings::instance().setValue(QStringLiteral("Applet_%1").arg(id), "False");
+    m_containerMgr->saveState();
+}
+
+bool AppletPanel::closableAppletShown(const QString& id) const
+{
+    if (!m_containerMgr)
+        return false;
+    const ContainerWidget* c = m_containerMgr->container(id);
+    return c && c->isContainerVisible();
 }
 
 } // namespace AetherSDR

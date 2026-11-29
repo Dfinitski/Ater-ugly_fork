@@ -1563,6 +1563,7 @@ set(GUI_SOURCES
     src/gui/BandApplet.cpp    # ANAN fork build 858: band selection applet
     src/gui/DetachedFlagApplet.cpp    # ANAN fork build 864: detached flag applet
     src/gui/ExtraButtonsApplet.cpp    # ANAN fork build 868: extra band / mode applets
+    src/gui/OdysseyFwUpdaterApplet.cpp   # ANAN fork build 900: Odyssey-3 firmware updater applet
     src/gui/TitleBar.cpp
     src/gui/RoundedMenu.cpp
     src/gui/StatusIndicator.cpp
