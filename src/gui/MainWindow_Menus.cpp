@@ -1997,22 +1997,20 @@ void MainWindow::buildMenuBar()
         extraLay->addWidget(extraBandBtn);
         extraLay->addWidget(extraModeBtn);
         // Build 900 (operator, 29.11): the Odyssey-3 firmware updater applet
-        // (BootLoader 3.3's procedure), shown while this is on.
-        auto* odyFw = new QCheckBox(QStringLiteral("Odyssey-3 FW Updater"), extraGroup);
+        // (BootLoader 3.3's procedure). Build 901: a button, as its
+        // neighbours -- opened in its own window, closed by its x.
+        auto* odyFw = new QPushButton(QStringLiteral("Odyssey-3 FW Updater"), extraGroup);
         odyFw->setObjectName(QStringLiteral("appearanceOdysseyFwUpdater"));
+        odyFw->setAutoDefault(false);
         odyFw->setToolTip(QStringLiteral(
             "An applet that writes the radio's firmware (.rbf) into a slot of its flash, as the\n"
             "Odyssey bootloader tool 3.3 does: put the radio in bootloader mode, Connect or\n"
-            "Discover, choose the slot and the file, Write FW (verified when the bootloader can)."));
-        odyFw->setChecked(m_appletPanel && m_appletPanel->closableAppletShown(QStringLiteral("ODYFW")));
+            "Discover, choose the slot and the file, Write FW (verified when the bootloader can).\n"
+            "Closed by its x."));
         extraLay->addWidget(odyFw);
-        connect(odyFw, &QCheckBox::toggled, this, [this](bool on) {
-            if (!m_appletPanel)
-                return;
-            if (on)
+        connect(odyFw, &QPushButton::clicked, this, [this] {
+            if (m_appletPanel)
                 m_appletPanel->showClosableApplet(QStringLiteral("ODYFW"));
-            else
-                m_appletPanel->hideClosableApplet(QStringLiteral("ODYFW"));
         });
         extraLay->addStretch(1);
         root->addWidget(extraGroup);
