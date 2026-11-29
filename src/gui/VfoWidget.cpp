@@ -3764,7 +3764,11 @@ void VfoWidget::setCollapsed(bool collapsed, bool persist)
         m_hiddenBeforeCollapse.clear();
         const QList<QWidget*> children = findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
         for (QWidget* child : children) {
-            if (!child->isVisible()) {
+            // ANAN fork build 897: isHidden(), not !isVisible() -- while the
+            // flag itself is hidden (detached to its applet, build 864) every
+            // child reads "not visible", all were remembered as hidden and an
+            // expand brought back none of them: an empty flag.
+            if (child->isHidden()) {
                 m_hiddenBeforeCollapse.insert(child);
             }
             child->setVisible(false);
@@ -3774,19 +3778,19 @@ void VfoWidget::setCollapsed(bool collapsed, bool persist)
         }
         // Hide external buttons (and remember their state)
         if (m_closeSliceBtn) {
-            if (!m_closeSliceBtn->isVisible()) m_hiddenBeforeCollapse.insert(m_closeSliceBtn);
+            if (!m_suppressed && m_closeSliceBtn->isHidden()) m_hiddenBeforeCollapse.insert(m_closeSliceBtn);
             m_closeSliceBtn->hide();
         }
         if (m_lockVfoBtn) {
-            if (!m_lockVfoBtn->isVisible()) m_hiddenBeforeCollapse.insert(m_lockVfoBtn);
+            if (!m_suppressed && m_lockVfoBtn->isHidden()) m_hiddenBeforeCollapse.insert(m_lockVfoBtn);
             m_lockVfoBtn->hide();
         }
         if (m_recordBtn) {
-            if (!m_recordBtn->isVisible()) m_hiddenBeforeCollapse.insert(m_recordBtn);
+            if (!m_suppressed && m_recordBtn->isHidden()) m_hiddenBeforeCollapse.insert(m_recordBtn);
             m_recordBtn->hide();
         }
         if (m_playBtn) {
-            if (!m_playBtn->isVisible()) m_hiddenBeforeCollapse.insert(m_playBtn);
+            if (!m_suppressed && m_playBtn->isHidden()) m_hiddenBeforeCollapse.insert(m_playBtn);
             m_playBtn->hide();
         }
 
@@ -8707,6 +8711,21 @@ void VfoWidget::setSuppressed(bool on)
         }
         syncShadowGeometry();
         syncFdvTextGeometry();
+        // Build 897 (operator, 29.11: "after the applet closes the flag comes
+        // back undrawn -- close, lock, record are there, nothing else"): its
+        // layout again for what it shows now, and a report of what that is.
+        if (!m_collapsed)
+            relayoutToCurrentContent();
+        int shownKids = 0, kids = 0;
+        for (QWidget* c : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+            ++kids;
+            if (!c->isHidden())
+                ++shownKids;
+        }
+        qInfo().nospace() << "ANAN flag back on the panadapter: slice "
+                          << (m_slice ? m_slice->sliceId() : -1) << ", collapsed " << m_collapsed
+                          << ", geometry " << geometry() << ", children shown " << shownKids << "/" << kids
+                          << ", hidden-before-collapse " << m_hiddenBeforeCollapse.size();
     }
     // The spectrum places (or stops placing) the flag on its next pass.
     if (QWidget* p = parentWidget())
