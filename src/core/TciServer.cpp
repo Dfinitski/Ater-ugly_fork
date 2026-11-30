@@ -1764,8 +1764,10 @@ void TciServer::onTextMessage(const QString& msg)
         if (trimmed.startsWith("audio_stream_samples:")) {
             bool ok = false;
             const int samples = trimmed.mid(trimmed.indexOf(':') + 1).trimmed().toInt(&ok);
-            if (ok && samples >= 100 && samples <= 2048 && samples != client.audioStreamSamples) {
-                client.audioStreamSamples = samples;
+            // Build 914: TCI 2.1 -- "values outside 100...2048 are limited".
+            const int limited = std::clamp(samples, 100, 2048);
+            if (ok && limited != client.audioStreamSamples) {
+                client.audioStreamSamples = limited;
                 resetClientRx(client);
             }
             client.modernAudio = true;
@@ -1804,8 +1806,10 @@ void TciServer::onTextMessage(const QString& msg)
         }
         if (trimmed.startsWith("audio_stream_channels:")) {
             int colonIdx2 = trimmed.indexOf(':');
-            int ch = trimmed.mid(colonIdx2 + 1).toInt();
-            if (ch == 1 || ch == 2) {
+            bool chOk = false;
+            // Build 914: TCI 2.1 -- "values outside 1...2 are limited".
+            const int ch = std::clamp(trimmed.mid(colonIdx2 + 1).trimmed().toInt(&chOk), 1, 2);
+            if (chOk && ch != client.audioChannels) {
                 client.audioChannels = ch;
                 resetClientRx(client);
             }
@@ -3313,10 +3317,24 @@ void TciServer::wireSlice(int trx, SliceModel* slice)
     };
 
     wireFlag(&SliceModel::nbChanged,        "rx_nb_enable",  [slice]{ return slice->nbOn(); });
-    wireFlag(&SliceModel::nrChanged,        "rx_nr_enable",  [slice]{ return slice->nrOn(); });
+    // Build 914: on an ANAN the NR is the receiver applet's (no slice
+    // signal) -- broadcastStatus() sends it when it changes.
+    if (!m_model || !m_model->isAnanRadio() || m_model->radioSideNoiseReductionAvailable())
+        wireFlag(&SliceModel::nrChanged,    "rx_nr_enable",  [slice]{ return slice->nrOn(); });
     wireFlag(&SliceModel::anfChanged,       "rx_anf_enable", [slice]{ return slice->anfOn(); });
     wireFlag(&SliceModel::apfChanged,       "rx_apf_enable", [slice]{ return slice->apfOn(); });
-    wireFlag(&SliceModel::audioMuteChanged, "mute",          [slice]{ return slice->audioMute(); });
+    // ANAN fork build 914: TCI 2.1 / Thetis -- a receiver's mute is
+    // rx_mute:trx,state; mute:state is the main one (any receiver muted, as
+    // Thetis' MUT || MUT2). It went out as mute:trx,state.
+    wireFlag(&SliceModel::audioMuteChanged, "rx_mute",       [slice]{ return slice->audioMute(); });
+    connect(slice, &SliceModel::audioMuteChanged, this, [this]() {
+        const int v = TciProtocol::anyTrxMuted(m_model) ? 1 : 0;
+        if (v == m_lastGlobalMute)
+            return;
+        m_lastGlobalMute = v;
+        if (!m_clients.isEmpty())
+            broadcast(QStringLiteral("mute:%1;").arg(v ? "true" : "false"));
+    });
 
     // Known KiwiSDR quirk: with m_externalReceiveAudioReplacement set, the burst
     // and seed report receiveSquelchOn() while squelchChanged carries squelchOn(),
@@ -3369,9 +3387,12 @@ void TciServer::broadcastSpotClicked(const QString& callsign, long long frequenc
 
     // TCI v2 clients may listen for the receiver-qualified form; older
     // Log4OM-style clients commonly use the original two-field message.
-    broadcast(QStringLiteral("clicked_on_spot:%1,%2;")
-                  .arg(call)
-                  .arg(frequencyHz));
+    // Build 914: TCI 2.1 -- the legacy form "for channel A only; the callsign
+    // is in upper case".
+    if (safeChannel == 0)
+        broadcast(QStringLiteral("clicked_on_spot:%1,%2;")
+                      .arg(call.toUpper())
+                      .arg(frequencyHz));
     broadcast(QStringLiteral("rx_clicked_on_spot:%1,%2,%3,%4;")
                   .arg(safeTrx)
                   .arg(safeChannel)
@@ -3930,6 +3951,22 @@ void TciServer::broadcastStatus()
                 const int half = ddc / 2;
                 broadcast(QStringLiteral("if_limits:%1,%2;").arg(-half).arg(half));
             }
+        }
+    }
+
+    // ANAN fork build 914: the receivers' NR on an ANAN is the receiver
+    // applet's (AnanRxDspStore), with no signal: rx_nr_enable:trx,state goes
+    // to every client when it changes.
+    if (m_model->isAnanRadio() && !m_model->radioSideNoiseReductionAvailable()) {
+        for (auto* s : m_model->slices()) {
+            const int trx = m_trxMap.trxForSlice(m_model, s);
+            if (!s || trx < 0)
+                continue;
+            const int v = TciProtocol::trxNrOn(m_model, s) ? 1 : 0;
+            if (m_lastAnanNr.value(s->sliceId(), -1) == v)
+                continue;
+            m_lastAnanNr.insert(s->sliceId(), v);
+            broadcast(QStringLiteral("rx_nr_enable:%1,%2;").arg(trx).arg(v ? "true" : "false"));
         }
     }
 

@@ -148,6 +148,7 @@ private:
     QString cmdStart();
     QString cmdStop();
     QString cmdTxEnable(const QStringList& args);
+    QString cmdRxEnable(const QStringList& args);   // ANAN fork build 914
     QString cmdKeyer(const QStringList& args);
     QString cmdCwKeyerSpeed(const QStringList& args, bool isSet);
     QString cmdCwMacrosDelay(const QStringList& args, bool isSet);
@@ -199,6 +200,10 @@ public:
     // not identify the slice which currently owns TX; PTT routing resolves
     // that separately when a client deliberately keys the radio.
     static bool transmitPermitted(const RadioModel* model, const SliceModel* slice);
+    // ANAN fork build 914: a receiver's NR state as TCI reports it.
+    static bool trxNrOn(RadioModel* model, const SliceModel* slice);
+    // ANAN fork build 914: the main mute (TCI MUTE) -- any receiver muted.
+    static bool anyTrxMuted(RadioModel* model);
 
     // The single scan for "which trx is the TX slice", returning -1 when none
     // is marked. Both TX-trx resolvers build on this so the scan lives in one

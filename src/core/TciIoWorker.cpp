@@ -12,6 +12,7 @@
 #include <QWebSocketServer>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <utility>
 
@@ -487,7 +488,18 @@ void TciIoWorker::receivePcm(quint64 key, const PcmFrame& frame)
         const auto deliver =
             [self, id, generation, key, input, converter, config, binding, gain, send, backlog](QVector<float> stereo) {
                 if (!self || !self->rxDeliveryCurrent(id, generation, key, input, converter)) { return false; }
-                const QByteArray packet = encodeRxAudio(binding.trx, config.rate, config.channels, config.format, stereo, gain);
+                QByteArray packet = encodeRxAudio(binding.trx, config.rate, config.channels, config.format, stereo, gain);
+                // ANAN fork build 914: TCI 2.1 -- the header's count word (the
+                // first of TCI 1.8's reserved ones) numbers the packets of the
+                // stream.
+                {
+                    auto rx = self->m_rxClients.find(id);
+                    if (rx != self->m_rxClients.end()) {
+                        const quint32 n = rx->packetCount.value(key, 0);
+                        rx->packetCount.insert(key, n + 1);
+                        std::memcpy(packet.data() + offsetof(TciAudioHeader, reserved), &n, sizeof(n));
+                    }
+                }
                 const qint64 pending = backlog(id);
                 if (!self || !self->rxDeliveryCurrent(id, generation, key, input, converter)) { return false; }
                 if (pending < 0 || pending > kMaxRxBacklogBytes - packet.size()) {
@@ -568,6 +580,11 @@ void TciIoWorker::startChrono(quint64 id, int trx, const TxCoordinator::Context&
     if (m_txClient != id) { prepareTx(id, context); }
     if (!m_txClient || !context.permitsDispatch(TxCoordinator::monotonicMs()) || m_txChronoTimer.isActive()) { return; }
     m_txChronoTrx = trx;
+    // Build 914: TCI 2.1 -- the count restarts when switching between TX
+    // and RX, for TX_CHRONO and the RX audio streams alike.
+    m_txChronoCount = 0;
+    for (auto it = m_rxClients.begin(); it != m_rxClients.end(); ++it)
+        it->packetCount.clear();
     // Build 266 (as Thetis, TCIServer.cs SendTxChrono): the request carries the
     // client's own audio rate, sample type and channels; its length is the
     // packet size (audio_stream_samples, else the rate's default), times the
@@ -611,6 +628,8 @@ void TciIoWorker::stopChrono()
     if (m_txClient) { logTxAudioSummary("stop"); }
     m_txChronoTimer.stop();
     m_txClient = 0;
+    for (auto it = m_rxClients.begin(); it != m_rxClients.end(); ++it)
+        it->packetCount.clear();   // build 914: back to RX, the count restarts
     m_tciTxContext = {};
     m_txResampler.reset();
     m_txChronoAccumNs = 0;
@@ -773,6 +792,7 @@ void TciIoWorker::sendTxChronoFrame(quint64 client)
     hdr.length     = static_cast<quint32>(m_chronoLength);
     hdr.type       = 3;                // TX_CHRONO
     hdr.channels   = static_cast<quint32>(m_chronoChannels);
+    hdr.reserved[0] = m_txChronoCount++;   // build 914: TCI 2.1 Stream.count
     std::memcpy(frame.data(), &hdr, sizeof(hdr));
     sendBinary(client, frame);
     // Telemetry is kept in 48 kHz frames (its field name).

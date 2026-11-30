@@ -116,6 +116,9 @@ private:
         // Build 266: interleaved stereo waiting for a full packet of
         // config.streamSamples frames, per route; restarted with its converter.
         QHash<quint64, QVector<float>> staged;
+        // ANAN fork build 914: TCI 2.1 Stream.count -- packets sent per route,
+        // reset when the radio switches between TX and RX.
+        QHash<quint64, quint32> packetCount;
     };
     struct RxRoute {
         std::optional<PcmFrame> pin;
@@ -164,6 +167,7 @@ private:
     QTimer m_txChronoTimer;
     quint64 m_txClient{0};
     int m_txChronoTrx{0};
+    quint32 m_txChronoCount{0};   // build 914: TCI 2.1 Stream.count of TX_CHRONO
     // Build 266: TX_CHRONO as the client negotiated it (Thetis): rate, sample
     // type, channels, the length field (samples, or samples x channels for a
     // client that negotiated audio_stream_*), and the period that length

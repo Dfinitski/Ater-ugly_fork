@@ -169,7 +169,8 @@ class TciRxAudioTest {
         check(!packets.isEmpty(), "accepted stream emits packets");
         for (const QByteArray& packet : packets) {
             bool reservedZero = true;
-            for (int i = 8; i < 16; ++i) { reservedZero &= word(packet, i) == 0; }
+            // Word 8 is TCI 2.1's packet counter (ANAN fork build 914).
+            for (int i = 9; i < 16; ++i) { reservedZero &= word(packet, i) == 0; }
             check(word(packet,0) == static_cast<quint32>(receiver)
                 && word(packet,1) == static_cast<quint32>(rate)
                 && word(packet,2) == static_cast<quint32>(format)

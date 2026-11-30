@@ -14,6 +14,7 @@
 #include "models/SpotModel.h"
 #include "models/DaxIqModel.h"
 #include "core/backends/anan/AnanUiState.h"
+#include "gui/AnanRxDspStore.h"   // build 914: an ANAN receiver's NR state (header only)
 
 #include <QList>
 #include <QMetaObject>
@@ -239,9 +240,20 @@ static bool argToBool(const QStringList& args, int idx, bool& out)
 {
     if (idx < 0 || idx >= args.size()) return false;
     const QString v = args[idx].trimmed().toLower();
-    if (v == QLatin1String("true"))  { out = true;  return true; }
-    if (v == QLatin1String("false")) { out = false; return true; }
+    // ANAN fork build 914: TCI 2.1 section 4.7 note 3 -- "true" or "1" (any
+    // case) is true; "0" is taken as false too. Other words are still
+    // dropped (#4867), not read as false.
+    if (v == QLatin1String("true") || v == QLatin1String("1"))  { out = true;  return true; }
+    if (v == QLatin1String("false") || v == QLatin1String("0")) { out = false; return true; }
     return false;
+}
+
+// Build 914: the fail-closed form for verbs that key the transmitter (tune,
+// keyer): only "true" / "1" means ON, anything else means OFF.
+static bool tciTrueWord(const QString& arg)
+{
+    const QString v = arg.trimmed().toLower();
+    return v == QLatin1String("true") || v == QLatin1String("1");
 }
 
 static bool argToLongLong(const QStringList& args, int idx, long long& out)
@@ -302,6 +314,18 @@ SliceModel* TciProtocol::resolveSliceForTrx(RadioModel* model, int trx)
     if (!model || !model->isConnected()) return nullptr;
     const QList<SliceModel*> slices = model->slices();
     return slices.isEmpty() ? nullptr : slices.first();
+}
+
+// ANAN fork build 914: whether a receiver's noise reduction is on, for TCI.
+// On an ANAN it is the receiver applet's own (AnanRxDspStore, the main
+// receiver's for a sub receiver), not the slice's radio-side NR flag.
+bool TciProtocol::trxNrOn(RadioModel* model, const SliceModel* slice)
+{
+    if (!slice)
+        return false;
+    if (model && model->isAnanRadio() && !model->radioSideNoiseReductionAvailable())
+        return anan_rxdsp::nrOn(anan_rxdsp::ownerOf(slice->sliceId()));
+    return slice->nrOn();
 }
 
 SliceModel* TciProtocol::sliceForVfo(int trx, int channel) const
@@ -598,7 +622,7 @@ QString TciProtocol::generateInitBurst()
             burst += QStringLiteral("rx_nb_enable:%1,%2;")
                          .arg(trx).arg(s->nbOn() ? "true" : "false");
             burst += QStringLiteral("rx_nr_enable:%1,%2;")
-                         .arg(trx).arg(s->nrOn() ? "true" : "false");
+                         .arg(trx).arg(trxNrOn(m_model, s) ? "true" : "false");
             burst += QStringLiteral("rx_anf_enable:%1,%2;")
                          .arg(trx).arg(s->anfOn() ? "true" : "false");
             burst += QStringLiteral("rx_apf_enable:%1,%2;")
@@ -610,13 +634,17 @@ QString TciProtocol::generateInitBurst()
             // (#4161). audioMute() is the effective value -- it follows the
             // external-receive source when one is replacing Flex RX audio,
             // which is also what audioMuteChanged carries.
-            burst += QStringLiteral("mute:%1,%2;")
+            // Build 914: the receiver's mute is rx_mute (TCI 2.1); mute is
+            // the main one, sent once after the receivers.
+            burst += QStringLiteral("rx_mute:%1,%2;")
                          .arg(trx).arg(s->audioMute() ? "true" : "false");
 
             // TX
             burst += QStringLiteral("tx_enable:%1,%2;")
                          .arg(trx).arg(transmitPermitted(m_model, s) ? "true" : "false");
         }
+
+        burst += QStringLiteral("mute:%1;").arg(anyTrxMuted(m_model) ? "true" : "false");   // build 914
 
         // Global TX state
         auto& tx = m_model->transmitModel();
@@ -759,7 +787,11 @@ QString TciProtocol::handleCommand(const QString& cmd)
     if (name == "tx_frequency")     return cmdTxFrequency();
     if (name == "vfo_limits")       return QStringLiteral("vfo_limits:1000,75000000;");   // build 887: as the init burst
     if (name == "if_limits")        return ifLimitsLine(m_model);   // build 508
-    if (name == "vfo_lock")         return cmdLock(args, isSet);  // alias
+    // ANAN fork build 914: TCI 2.1 -- VFO_LOCK is a server notification
+    // ("a client can neither set nor read it"). It was an alias of lock:, so
+    // Thetis' vfo_lock:rx,channel,state read the channel as the state.
+    if (name == "vfo_lock")         return {};
+    if (name == "rx_enable")        return cmdRxEnable(args);
 
     // Bidirectional commands — isSet was already computed at the top of
     // this function, so the dispatch is uniform from here on.
@@ -956,19 +988,49 @@ std::optional<TciProtocol::TrxRequest> TciProtocol::parseTrxRequest(const QStrin
 {
     int trx = 0;
     if (args.size() < 2 || !argToInt(args, 0, trx) || trx < 0) { return {}; }
-    const QString state = args[1].trimmed().toLower();
-    if (state != QStringLiteral("true") && state != QStringLiteral("false")) { return {}; }
+    bool on = false;
+    if (!argToBool(args, 1, on)) { return {}; }   // build 914: "1" / "0" too
     const QString source = args.size() >= 3 ? args[2].trimmed().toLower() : QString();
-    return TrxRequest{trx, state == QStringLiteral("true"), source};
+    return TrxRequest{trx, on, source};
 }
 
 // ── TX_ENABLE: output-only TX assignment state ─────────────────────────────
 
 QString TciProtocol::cmdTxEnable(const QStringList& args)
 {
-    Q_UNUSED(args);
-    // TCI 2.0 and Thetis define TX_ENABLE as server-to-client state only.
-    return {};
+    // ANAN fork build 914: TCI 2.1 -- "Read TX_ENABLE:arg1; Reply
+    // TX_ENABLE:arg1,arg2; ... only ExpertSDR3 controls this parameter -- a
+    // set request from a client is ignored, the server replies with the
+    // current state." Both forms were dropped without a reply.
+    int trx = 0;
+    if (args.isEmpty() || !argToInt(args, 0, trx) || trx < 0)
+        return {};
+    SliceModel* s = m_trxMap ? m_trxMap->sliceForTrxStrict(m_model, trx)
+                             : resolveSliceForTrxStrict(m_model, trx);
+    if (!s)
+        return {};   // note 5: a receiver out of range is ignored
+    return QStringLiteral("tx_enable:%1,%2;")
+        .arg(trx).arg(transmitPermitted(m_model, s) ? "true" : "false");
+}
+
+// ANAN fork build 914: RX_ENABLE (TCI 2.1, new) -- rx_enable:trx; is read,
+// rx_enable:trx,state; a set. The init burst announced rx_enable:trx,true for
+// every receiver, but the command itself was unknown. A receiver is enabled
+// while it exists; it is opened and closed in the program, so a set is
+// answered with the state in force (the first transceiver is always on).
+QString TciProtocol::cmdRxEnable(const QStringList& args)
+{
+    int trx = 0;
+    if (args.isEmpty() || !argToInt(args, 0, trx) || trx < 0)
+        return {};
+    const SliceModel* s = m_trxMap ? m_trxMap->sliceForTrxStrict(m_model, trx)
+                                   : resolveSliceForTrxStrict(m_model, trx);
+    if (args.size() >= 2) {
+        bool wanted = false;
+        if (!argToBool(args, 1, wanted))
+            return {};
+    }
+    return QStringLiteral("rx_enable:%1,%2;").arg(trx).arg(s || trx == 0 ? "true" : "false");
 }
 
 // ── TUNE: get/set tune state ───────────────────────────────────────────────
@@ -990,7 +1052,7 @@ QString TciProtocol::cmdTune(const QStringList& args, bool isSet)
     // unparseable `tune:0,<junk>` would leave a tuning carrier on the air,
     // so "anything that is not the word true" has to keep meaning STOP.
     // Fail closed, not silent — Constitution VI. (#4867 review)
-    const bool tune = (args[1].trimmed().toLower() == QLatin1String("true"));
+    const bool tune = tciTrueWord(args[1]);   // build 914: "1" too
     if (trx < 0 && tune) {
         // A malformed start keys nothing; it is answered with the real state.
         const bool tuning = m_model && m_model->transmitModel().isTuning();
@@ -1252,11 +1314,11 @@ QString TciProtocol::cmdSplitEnable(const QStringList& args, bool isSet)
 
     if (args.size() < 2)
         return {};
-    const QString state = args[1].trimmed().toLower();
-    if (state != QStringLiteral("true") && state != QStringLiteral("false")) {
+    bool on = false;
+    if (!argToBool(args, 1, on)) {   // build 914: "1" / "0" too
         return {};
     }
-    m_splitRequest = SplitRequest { trx, state == QStringLiteral("true") };
+    m_splitRequest = SplitRequest { trx, on };
     return {};
 }
 
@@ -1355,7 +1417,19 @@ QString TciProtocol::cmdCwMsg(const QStringList& args)
     QStringList calls;
     for (int i = 0; i < repeat; ++i)
         calls << callsign;
-    const QString rawText = prefix + calls.join(QLatin1Char(' ')) + suffix;
+    // ANAN fork build 914: TCI 2.1 section 3.2.2 -- "the parts are joined
+    // with a single space, so the client does not have to add spaces itself;
+    // a space already put by the client at a joint is not doubled".
+    // cw_msg:0,TU,RA6LH,599 004 keyed "TURA6LH599 004" before.
+    QString rawText;
+    for (const QString& part : {prefix, calls.join(QLatin1Char(' ')), suffix}) {
+        if (part.trimmed().isEmpty())
+            continue;
+        if (!rawText.isEmpty() && !rawText.endsWith(QLatin1Char(' '))
+            && !part.startsWith(QLatin1Char(' ')))
+            rawText += QLatin1Char(' ');
+        rawText += part;
+    }
     if (rawText.trimmed().isEmpty()) return {};
     QMetaObject::invokeMethod(m_model, [model = m_model, rawText]() {
         const QString text = tciCwTextToKeyer(rawText, model->cwxModel().speedStep());
@@ -1527,8 +1601,43 @@ QString TciProtocol::cmdVolume(const QStringList& args, bool /*isSet*/)
     return {};
 }
 
+// ANAN fork build 914: TCI 2.1 / Thetis (handleMute) -- MUTE is the MAIN
+// volume's mute, with no receiver: mute; reads, mute:true / mute:false sets
+// (Thetis: MUT and MUT2 together, read as either of them). A receiver's own
+// is RX_MUTE. mute; and mute:true; were dropped here (the first argument was
+// taken for a trx), and every receiver's mute went out as mute:trx,state --
+// which a TCI client reads as mute:<"0" = false>. The main mute is the mute of
+// every receiver here; mute:trx and mute:trx,state are kept as before for the
+// old AetherSDR clients. Changes reach the clients from TciServer (rx_mute
+// per receiver, mute for the whole).
+bool TciProtocol::anyTrxMuted(RadioModel* model)
+{
+    if (!model)
+        return false;
+    for (auto* s : model->slices()) {
+        if (s && s->audioMute())
+            return true;
+    }
+    return false;
+}
+
 QString TciProtocol::cmdMute(const QStringList& args, bool isSet)
 {
+    if (args.isEmpty())
+        return QStringLiteral("mute:%1;").arg(anyTrxMuted(m_model) ? "true" : "false");
+    if (args.size() == 1) {
+        const QString v = args[0].trimmed().toLower();
+        if (v == QLatin1String("true") || v == QLatin1String("false")) {
+            if (!m_model) return {};
+            const bool mute = (v == QLatin1String("true"));
+            QMetaObject::invokeMethod(m_model, [model = m_model, mute]() {
+                for (auto* sl : model->slices()) {
+                    if (sl) sl->setAudioMute(mute);
+                }
+            }, Qt::QueuedConnection);
+            return {};
+        }
+    }
     if (!isSet) {
         int trx = 0;
         if (argToInt(args, 0, trx)) {
@@ -1549,9 +1658,7 @@ QString TciProtocol::cmdMute(const QStringList& args, bool isSet)
         QMetaObject::invokeMethod(s, [s, mute]() { s->setAudioMute(mute); },
                                   Qt::QueuedConnection);
     }
-
-    m_pendingNotification = QStringLiteral("mute:%1,%2;")
-                                .arg(trx).arg(mute ? "true" : "false");
+    // Build 914: no mute:trx,state echo -- TciServer sends rx_mute / mute.
     return {};
 }
 
@@ -1651,12 +1758,23 @@ QString TciProtocol::cmdRxNrEnable(const QStringList& args, bool isSet)
 
     if (!isSet) {
         return QStringLiteral("rx_nr_enable:%1,%2;")
-                   .arg(trx).arg(s->nrOn() ? "true" : "false");
+                   .arg(trx).arg(trxNrOn(m_model, s) ? "true" : "false");
     }
 
     if (args.size() < 2) return {};
     bool on = false;
     if (!argToBool(args, 1, on)) return {};
+    // ANAN fork build 914: on an ANAN the NR is the receiver applet's
+    // per-receiver method (build 610, RadioModel::requestRadioNoiseReduction
+    // -> MainWindow); TCI refused every ON below, as the radio has no
+    // radio-side NR. The state goes to every client from TciServer's status
+    // tick (it has no signal), so no echo here.
+    if (m_model && m_model->isAnanRadio() && !m_model->radioSideNoiseReductionAvailable()) {
+        QMetaObject::invokeMethod(s, [model = m_model, s, on]() {
+            model->requestRadioNoiseReduction(s, on);
+        }, Qt::QueuedConnection);
+        return {};
+    }
     // A radio with no radio-side NR (HL2, ANAN) cannot turn it on. TCI has no
     // error reply, so the refusal is the truth broadcast back: NR is off.
     if (on && m_model && !m_model->radioSideNoiseReductionAvailable()) {
@@ -1788,6 +1906,21 @@ QString TciProtocol::cmdSpot(const QStringList& args)
 
     QString color = (args.size() > 3) ? args[3].trimmed() : QString();
     QString comment = (args.size() > 4) ? args[4].trimmed() : QString();
+    // ANAN fork build 914: TCI arg4 is the ARGB colour as a decimal number
+    // (spot:RN6LHF,CW,7100000,16711680,...); the panadapter takes "#AARRGGBB"
+    // only, so every TCI spot was drawn in the default colour. A colour with
+    // no alpha (most clients send RGB) is made opaque.
+    if (!color.isEmpty() && !color.startsWith(QLatin1Char('#'))) {
+        bool ok = false;
+        quint32 argb = color.toUInt(&ok);
+        if (ok) {
+            if ((argb >> 24) == 0)
+                argb |= 0xFF000000u;
+            color = QStringLiteral("#%1").arg(argb, 8, 16, QLatin1Char('0')).toUpper();
+        } else {
+            color.clear();
+        }
+    }
 
     QMap<QString, QString> kvs;
     kvs["callsign"] = callsign;
@@ -1832,6 +1965,24 @@ QString TciProtocol::cmdSpot(const QStringList& args)
 
 QString TciProtocol::cmdSpotDelete(const QStringList& args)
 {
+    // ANAN fork build 914: TCI 2.1 -- SPOT_DELETE:callsign; (one argument):
+    // the TCI spots of that station go. It wanted callsign,frequency, so the
+    // spec form was ignored; that form is kept.
+    if (m_model && args.size() == 1 && !args[0].trimmed().isEmpty()) {
+        const QString call = args[0].trimmed();
+        QMetaObject::invokeMethod(m_model, [model = m_model, call]() {
+            QList<int> gone;
+            const auto& spots = model->spotModel().spots();
+            for (auto it = spots.cbegin(); it != spots.cend(); ++it) {
+                if (it->source == QLatin1String("TCI")
+                    && it->callsign.compare(call, Qt::CaseInsensitive) == 0)
+                    gone.append(it.key());
+            }
+            for (int id : gone)
+                model->spotModel().removeSpot(id);
+        }, Qt::QueuedConnection);
+        return {};
+    }
     if (!m_model || args.size() < 2) return {};
     QString callsign = args[0].trimmed();
     double freqHz = 0.0;
@@ -1952,7 +2103,7 @@ QString TciProtocol::cmdKeyer(const QStringList& args)
     if (!m_model || args.size() < 2) return {};
     // Same fail-closed exemption as cmdTune: an unparseable state must mean
     // KEY UP, never "ignore and leave the key down" (Constitution VI).
-    const bool down = (args[1].trimmed().toLower() == QLatin1String("true"));
+    const bool down = tciTrueWord(args[1]);   // build 914: "1" too
     QMetaObject::invokeMethod(m_model, [model = m_model, down]() {
         model->sendCwKey(down);
     }, Qt::QueuedConnection);
@@ -2096,13 +2247,32 @@ QString TciProtocol::cmdIf(const QStringList& args, bool isSet)
 
 QString TciProtocol::cmdRxChannelEnable(const QStringList& args, bool isSet)
 {
+    // ANAN fork build 914: TCI 2.1 -- read rx_channel_enable:trx,channel;,
+    // set rx_channel_enable:trx,channel,state;, reply always with all three.
+    // The read (two arguments) was taken for a set and dropped, and the
+    // one-argument reply had no channel. Channel A is always on; on an ANAN
+    // channel B of trx 0 is VFO B -- the trx 1 receiver (build 910, as
+    // Thetis' sub receiver / RX2), of the other receivers there is none. The
+    // receivers are opened in the program: a set is answered with the state.
+    Q_UNUSED(isSet);
     if (args.isEmpty()) return {};
     int trx = 0;
-    if (!argToInt(args, 0, trx)) return {};
-    if (!isSet)
-        return QStringLiteral("rx_channel_enable:%1,true;").arg(trx);
-    // Always enabled — FlexRadio slices are always active
-    return {};
+    if (!argToInt(args, 0, trx) || trx < 0) return {};
+    int channel = 0;
+    if (args.size() >= 2 && (!argToInt(args, 1, channel) || channel < 0 || channel > 1))
+        return {};
+    if (args.size() >= 3) {
+        bool wanted = false;
+        if (!argToBool(args, 2, wanted)) return {};
+    }
+    bool on = true;
+    if (channel == 1 && m_model && m_model->isAnanRadio()) {
+        on = trx == 0
+            && (m_trxMap ? m_trxMap->sliceForTrxStrict(m_model, 1)
+                         : resolveSliceForTrxStrict(m_model, 1)) != nullptr;
+    }
+    return QStringLiteral("rx_channel_enable:%1,%2,%3;")
+        .arg(trx).arg(channel).arg(on ? "true" : "false");
 }
 
 QString TciProtocol::cmdRxVolume(const QStringList& args, bool /*isSet*/)
@@ -2390,6 +2560,7 @@ QString TciProtocol::cmdDiglOffset(const QStringList& args, bool /*isSet*/)
 
     int hz = 0;
     if (!argToInt(args, args.size() == 1 ? 0 : 1, hz)) return {};
+    hz = std::clamp(hz, 0, 4000);   // build 914: TCI 2.1 / Thetis, 0 .. 4 kHz
     QMetaObject::invokeMethod(s, [s, hz]() { s->setDiglOffset(hz); },
                               Qt::QueuedConnection);
     m_pendingNotification = QStringLiteral("digl_offset:%1;").arg(hz);
@@ -2408,6 +2579,7 @@ QString TciProtocol::cmdDiguOffset(const QStringList& args, bool /*isSet*/)
 
     int hz = 0;
     if (!argToInt(args, args.size() == 1 ? 0 : 1, hz)) return {};
+    hz = std::clamp(hz, 0, 4000);   // build 914: TCI 2.1 / Thetis, 0 .. 4 kHz
     QMetaObject::invokeMethod(s, [s, hz]() { s->setDiguOffset(hz); },
                               Qt::QueuedConnection);
     m_pendingNotification = QStringLiteral("digu_offset:%1;").arg(hz);
