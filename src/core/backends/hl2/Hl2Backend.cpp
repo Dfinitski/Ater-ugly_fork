@@ -8290,6 +8290,12 @@ void Hl2Backend::setCwSpeed(int wpm)
     m_cwTextWpm.store(std::clamp(wpm, 5, 63), std::memory_order_relaxed);
 }
 
+double Hl2Backend::ananDdcHzForSlice(int sliceId) const
+{
+    const Receiver* r = rx(ddcForSlice(sliceId));
+    return r ? r->ncoHz : 0.0;
+}
+
 bool Hl2Backend::ananRadioKeyerOn() const noexcept
 {
     return !anan::AnanUiState::instance().hermesLite

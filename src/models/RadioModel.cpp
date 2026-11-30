@@ -6889,6 +6889,12 @@ bool RadioModel::isAnanRadio() const
     return dynamic_cast<hl2::Hl2Backend*>(m_backend.get()) != nullptr;
 }
 
+long long RadioModel::ananDdcHzForSlice(int sliceId) const
+{
+    auto* hl2b = dynamic_cast<hl2::Hl2Backend*>(m_backend.get());
+    return hl2b ? static_cast<long long>(std::llround(hl2b->ananDdcHzForSlice(sliceId))) : 0;
+}
+
 bool RadioModel::ananRadioKeyerOn() const
 {
     auto* hl2b = dynamic_cast<hl2::Hl2Backend*>(m_backend.get());

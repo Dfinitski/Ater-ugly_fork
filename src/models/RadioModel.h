@@ -968,6 +968,9 @@ public:
     // ANAN fork build 851: an external key / paddles go straight to the
     // radio's keyer (dot / dash lines) while it is on.
     bool ananRadioKeyerOn() const;
+    // ANAN fork build 912: the DDC (NCO) frequency of a slice's receiver, Hz;
+    // 0 when not an ANAN or none (Hl2Backend::ananDdcHzForSlice).
+    long long ananDdcHzForSlice(int sliceId) const;
     void ananCwPaddleBits(bool dot, bool dash);
     TxCoordinator::Context captureTxMedia(const TxCoordinator::Request& request) const;
     bool setProducerTransmit(const TxCoordinator::Request& request, bool tx,

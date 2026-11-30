@@ -3095,6 +3095,13 @@ void TciServer::broadcastSliceFrequencies(SliceModel* slice)
         }
         broadcast(QStringLiteral("if:%1,%2,%3;").arg(trx).arg(ch).arg(vfoHz - ddsHz));
         broadcast(QStringLiteral("vfo:%1,%2,%3;").arg(trx).arg(ch).arg(vfoHz));
+        // Build 912: and, as Thetis with "Copy RX2 VFO B to VFO A" on (its
+        // duplicate_tochan 0) and the TCI spec (receiver 1, channel A), the
+        // trx 1 receiver on channel 0 too.
+        if (ch == 1) {
+            broadcast(QStringLiteral("if:%1,0,%2;").arg(trx).arg(vfoHz - ddsHz));
+            broadcast(QStringLiteral("vfo:%1,0,%2;").arg(trx).arg(vfoHz));
+        }
         if (slice->isTxSlice()) {
             const QString lines = TciProtocol::txFrequencyLines(m_model, &m_trxMap);
             for (const QString& l : lines.split(QLatin1Char(';'), Qt::SkipEmptyParts))
@@ -3159,6 +3166,14 @@ void TciServer::wireSlice(int trx, SliceModel* slice)
     connect(slice, &SliceModel::filterChanged, this, [this, slice](int lo, int hi) {
         if (m_clients.isEmpty()) return;
         const int trx = m_trxMap.trxForSlice(m_model,slice);
+        // ANAN fork build 912: as Thetis -- only when the filter changed (it
+        // went out with every tuning step: the slice re-reports its filter).
+        if (m_model && m_model->isAnanRadio()) {
+            const qint64 key = (qint64(lo) << 32) ^ qint64(quint32(hi));
+            if (m_lastFilterSent.contains(trx) && m_lastFilterSent.value(trx) == key)
+                return;
+            m_lastFilterSent.insert(trx, key);
+        }
         broadcast(QStringLiteral("rx_filter_band:%1,%2,%3;")
                       .arg(trx).arg(lo).arg(hi));
     });

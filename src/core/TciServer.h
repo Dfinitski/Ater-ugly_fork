@@ -568,6 +568,7 @@ private:
     bool m_lastRadioTx { false };
     bool m_lastTuneSent { false };   // tune state as last broadcast (#3327)
     QHash<int, long long> m_lastDdsSent;   // build 911: dds: per trx as last broadcast
+    QHash<int, qint64> m_lastFilterSent;   // build 912: rx_filter_band per trx as last broadcast
     QPointer<TciClient> m_tuneClient;  // the TCI client whose request started the tune
     int m_tuneClientTrx { 0 };
     bool m_tuneBroadcastQueued { false };

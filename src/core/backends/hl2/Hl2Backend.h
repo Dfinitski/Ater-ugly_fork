@@ -222,6 +222,9 @@ public:
     // ANAN fork build 851: the radio's CW keyer is on (CW, not TUNE, not a
     // Hermes-Lite 2) -- any thread.
     [[nodiscard]] bool ananRadioKeyerOn() const noexcept;
+    // ANAN fork build 912: the frequency the receiver's DDC is tuned to (its
+    // NCO, the centre of its I/Q) for a slice; 0 when it has none. GUI thread.
+    [[nodiscard]] double ananDdcHzForSlice(int sliceId) const;
     // Build 851: the PC's dot / dash lines to the radio's keyer
     // (P2Transport::setCwPaddleBits) -- any thread.
     void ananCwPaddleBits(bool dot, bool dash);

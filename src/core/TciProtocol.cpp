@@ -373,6 +373,16 @@ long long TciProtocol::ddsCenterHz(RadioModel* model, const SliceModel* slice)
     if (!slice) {
         return 0;
     }
+    // ANAN fork build 912 (operator, 29.11: "dds is not a centre, it is the
+    // frequency the DDC in the transceiver is tuned to"): on an ANAN the
+    // receiver's DDC (NCO) frequency -- what its I/Q (the TCI I/Q tap) is
+    // made around, as Thetis' DDS -- not the panadapter view, which a zoomed
+    // drag moves inside the DDC's band without retuning it.
+    if (model && model->isAnanRadio()) {
+        const long long ddc = model->ananDdcHzForSlice(slice->sliceId());
+        if (ddc > 0)
+            return ddc;
+    }
     if (model) {
         PanadapterModel* pan = model->panadapter(slice->panId());
         if (pan && pan->centerKnown()) {
