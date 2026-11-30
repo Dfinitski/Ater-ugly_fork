@@ -2771,7 +2771,25 @@ void TciServer::handleTrxRequest(TciClient* client, const TciProtocol::TrxReques
     const int cachedTx = m_routingState.txSliceId();
     const int cachedRx = m_routingState.rxSliceId();
     const char* const cachedOwner = txRouteOwnerName(m_routingState.owner());
-    const int txSliceId = m_routingState.resolvePttSlice(rxSlice->sliceId(), endpoints);
+    int txSliceId = m_routingState.resolvePttSlice(rxSlice->sliceId(), endpoints);
+    // ANAN fork build 917 (operator, 30.11: "with two receivers our program
+    // does not understand the TX switch TRX:1,true;"). On an ANAN the trx of
+    // trx:N,true picks the transmitter, as Thetis' handleTrxMessage: trx 1 ->
+    // VFOBTX (TX on receiver 2), trx 0 -> VFOATX, then the key. The Flex
+    // routing above kept the live TX slice whenever a split route applied
+    // (m_splitRequested, a bound VFO B route), so trx:1 keyed receiver 1.
+    // Only when that slice is ANOTHER TCI receiver's: a split TX VFO of the
+    // requested receiver itself (its sub receiver) is still honoured.
+    if (m_model->isAnanRadio() && txSliceId >= 0 && txSliceId != rxSlice->sliceId()) {
+        SliceModel* resolved = m_model->slice(txSliceId);
+        const int resolvedTrx = resolved ? m_trxMap.trxForSlice(m_model, resolved) : -1;
+        if (resolvedTrx >= 0 && resolvedTrx != m_trxMap.trxForSlice(m_model, rxSlice)) {
+            qCInfo(lcCat).noquote() << "TCI PTT: trx" << request.trx << "-> TX on its own receiver"
+                                    << sliceTag(rxSlice->sliceId()) << "(as Thetis), not"
+                                    << sliceTag(txSliceId);
+            txSliceId = rxSlice->sliceId();
+        }
+    }
 
     // Log the whole PTT routing decision (request, live state, cached route,
     // result) so routing faults can be diagnosed from a log. source= is
