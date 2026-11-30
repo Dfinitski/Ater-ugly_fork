@@ -2292,6 +2292,22 @@ void TciServer::reportVfoBRouteFailure(TciClient* client,
 
 void TciServer::handleVfoRequest(TciClient* client, const TciProtocol::VfoRequest& request)
 {
+    // ANAN fork build 910: Thetis' VFO channels (TciProtocol::sliceForVfo) --
+    // vfo:t,1 tunes VFO B (trx 0: the trx 1 receiver; trx 1+: its own) and
+    // nothing else: no TX-slice route is adopted, created or remembered, so a
+    // later VFO A move is never echoed as another trx's VFO B.
+    if (m_model && m_model->isAnanRadio() && request.channel == 1) {
+        SliceModel* rxSlice = sliceForTrx(request.trx);
+        if (!client || !rxSlice)
+            return;
+        SliceModel* vfoB = rxSlice;
+        if (request.trx == 0) {
+            if (SliceModel* b = sliceForTrx(1))
+                vfoB = b;
+        }
+        tuneSliceAndConfirm(client, request.trx, 1, vfoB->sliceId(), request.frequencyHz);
+        return;
+    }
     const bool pttBlocksRouteChange = [&] {
         if (!m_model || !m_model->isRadioTransmitting() || request.channel != 1) {
             return false;
@@ -3052,6 +3068,18 @@ void TciServer::broadcastSliceFrequencies(SliceModel* slice)
     const long long ddsHz = TciProtocol::ddsCenterHz(m_model, slice);
     broadcast(QStringLiteral("vfo:%1,0,%2;").arg(trx).arg(vfoHz));
     broadcast(QStringLiteral("dds:%1,%2;").arg(trx).arg(ddsHz));
+
+    // ANAN fork build 910: as Thetis (OnVFOAFrequencyChangeHandler /
+    // OnVFOBFrequencyChangeHandler) -- a move of VFO A (trx 0) is vfo:0,0
+    // only; the trx 1 receiver is RX2 / VFO B, so its move is also its VFO B,
+    // vfo:1,1. Never another trx's channel 1 for the TX slice (the FlexRadio
+    // split route below), which told a client "trx 1's VFO B" whenever VFO A
+    // was tuned.
+    if (m_model->isAnanRadio()) {
+        if (trx == 1)
+            broadcast(QStringLiteral("vfo:1,1,%1;").arg(vfoHz));
+        return;
+    }
 
     if (slice->sliceId() == m_routingState.txSliceId()) {
         SliceModel* rxSlice = m_model->slice(m_routingState.rxSliceId());

@@ -310,6 +310,20 @@ SliceModel* TciProtocol::sliceForVfo(int trx, int channel) const
     if (!rxSlice || channel == 0 || !m_model) {
         return rxSlice;
     }
+    // ANAN fork build 910 (operator, 29.11: "vfo:0,0 answered with
+    // vfo:1,1 too -- VFO A and B mixed up; do it as in Thetis"). Thetis
+    // (TCIServer.cs handleVFOMessage): channel 1 of trx 0 is VFO B, which with
+    // RX2 on is RX2's frequency; trx 1's channels 0 and 1 are RX2 / VFO B. The
+    // channels belong to the VFOs, never to "whichever slice transmits" (the
+    // FlexRadio split model below). Here: VFO B of trx 0 = the trx 1 receiver
+    // (slice B; without it, trx 0's own); trx 1 and up -- their own receiver.
+    if (m_model->isAnanRadio()) {
+        if (trx == 0) {
+            SliceModel* b = sliceForTrx(1);
+            return b ? b : rxSlice;
+        }
+        return rxSlice;
+    }
 
     if (m_routingState && m_routingState->txSliceId() >= 0) {
         if (SliceModel* routed = m_model->slice(m_routingState->txSliceId())) {
