@@ -2116,6 +2116,7 @@ private:
     void dispatchCwxCommand(const QString& command, TxCoordinator::Operation operation,
                             int epoch = -1, int nChars = -1);
     bool dispatchCwxText(const QString& text, TxCoordinator::Operation operation);
+    void applyCwxTextSpeed(int wpm);   // build 908
     void finishCwxDispatch(int epoch, bool untrackedMacro, TxCoordinator::Intent intent);
     TxCoordinator::Completion trackCwxQueue(const TxCoordinator::Operation& operation);
     void stopTxOperation(const TxCoordinator::Operation& operation, TxCoordinator::StopReason reason);

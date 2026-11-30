@@ -3472,7 +3472,7 @@ void P2Transport::setCwKeyDown(bool down, const TxCoordinator::Operation& operat
 // last. Used where the PC makes the CW carrier (a Red Pitaya, the
 // Hermes-Lite 2); the radios with their own keyer take the CWX line.
 void P2Transport::queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
-                                  const TxCoordinator::Operation& operation)
+                                  int hangMs, const TxCoordinator::Operation& operation)
 {
     if (units.empty()
         || !TxCoordinator::Command{operation, true}.permitsDispatch(TxCoordinator::monotonicMs())
@@ -3482,6 +3482,13 @@ void P2Transport::queueHostCwText(const std::vector<std::pair<bool, int>>& units
     }
     const double unitSamples = 1.2 / static_cast<double>(std::clamp(wpm, 5, 63)) * kDucSampleRateHz;
     std::lock_guard<std::mutex> lock(m_txMutex);
+    // Build 908: more text during the hang -- the hang gives way to it.
+    if (!m_hostCwRuns.empty() && m_hostCwRuns.back().hang)
+        m_hostCwRuns.pop_back();
+    if (m_hostCwInHang) {
+        m_hostCwLeft = 0;
+        m_hostCwInHang = false;
+    }
     if (!m_hostCwActive && m_cwEnv <= 0.0) {
         // A fresh over: the transmitter's readiness delay (RF Delay) first.
         const int delayMs = std::max(0, m_rfDelayMs.load(std::memory_order_relaxed));
@@ -3497,6 +3504,12 @@ void P2Transport::queueHostCwText(const std::vector<std::pair<bool, int>>& units
         m_hostCwRuns.push_back({u.first, end - done});
         done = end;
     }
+    // Build 908 (operator, 29.11: "the transmission breaks off too sharply --
+    // hold the hang as set in the CW applet"): the hang goes out in the
+    // stream itself, right after the last element on the sample clock, so the
+    // transmitter stays up that long ON THE AIR -- an unkey timed on the PC
+    // after the text was made ran short by the radio's TX FIFO lead.
+    m_hostCwRuns.push_back({false, std::int64_t(std::clamp(hangMs, 0, 2000)) * kDucSampleRateHz / 1000, true});
     if (!m_cwMode) {
         m_txQueue.clear();
         m_cwEnv = 0.0;
@@ -3505,7 +3518,8 @@ void P2Transport::queueHostCwText(const std::vector<std::pair<bool, int>>& units
     m_hostCwActive = true;
     m_hostCwOp = operation;
     qCInfo(lcAnanP2T).nospace() << "ANAN transport: host CW text, " << units.size() << " runs at "
-                                << std::clamp(wpm, 5, 63) << " WPM, keyed on the sample clock";
+                                << std::clamp(wpm, 5, 63) << " WPM, hang " << std::clamp(hangMs, 0, 2000)
+        << " ms, keyed on the sample clock";
 }
 
 void P2Transport::stepHostCwText()
@@ -3514,6 +3528,7 @@ void P2Transport::stepHostCwText()
     while (m_hostCwLeft <= 0) {
         if (m_hostCwRuns.empty()) {
             m_hostCwActive = false;
+            m_hostCwInHang = false;
             m_cwDown = false;
             emit hostCwTextDone();   // queued to the backend's thread
             return;
@@ -3524,12 +3539,14 @@ void P2Transport::stepHostCwText()
             m_hostCwRuns.clear();
             m_hostCwLeft = 0;
             m_hostCwActive = false;
+            m_hostCwInHang = false;
             m_cwDown = false;
             emit hostCwTextDone();
             return;
         }
         m_cwDown = r.down;
         m_hostCwLeft = r.samples;
+        m_hostCwInHang = r.hang;
     }
     --m_hostCwLeft;
 }
@@ -3540,6 +3557,7 @@ void P2Transport::abortHostCwText()
     m_hostCwRuns.clear();
     m_hostCwLeft = 0;
     m_hostCwActive = false;
+    m_hostCwInHang = false;
     m_cwDown = false;
 }
 
@@ -3550,6 +3568,7 @@ void P2Transport::clearCwKeying()
         m_hostCwRuns.clear();   // build 907
         m_hostCwLeft = 0;
         m_hostCwActive = false;
+        m_hostCwInHang = false;
         m_cwMode = false;
         m_cwDown = false;
         m_cwEnv = 0.0;

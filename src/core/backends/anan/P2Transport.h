@@ -145,8 +145,8 @@ public:
     {
         return m_redPitaya.load(std::memory_order_relaxed);   // build 906
     }
-    void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
-                         const TxCoordinator::Operation& operation) override;   // build 907
+    void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm, int hangMs,
+                         const TxCoordinator::Operation& operation) override;   // build 907 / 908
     void abortHostCwText() override;
 private:
     void stepHostCwText();   // build 907, m_txMutex held
@@ -777,10 +777,12 @@ private:
     struct HostCwRun {
         bool down = false;
         std::int64_t samples = 0;
+        bool hang = false;   // build 908: the CW hang after the text
     };
     std::deque<HostCwRun> m_hostCwRuns;
     std::int64_t m_hostCwLeft = 0;
     bool m_hostCwActive = false;
+    bool m_hostCwInHang = false;   // build 908: the run playing is the hang
     TxCoordinator::Operation m_hostCwOp;
     // ANAN fork build 850 (operator, 27.11: "make it as in Thetis, as close as
     // possible"): with the radio's CW keyer on, a key from the PC is not a

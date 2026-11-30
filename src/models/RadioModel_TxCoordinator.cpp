@@ -1,9 +1,11 @@
 #include "RadioModel.h"
 #include "TxController.h"
+#include "core/AppSettings.h"
 #include "core/LogManager.h"
 
 #include <QPointer>
 #include <QScopeGuard>
+#include <algorithm>
 #include <vector>
 
 namespace AetherSDR {
@@ -785,7 +787,12 @@ bool RadioModel::requestProducerCwx(const TxCoordinator::Request& request, const
             }
             return [operation] { return operation.permitsDispatch(txMonotonicMs()); };
         },
-        [self, request](const QString& value, int) {
+        [self, request](const QString& value, int wpm) {
+            // Build 908: the segment's speed first, as the CWX model's own
+            // sender does -- this route skipped it, so F-key and TCI macros
+            // went at the text keyer's start-up 20 WPM whatever was set.
+            if (self)
+                self->applyCwxTextSpeed(wpm);
             return self && self->dispatchCwxText(value, self->m_txCoordinator.requestOperation(request));
         },
         [self, request](const QString& command, int epoch, int nChars) {
@@ -860,6 +867,31 @@ void RadioModel::dispatchCwxCommand(const QString& command, TxCoordinator::Opera
     } else {
         sendCmd(command);
     }
+}
+
+// ANAN fork build 608 / 851 / 908: the program's text keyer takes each
+// segment's speed (+/- modifiers included) before its text. On an ANAN the
+// base speed is the CW applet's keyer speed (operator, 27.11: the macros'
+// keyer "must take the speed from the CW applet"; TCI cw_macros_speed sets
+// that applet too); a +/- modifier keeps its step from it. Build 908
+// (operator, 29.11: "the speed does not change -- it should come from TCI,
+// and even ours does not change in the macros"): one function for both
+// senders -- the CWX model's own and the TX controller's route (F-keys, TCI),
+// which did not set any speed.
+void RadioModel::applyCwxTextSpeed(int wpm)
+{
+    if (!m_backend || usesFlexCommandPlane())
+        return;
+    int w = wpm;
+    if (isAnanRadio()) {
+        const int base = std::clamp(AppSettings::instance()
+                                        .value(QStringLiteral("AnanKeyerSpeed"), 20).toInt(), 10, 63);
+        w = std::clamp(base + (wpm - m_cwxModel.speed()), 5, 63);
+    }
+    qCInfo(lcCw) << "CWX text keyer speed" << w << "WPM (segment" << wpm
+                 << ", CWX" << m_cwxModel.speed() << ", CW applet"
+                 << AppSettings::instance().value(QStringLiteral("AnanKeyerSpeed"), 20).toInt() << ")";
+    m_backend->setCwSpeed(w);
 }
 
 bool RadioModel::dispatchCwxText(const QString& text, TxCoordinator::Operation original)

@@ -241,11 +241,14 @@ public:
     // runs are (down, dot units) from CwxLocalKeyer::keyingUnits at wpm.
     // Queued after a running text. hostCwTextDone() when all of it is out (or
     // refused / aborted). Transport thread.
+    // Build 908: hangMs -- the CW hang (CW applet) kept in the stream after
+    // the text, before hostCwTextDone(); dropped when more text comes.
     virtual void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
-                                 const TxCoordinator::Operation& operation)
+                                 int hangMs, const TxCoordinator::Operation& operation)
     {
         Q_UNUSED(units);
         Q_UNUSED(wpm);
+        Q_UNUSED(hangMs);
         Q_UNUSED(operation);
         emit hostCwTextDone();
     }

@@ -159,10 +159,13 @@ std::vector<std::pair<bool, int>> CwxLocalKeyer::keyingUnits(const QString& text
             add(true, pattern[i] == QLatin1Char('.') ? 1 : 3);
         }
     }
+    // Build 908: a space at either end is the word gap to the next / previous
+    // segment (the +/- speed modifiers split the text at words): the full 7
+    // units there too (4 here + 3 the neighbouring letter does not add).
     if (!out.empty() && !out.front().first)
-        out.erase(out.begin());
-    while (!out.empty() && !out.back().first)
-        out.pop_back();
+        out.front().second += 3;
+    if (!out.empty() && !out.back().first)
+        out.back().second += 3;
     return out;
 }
 

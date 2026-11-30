@@ -8198,8 +8198,14 @@ QString Hl2Backend::sendCwText(const QString& text, const TxCoordinator::Operati
         connect(m_metis, &hl2::MetisClient::hostCwTextDone, this, &Hl2Backend::onHostCwTextDone,
                 Qt::UniqueConnection);
         const std::vector<std::pair<bool, int>> units = CwxLocalKeyer::keyingUnits(text);
-        QMetaObject::invokeMethod(m_metis, [metis = m_metis, units, wpm, operation] {
-            metis->queueHostCwText(units, wpm, operation);
+        // Build 908: the CW applet's hang, held in the stream by the transport
+        // only when this keyer raised the MOX (not under an operator's / a
+        // client's own PTT).
+        const int hangMs = m_cwAutoKeyed
+            ? std::clamp(AppSettings::instance().value(QStringLiteral("AnanHangTime"), 250).toInt(), 10, 1000)
+            : 0;
+        QMetaObject::invokeMethod(m_metis, [metis = m_metis, units, wpm, hangMs, operation] {
+            metis->queueHostCwText(units, wpm, hangMs, operation);
         }, Qt::QueuedConnection);
         return {};
     }
@@ -8219,10 +8225,12 @@ void Hl2Backend::finishCwTextCompletions()
 void Hl2Backend::onHostCwTextDone()
 {
     // Build 907: the transport keyed the whole queued text (or refused it).
-    cwTextIdle(m_cwTextGen.load(std::memory_order_acquire));
+    // Build 908: and the CW hang after it, on the air -- so the MOX falls
+    // now (the carrier's 5 ms fall), not after a second hang.
+    cwTextIdle(m_cwTextGen.load(std::memory_order_acquire), 6);
 }
 
-void Hl2Backend::cwTextIdle(quint64 gen)
+void Hl2Backend::cwTextIdle(quint64 gen, int hangOverrideMs)
 {
     if (gen != m_cwTextGen.load(std::memory_order_acquire) || !m_cwTextActive)
         return;
@@ -8231,8 +8239,10 @@ void Hl2Backend::cwTextIdle(quint64 gen)
     // "Hang time", the radio keyer's too), as after the last paddle element;
     // the deliveries complete with that unkey, as break-in's key-up does.
     if (m_cwAutoKeyed && m_cwHangTimer) {
-        const int hangMs = std::clamp(AppSettings::instance()
-                                          .value(QStringLiteral("AnanHangTime"), 250).toInt(), 10, 1000);
+        const int hangMs = hangOverrideMs >= 0
+            ? hangOverrideMs
+            : std::clamp(AppSettings::instance()
+                             .value(QStringLiteral("AnanHangTime"), 250).toInt(), 10, 1000);
         auto pending = std::make_shared<std::vector<TxCoordinator::Completion>>(
             std::exchange(m_cwTextCompletions, {}));
         {

@@ -1937,7 +1937,7 @@ private:
     std::mutex m_cwTextOpMutex;
     std::vector<TxCoordinator::Completion> m_cwTextCompletions;
     bool m_cwTextActive = false;
-    void cwTextIdle(quint64 gen);
+    void cwTextIdle(quint64 gen, int hangOverrideMs = -1);   // build 908: override
     void onHostCwTextDone();   // build 907
     void finishCwTextCompletions();
     bool m_txMonitor = false;

@@ -2646,24 +2646,7 @@ RadioModel::RadioModel(QObject* parent)
         }
     });
     m_cwxModel.setTextSender([this](const QString& text, int wpm) {
-        // ANAN fork build 608: the program's text keyer takes each segment's
-        // speed (+/- modifiers included) before its text.
-        if (m_backend && !usesFlexCommandPlane()) {
-            // Build 851 (operator, 27.11: the macros' keyer "must take the
-            // speed from the CW applet"): on an ANAN the base speed is the CW
-            // applet's keyer speed; a +/- modifier keeps its step from it.
-            int w = wpm;
-            if (isAnanRadio()) {
-                const int base = std::clamp(AppSettings::instance()
-                                                .value(QStringLiteral("AnanKeyerSpeed"), 20).toInt(), 10, 63);
-                w = std::clamp(base + (wpm - m_cwxModel.speed()), 5, 63);
-            }
-            // Build 896: what the text keyer is given, for the TCI reports.
-            qCInfo(lcCw) << "CWX text keyer speed" << w << "WPM (segment" << wpm
-                         << ", CWX" << m_cwxModel.speed() << ", CW applet"
-                         << AppSettings::instance().value(QStringLiteral("AnanKeyerSpeed"), 20).toInt() << ")";
-            m_backend->setCwSpeed(w);
-        }
+        applyCwxTextSpeed(wpm);   // build 908: shared with the F-key / TCI route
         return dispatchCwxText(text, m_cwxCommandOperation);
     });
     // Build 608: without a radio-side store the F1-F12 macros are kept here.
