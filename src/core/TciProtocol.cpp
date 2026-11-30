@@ -138,7 +138,9 @@ QString TciProtocol::tciToSmartSDR(const QString& mode, bool* ok)
 // no route -- the model's default admission and the shared CWX operation
 // member. Now TCI text takes the panel's path; the old one only when there is
 // no local TX controller. Runs on the model's thread.
-static void sendCwTextAsPanel(RadioModel* model, const QString& text, const char* what)
+// Build 915: returns whether the text was admitted (the TCI CW controller
+// stops its message when it was not).
+static bool sendCwTextAsPanel(RadioModel* model, const QString& text, const char* what)
 {
     if (const std::shared_ptr<TxController> controller = model->localTxController()) {
         const TxController::Input input = controller->capture(TxController::Activity::Cwx);
@@ -150,11 +152,12 @@ static void sendCwTextAsPanel(RadioModel* model, const QString& text, const char
             if (!ok)
                 qCWarning(lcCat) << "TCI:" << what << "refused by the TX coordinator "
                                     "(the CWX panel's F-key would be refused too)";
-            return;
+            return ok;
         }
     }
     qCWarning(lcCat) << "TCI:" << what << "-- no local TX controller, the CWX model's own path";
     model->cwxModel().send(text);
+    return true;
 }
 
 // Parse an int argument (#4867). QString::toInt() returns 0 on failure, which
@@ -169,7 +172,18 @@ static void sendCwTextAsPanel(RadioModel* model, const QString& text, const char
 // prosign characters; '>' / '<' -- 5 WPM faster / slower from there on.
 // The speed steps become the program's keyer modifiers: each word after a
 // step gets as many '+' / '-' as make up the change (speedStep WPM each).
+// Build 915: levelWpm carries the '>' / '<' speed level in and out, so a
+// message sent in parts (TCI CW controller: prefix, callsign, suffix) goes on
+// at the speed the previous part ended with, as Thetis' parseMacroText does.
+static QString tciCwTextToKeyerLevel(const QString& raw, int speedStep, int& levelWpm);
+
 static QString tciCwTextToKeyer(const QString& raw, int speedStep)
+{
+    int level = 0;
+    return tciCwTextToKeyerLevel(raw, speedStep, level);
+}
+
+static QString tciCwTextToKeyerLevel(const QString& raw, int speedStep, int& levelWpm)
 {
     QString text = raw;
     text.replace(QLatin1Char('^'), QLatin1Char(':'));
@@ -177,7 +191,6 @@ static QString tciCwTextToKeyer(const QString& raw, int speedStep)
     text.replace(QLatin1Char('*'), QLatin1Char(';'));
     const int step = std::max(1, speedStep);
     QString out;
-    int levelWpm = 0;
     bool wordStart = true;
     for (int i = 0; i < text.size(); ++i) {
         const QChar ch = text[i];
@@ -319,6 +332,34 @@ SliceModel* TciProtocol::resolveSliceForTrx(RadioModel* model, int trx)
 // ANAN fork build 914: whether a receiver's noise reduction is on, for TCI.
 // On an ANAN it is the receiver applet's own (AnanRxDspStore, the main
 // receiver's for a sub receiver), not the slice's radio-side NR flag.
+// ANAN fork build 915: for the TCI CW controller (TciCwController).
+QString TciProtocol::cwTextToKeyer(const QString& raw, int speedStep, int* levelWpm)
+{
+    int level = levelWpm ? *levelWpm : 0;
+    const QString out = tciCwTextToKeyerLevel(raw, speedStep, level);
+    if (levelWpm)
+        *levelWpm = level;
+    return out;
+}
+
+bool TciProtocol::sendCwKeyerText(RadioModel* model, const QString& keyerText, const char* what)
+{
+    if (!model || keyerText.trimmed().isEmpty())
+        return false;
+    if (!model->hasRadioSideCwKeyer()) {
+        qCWarning(lcCat) << "TCI:" << what << "ignored -- radio has no radio-side CW keyer";
+        return false;
+    }
+    const QString rejection = model->cwTextValidationError(keyerText);
+    if (!rejection.isEmpty()) {
+        qCWarning(lcCat) << "TCI:" << what << "ignored:" << rejection;
+        return false;
+    }
+    qCInfo(lcCat).noquote() << "TCI:" << what << "->" << keyerText << "at"
+                            << model->cwxModel().speed() << "WPM (macro speed)";
+    return sendCwTextAsPanel(model, keyerText, what);
+}
+
 bool TciProtocol::trxNrOn(RadioModel* model, const SliceModel* slice)
 {
     if (!slice)
@@ -721,6 +762,7 @@ QString TciProtocol::handleCommand(const QString& cmd)
     m_pendingNotification.clear();
     m_pendingMasterVolume = -1;
     m_pendingTxGain = -1;
+    m_pendingFocus = false;   // build 915
     m_vfoRequest.reset();
     m_splitRequest.reset();
     m_trxRequest.reset();
@@ -790,7 +832,7 @@ QString TciProtocol::handleCommand(const QString& cmd)
     // ANAN fork build 914: TCI 2.1 -- VFO_LOCK is a server notification
     // ("a client can neither set nor read it"). It was an alias of lock:, so
     // Thetis' vfo_lock:rx,channel,state read the channel as the state.
-    if (name == "vfo_lock")         return {};
+    if (name == "vfo_lock")         return cmdVfoLock(args);
     if (name == "rx_enable")        return cmdRxEnable(args);
 
     // Bidirectional commands — isSet was already computed at the top of
@@ -1454,6 +1496,28 @@ QString TciProtocol::cmdCwMsg(const QStringList& args)
 
 // ── Lock ───────────────────────────────────────────────────────────────────
 
+// ANAN fork build 915: Thetis' form (handleVFOLock) -- vfo_lock:trx,ch;
+// reads, vfo_lock:trx,ch,state; sets the lock of that VFO (channel B of trx
+// 0 on an ANAN: the trx 1 receiver, build 910). In the TCI 2.1 text it is a
+// server notification only; the reply has the same three fields.
+QString TciProtocol::cmdVfoLock(const QStringList& args)
+{
+    if (args.size() < 2 || args.size() > 3) return {};
+    int trx = 0;
+    int ch = 0;
+    if (!argToInt(args, 0, trx) || !argToInt(args, 1, ch) || trx < 0 || ch < 0 || ch > 1)
+        return {};
+    SliceModel* s = sliceForVfo(trx, ch);
+    if (!s) return {};
+    if (args.size() == 2)
+        return QStringLiteral("vfo_lock:%1,%2,%3;").arg(trx).arg(ch).arg(s->isLocked() ? "true" : "false");
+    bool on = false;
+    if (!argToBool(args, 2, on)) return {};
+    QMetaObject::invokeMethod(s, [s, on]() { s->setLocked(on); }, Qt::QueuedConnection);
+    m_pendingNotification = QStringLiteral("vfo_lock:%1,%2,%3;").arg(trx).arg(ch).arg(on ? "true" : "false");
+    return QStringLiteral("vfo_lock:%1,%2,%3;").arg(trx).arg(ch).arg(on ? "true" : "false");
+}
+
 QString TciProtocol::cmdLock(const QStringList& args, bool isSet)
 {
     if (args.isEmpty()) return {};
@@ -1714,6 +1778,7 @@ QString TciProtocol::cmdAgcGain(const QStringList& args, bool isSet)
     if (args.size() < 2) return {};
     int gain = 0;
     if (!argToInt(args, 1, gain)) return {};
+    gain = std::clamp(gain, -20, 120);   // build 915: TCI 2.1 / Thetis handleAgcGain
     QMetaObject::invokeMethod(s, [s, gain]() { s->setAgcThreshold(gain); },
                               Qt::QueuedConnection);
 
@@ -2479,6 +2544,21 @@ QString TciProtocol::cmdRxNbParam(const QStringList& args, bool isSet)
     return {};
 }
 
+// ANAN fork build 915: as Thetis (handleRxBinEnable: GetBin / SetBin per
+// receiver) -- on an ANAN the RX applet's BIN of that receiver
+// (AnanUiState::binaural, receivers 1 and 2, as the MIDI rx.binaural).
+static int ananBinauralRx(const SliceModel* s)
+{
+    if (!s)
+        return -1;
+    if (s->sliceId() == 6 || s->sliceId() == 7)
+        return -1;   // a sub receiver: BIN is the main receiver's pair
+    int rx = anan::AnanUiState::instance().rxForPan(s->panId());
+    if (rx < 0 || rx > 3)
+        rx = std::clamp(s->sliceId(), 0, 3);
+    return rx >= 0 && rx <= 1 ? rx : -1;
+}
+
 QString TciProtocol::cmdRxBinEnable(const QStringList& args, bool isSet)
 {
     // Binaural — no direct FlexRadio equivalent, acknowledge only
@@ -2486,6 +2566,22 @@ QString TciProtocol::cmdRxBinEnable(const QStringList& args, bool isSet)
     if (args.isEmpty()) return {};
     int trx = 0;
     if (!argToInt(args, 0, trx)) return {};
+    if (m_model && m_model->isAnanRadio()) {
+        const int rx = ananBinauralRx(sliceForTrx(trx));
+        if (rx < 0)
+            return {};
+        if (!isSet || args.size() < 2) {
+            return QStringLiteral("rx_bin_enable:%1,%2;")
+                .arg(trx).arg(anan::AnanUiState::instance().binaural[rx] ? "true" : "false");
+        }
+        bool on = false;
+        if (!argToBool(args, 1, on)) return {};
+        QMetaObject::invokeMethod(m_model, [rx, on]() {
+            anan::AnanUiState::instance().setBinaural(rx, on);
+        }, Qt::QueuedConnection);
+        m_pendingNotification = QStringLiteral("rx_bin_enable:%1,%2;").arg(trx).arg(on ? "true" : "false");
+        return QStringLiteral("rx_bin_enable:%1,%2;").arg(trx).arg(on ? "true" : "false");
+    }
     if (!isSet)
         return QStringLiteral("rx_bin_enable:%1,%2;")
                    .arg(trx).arg(binEnabled ? "true" : "false");
@@ -2529,16 +2625,22 @@ QString TciProtocol::cmdRxNfEnable(const QStringList& args, bool isSet)
     // Notch filter module — maps to TNF global enable
     // For now, acknowledge only (TNF is per-notch, not a global toggle in the
     // same way)
-    static bool nfEnabled = true;
+    // ANAN fork build 915: as Thetis (handleRxNfEnable: TNFActive) -- the
+    // notches' global enable (TnfModel, the radio's or the host DSP's).
     if (args.isEmpty()) return {};
     int trx = 0;
     if (!argToInt(args, 0, trx)) return {};
-    if (!isSet)
+    if (!m_model || !sliceForTrx(trx)) return {};
+    if (!isSet || args.size() < 2)
         return QStringLiteral("rx_nf_enable:%1,%2;")
-                   .arg(trx).arg(nfEnabled ? "true" : "false");
-    if (args.size() < 2) return {};
-    if (!argToBool(args, 1, nfEnabled)) return {};
-    return {};
+                   .arg(trx).arg(m_model->tnfModel().globalEnabled() ? "true" : "false");
+    bool on = false;
+    if (!argToBool(args, 1, on)) return {};
+    QMetaObject::invokeMethod(m_model, [model = m_model, on]() {
+        model->tnfModel().requestGlobalTnfEnabled(on);
+    }, Qt::QueuedConnection);
+    m_pendingNotification = QStringLiteral("rx_nf_enable:%1,%2;").arg(trx).arg(on ? "true" : "false");
+    return QStringLiteral("rx_nf_enable:%1,%2;").arg(trx).arg(on ? "true" : "false");
 }
 
 // ── Digital mode offsets ───────────────────────────────────────────────────
@@ -2604,8 +2706,9 @@ QString TciProtocol::cmdActiveSlice(const QStringList& args)
 
 QString TciProtocol::cmdSetInFocus()
 {
-    // Client requests us to raise our window — emit via signal if needed
-    // For now, just acknowledge
+    // ANAN fork build 915: as Thetis (handleSetInFocus: console.Focus()) --
+    // the main window comes to the front (TciServer -> focusRequested).
+    m_pendingFocus = true;
     return {};
 }
 

@@ -485,6 +485,10 @@ public:
     int cwTextMinWpm() const;
     int cwTextMaxWpm() const;
     QString cwTextValidationError(const QString& text) const;
+    // ANAN fork build 915: CWX text handed to the backend keyer and not yet
+    // completed (on ANAN / HL2: still keying, or in its CW hang). For the TCI
+    // CW controller's end-of-text check.
+    bool cwxTextPending() const { return m_cwxPendingDeliveries > 0; }
     bool hasVoiceKeyer() const;
     // Whether this radio has DAX audio/IQ channels. Same permissive
     // disconnected rule as hasRadioSideDsp(): with nothing attached there is

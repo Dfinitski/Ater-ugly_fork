@@ -84,6 +84,8 @@ public:
     // reads it and applies it via setTxGain() — TciProtocol can't reach
     // TciServer directly (same pattern as pendingMasterVolume).
     int pendingTxGain() const { return m_pendingTxGain; }
+    // ANAN fork build 915: set_in_focus asked for the main window.
+    bool pendingFocus() const { return m_pendingFocus; }
 
     // GUI-focused TRX (#4160), pushed in by TciServer: scanning isActive() is
     // unreliable because two slices report active for one round trip after a
@@ -169,6 +171,7 @@ private:
     QString cmdDiglOffset(const QStringList& args, bool isSet);
     QString cmdDiguOffset(const QStringList& args, bool isSet);
     QString cmdSetInFocus();
+    QString cmdVfoLock(const QStringList& args);   // build 915
     QString cmdTxFrequency();
 
     // Helpers
@@ -249,6 +252,14 @@ public:
     [[nodiscard]] static QString cwMacrosTextFromArgs(const QStringList& args,
                                                       int trxCount);
 
+    // ANAN fork build 915: for the TCI CW controller -- TCI CW text in the
+    // program keyer's syntax (escapes, prosigns, '>' / '<' as +/- word
+    // modifiers; levelWpm carries the speed level from part to part), and
+    // the text keyed through the CWX panel's own path (false: not admitted).
+    [[nodiscard]] static QString cwTextToKeyer(const QString& raw, int speedStep,
+                                               int* levelWpm = nullptr);
+    static bool sendCwKeyerText(RadioModel* model, const QString& keyerText, const char* what);
+
 private:
 
     RadioModel* m_model;
@@ -263,6 +274,7 @@ private:
     std::optional<TuneRequest> m_tuneRequest;
     int         m_pendingMasterVolume{-1};   // -1 = no change requested
     int         m_pendingTxGain{-1};         // -1 = no change requested
+    bool        m_pendingFocus{false};       // build 915: set_in_focus
     int         m_activeTrx{-1};             // -1 = focus not yet known (#4160)
     int         m_iqSampleRate{48000};       // seeded by TciServer, see setIqSampleRate
     QString     m_activeLetter;              // focused slice's display letter (#4160)

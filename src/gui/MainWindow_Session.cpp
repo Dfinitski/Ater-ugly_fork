@@ -3014,6 +3014,15 @@ void MainWindow::wireCatPorts()
         applyMasterVolume(pct);
     });
 
+    // ANAN fork build 915: TCI set_in_focus -- the main window to the front,
+    // as Thetis' console.Focus().
+    connect(tciServer(), &TciServer::focusRequested, this, [this]() {
+        if (isMinimized())
+            showNormal();
+        raise();
+        activateWindow();
+    });
+
     // Wire slice state changes -> TCI broadcasts. TCI receivers are contiguous
     // indexes within our owned slice list; Flex slice ids can be non-zero when
     // another client owns lower-numbered slices.

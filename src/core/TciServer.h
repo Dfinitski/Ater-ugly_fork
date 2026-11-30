@@ -41,6 +41,7 @@ class SliceModel;
 class PanadapterModel;
 class Resampler;
 class TciRxConverter;
+class TciCwController;   // ANAN fork build 915
 
 // Read-only snapshot of one connected TCI client, surfaced to the Radio
 // Setup → TCI tab. TCI has no client-identity handshake, so a client is
@@ -208,6 +209,8 @@ signals:
     // master volume slider — m_audio->setRxVolume() (or lineout when PC
     // audio is off) plus persistence to AppSettings.
     void masterVolumeRequested(int pct);
+    // ANAN fork build 915: a client sent set_in_focus (Thetis: console.Focus()).
+    void focusRequested();
 
 private slots:
     void onClientOpened(std::shared_ptr<TciClientLifetime> lifetime, QHostAddress address, quint16 endpointPort);
@@ -591,6 +594,9 @@ private:
     float             m_cachedSwr{1.0f};
     float             m_cachedMicLevel{-50.0f};
     float             m_cachedAlc{0.0f};       // SW-ALC peak, dBFS
+    // ANAN fork build 915: the TCI CW commands on ANAN / HL2 (Thetis'
+    // TCICWController). Last, so it goes first -- its hooks call this server.
+    std::unique_ptr<TciCwController> m_cw;
 };
 
 } // namespace AetherSDR

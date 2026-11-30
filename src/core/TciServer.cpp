@@ -3,6 +3,7 @@
 #include "core/backends/RadioCapabilities.h"
 #include "AppActivity.h"
 #include "TciProtocol.h"
+#include "TciCwController.h"
 #include "StreamStatus.h"
 #include "AudioEngine.h"
 #include "AppSettings.h"
@@ -189,6 +190,43 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
         }
     });
     connect(m_io.get(), &TciIoWorker::clientOpened, this, &TciServer::onClientOpened);
+
+    // ANAN fork build 915: the TCI CW controller (see TciCwController.h).
+    {
+        TciCwController::Hooks hooks;
+        hooks.broadcast = [this](const QString& text) {
+            if (!m_clients.isEmpty())
+                broadcast(text);
+        };
+        hooks.reply = [this](TciClient* client, const QString& text) {
+            if (client && client->live())
+                replyText(client, text);
+        };
+        hooks.setPtt = [this](TciClient* client, int rx, bool on) {
+            if (!client || !client->live())
+                return;
+            // As the client's own trx:rx,on (no source: hardware-style PTT).
+            handleTrxRequest(client, TciProtocol::TrxRequest{rx, on, QString()});
+        };
+        hooks.pttOnAir = [this](TciClient* client) {
+            return client && m_tciPttClient == client && m_tciPttConfirmedOn;
+        };
+        hooks.selectTx = [this](int rx, std::function<void(bool)> done) {
+            SliceModel* slice = sliceForTrxStrict(rx);
+            if (!slice) {
+                done(false);
+                return;
+            }
+            if (slice->isTxSlice()) {
+                done(true);
+                return;
+            }
+            // Thetis selectCwTargetLocked: VFO B TX for receiver 2.
+            promoteTxSliceAndContinue(slice->sliceId(), std::move(done));
+        };
+        hooks.trxCount = [this]() { return m_model ? m_trxMap.trxCount(m_model) : 1; };
+        m_cw = std::make_unique<TciCwController>(m_model, std::move(hooks), this);
+    }
     connect(m_io.get(), &TciIoWorker::textReceived, this,
             [this](quint64 id, const QString& text, const TxCoordinator::Request& input) {
         QPointer<TciServer> self(this);
@@ -1088,6 +1126,8 @@ void TciServer::onClientDisconnected()
                     m_pendingRouteCommands.removeAt(pendingIndex);
                 }
             }
+            if (m_cw)
+                m_cw->clientGone(ws);   // build 915: its CW stops, terminal off
             // If this client owned TCI PTT/TX audio, fail closed.
             if (ws == m_tciPttClient || ws == m_txChronoClient) {
                 abortTciPtt();
@@ -1820,6 +1860,12 @@ void TciServer::onTextMessage(const QString& msg)
             continue;
         }
 
+        // ANAN fork build 915: cw_macros / cw_msg / cw_macros_stop /
+        // cw_terminal / keyer / cw_macros_delay on ANAN / HL2 -- the TCI CW
+        // controller (Thetis' TCICWController), the text in its own case.
+        if (m_cw && m_cw->handles() && m_cw->handleCommand(ws, cmd.trimmed()))
+            continue;
+
         QString response = client.protocol->handleCommand(cmd.trimmed());
         if (!response.isEmpty()) {
             replyText(ws,response);
@@ -1858,6 +1904,8 @@ void TciServer::onTextMessage(const QString& msg)
         // above to the requesting client and broadcast to others.
         int mvol = client.protocol->pendingMasterVolume();
         if (mvol >= 0) emit masterVolumeRequested(mvol);
+        if (client.protocol->pendingFocus())
+            emit focusRequested();   // build 915: set_in_focus
 
         // tx_gain SET — same pattern: TciProtocol can't reach TciServer, so it
         // stashes the 0-100 value and we apply it here via setTxGain().
