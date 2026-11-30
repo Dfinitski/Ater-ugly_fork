@@ -851,6 +851,20 @@ bool WdspChannel::setTxCompressor(bool on, double gainDb) noexcept
 
 bool WdspChannel::setGraphicEq(bool run, const std::array<double, 8>& gainsDb) noexcept
 {
+    // ANAN fork build 916 (operator, 30.11: "with the RX EQ switched on the
+    // sound gets louder, though every slider is at 0"). With every slider at
+    // 0 the equaliser is not run at all: ON with a flat curve is then exactly
+    // OFF. Run, WDSP's EQ is flat in the audio band (eq_impulse + fsamp +
+    // minimum phase worked through numerically: 0.00 dB from 50 Hz to 10 kHz)
+    // but below its first point (10 Hz here) it rolls off (ctfmode 0, f^4) --
+    // a high-pass ahead of the AGC, the one level difference found: a DC /
+    // sub-audio component the AGC rides on (the zero-beat spur of a centred
+    // receiver, a low filter edge) goes, and the AGC gives more gain. The
+    // same on transmit, ahead of the leveler and the ALC.
+    const bool flat = std::all_of(gainsDb.begin(), gainsDb.end(),
+                                  [](double g) { return std::abs(g) < 0.05; });
+    if (flat)
+        run = false;
     if (!beginControlOperation())
         return false;
     {
