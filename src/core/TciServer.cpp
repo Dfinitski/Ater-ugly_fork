@@ -295,6 +295,17 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
         m_lastTuneSent = m_model->transmitModel().isTuning();
         connect(&m_model->transmitModel(), &TransmitModel::tuneChanged,
                 this, &TciServer::scheduleTuneBroadcast);
+
+        // ANAN fork build 909 (as Thetis' CWXSpeedChangedHandlers /
+        // CWKeyerSpeedChangedHandlers): the macro speed (CWX) and the keyer
+        // speed (CW applet) go to every client whenever they change -- from a
+        // client, the CWX panel, the CW applet or MIDI.
+        connect(&m_model->cwxModel(), &CwxModel::speedChanged, this, [this](int wpm) {
+            broadcast(QStringLiteral("cw_macros_speed:%1;").arg(wpm));
+        });
+        connect(&m_model->transmitModel(), &TransmitModel::cwSpeedChanged, this, [this](int wpm) {
+            broadcast(QStringLiteral("cw_keyer_speed:%1;").arg(wpm));
+        });
     }
 
     // Capture DAX RX stream creation responses so we can register them

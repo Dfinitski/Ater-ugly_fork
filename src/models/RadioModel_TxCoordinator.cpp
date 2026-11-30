@@ -869,28 +869,21 @@ void RadioModel::dispatchCwxCommand(const QString& command, TxCoordinator::Opera
     }
 }
 
-// ANAN fork build 608 / 851 / 908: the program's text keyer takes each
-// segment's speed (+/- modifiers included) before its text. On an ANAN the
-// base speed is the CW applet's keyer speed (operator, 27.11: the macros'
-// keyer "must take the speed from the CW applet"; TCI cw_macros_speed sets
-// that applet too); a +/- modifier keeps its step from it. Build 908
-// (operator, 29.11: "the speed does not change -- it should come from TCI,
-// and even ours does not change in the macros"): one function for both
-// senders -- the CWX model's own and the TX controller's route (F-keys, TCI),
-// which did not set any speed.
+// ANAN fork build 608 / 908 / 909: the program's text keyer takes each
+// segment's speed (+/- modifiers included) before its text. Build 908: one
+// function for both senders -- the CWX model's own and the TX controller's
+// route (F-keys, TCI), which set no speed at all.
+// Build 909 (operator, 29.11: "do it as in Thetis -- two settings, the applet
+// follows one, the macros the other"): as Thetis, the macros' speed is the
+// CWX window's own (CwxModel, the CWX panel's WPM; TCI cw_macros_speed), not
+// the CW applet's, which is the radio keyer's (TCI cw_keyer_speed). Build
+// 851's "the macros take the CW applet's speed" is undone.
 void RadioModel::applyCwxTextSpeed(int wpm)
 {
     if (!m_backend || usesFlexCommandPlane())
         return;
-    int w = wpm;
-    if (isAnanRadio()) {
-        const int base = std::clamp(AppSettings::instance()
-                                        .value(QStringLiteral("AnanKeyerSpeed"), 20).toInt(), 10, 63);
-        w = std::clamp(base + (wpm - m_cwxModel.speed()), 5, 63);
-    }
-    qCInfo(lcCw) << "CWX text keyer speed" << w << "WPM (segment" << wpm
-                 << ", CWX" << m_cwxModel.speed() << ", CW applet"
-                 << AppSettings::instance().value(QStringLiteral("AnanKeyerSpeed"), 20).toInt() << ")";
+    const int w = std::clamp(wpm, 5, 63);
+    qCInfo(lcCw) << "CWX text keyer speed" << w << "WPM (CWX" << m_cwxModel.speed() << ")";
     m_backend->setCwSpeed(w);
 }
 

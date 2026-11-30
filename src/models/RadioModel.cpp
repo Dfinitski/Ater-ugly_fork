@@ -2641,13 +2641,30 @@ RadioModel::RadioModel(QObject* parent)
         dispatchCwxCommand(cmd, m_cwxCommandOperation);
     });
     connect(&m_cwxModel, &CwxModel::speedCommandIssued, this, [this](int wpm) {
-        if (!usesFlexCommandPlane()) {
+        // Build 909: on an ANAN the CWX (macro) speed is its own, as in
+        // Thetis -- it no longer moves the CW applet / radio keyer speed.
+        if (!usesFlexCommandPlane() && !isAnanRadio()) {
             m_transmitModel.setCwSpeed(wpm);
         }
     });
     m_cwxModel.setTextSender([this](const QString& text, int wpm) {
         applyCwxTextSpeed(wpm);   // build 908: shared with the F-key / TCI route
         return dispatchCwxText(text, m_cwxCommandOperation);
+    });
+    // Build 909: and the CWX (macro) speed, as Thetis keeps its CWX form's
+    // WPM. Saved when it changes (CWX panel, TCI cw_macros_speed).
+    {
+        bool ok = false;
+        const int savedWpm = AppSettings::instance().value(QStringLiteral("AnanCwxSpeed")).toInt(&ok);
+        if (ok && savedWpm > 0)
+            m_cwxModel.adoptSpeed(savedWpm);
+    }
+    connect(&m_cwxModel, &CwxModel::speedChanged, this, [this](int wpm) {
+        if (usesFlexCommandPlane())
+            return;
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("AnanCwxSpeed"), QString::number(wpm));
+        st.save();
     });
     // Build 608: without a radio-side store the F1-F12 macros are kept here.
     for (int i = 0; i < 12; ++i) {

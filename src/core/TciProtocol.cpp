@@ -561,6 +561,11 @@ QString TciProtocol::generateInitBurst()
         burst += QStringLiteral("drive:%1,%2;").arg(txTrxIndex).arg(tx.rfPower());
         burst += QStringLiteral("tune_drive:%1,%2;").arg(txTrxIndex).arg(tx.tunePower());
         burst += QStringLiteral("mic_level:%1;").arg(tx.micLevel());
+        // Build 909: as Thetis' start-up (TCIServer.cs): the macro speed,
+        // the macro delay and the keyer speed.
+        burst += QStringLiteral("cw_macros_speed:%1;").arg(m_model->cwxModel().speed());
+        burst += cmdCwMacrosDelay({}, false);
+        burst += QStringLiteral("cw_keyer_speed:%1;").arg(tx.cwSpeed());
         burst += QStringLiteral("trx:%1,%2;").arg(txTrxIndex).arg(isTx ? "true" : "false");
         burst += QStringLiteral("tune:%1,%2;").arg(txTrxIndex).arg(tx.isTuning() ? "true" : "false");
 
@@ -710,14 +715,14 @@ QString TciProtocol::handleCommand(const QString& cmd)
         int step = 0;
         if (!m_model || args.size() != 1 || !argToInt(args, 0, step) || step <= 0)
             return {};
-        const int now = m_model->transmitModel().cwSpeed();
+        // Build 909: the CWX (macro) speed, as Thetis IncreaseMacroSpeed.
+        const int now = m_model->cwxModel().speed();
         const int wpm = std::clamp(now + (name == "cw_macros_speed_up" ? step : -step),
                                    m_model->cwTextMinWpm(), m_model->cwTextMaxWpm());
         qCInfo(lcCat) << "TCI:" << name << step << "->" << wpm << "WPM";
         QMetaObject::invokeMethod(m_model, [model = m_model, wpm]() {
-            model->transmitModel().setCwSpeed(wpm);
+            model->cwxModel().setSpeed(wpm);
         }, Qt::QueuedConnection);
-        m_pendingNotification = QStringLiteral("cw_macros_speed:%1;").arg(wpm);
         return {};
     }
     if (name == "lock")             return cmdLock(args, isSet);
@@ -1222,10 +1227,17 @@ QString TciProtocol::cmdRxFilterBand(const QStringList& args, bool isSet)
 // `isSet = args.size() >= 2` (per-slice shape): spec `cw_macros_speed:25;` is
 // a SET, and `cw_macros_speed:0,25;` sets 25, not 0. Same as cmdVolume,
 // cmdMicLevel and cmdTxGain.
+// ANAN fork build 909 (operator, 29.11: "as in Thetis"): Thetis
+// (TCIServer.cs CW controller) -- cw_macros_speed is the CWX form's WPM
+// (CWXForm.WPM), kept with the form, the radio keyer untouched;
+// cw_keyer_speed is the console's CW speed (CATCWSpeed, the radio keyer).
+// Here the same: the macros' speed is the CWX model's (the CWX panel's WPM,
+// saved as AnanCwxSpeed), the keyer's the CW applet's. Every change, from a
+// client or from the program, goes to all clients (TciServer, build 909).
 QString TciProtocol::cmdCwMacrosSpeed(const QStringList& args, bool /*isSet*/)
 {
     if (args.isEmpty()) {
-        int wpm = m_model ? m_model->transmitModel().cwSpeed() : 25;
+        int wpm = m_model ? m_model->cwxModel().speed() : 25;
         return QStringLiteral("cw_macros_speed:%1;").arg(wpm);
     }
 
@@ -1237,11 +1249,9 @@ QString TciProtocol::cmdCwMacrosSpeed(const QStringList& args, bool /*isSet*/)
         return {};
     }
     QMetaObject::invokeMethod(m_model, [model = m_model, wpm]() {
-        model->transmitModel().setCwSpeed(wpm);
+        model->cwxModel().setSpeed(wpm);
     }, Qt::QueuedConnection);
-
-    m_pendingNotification = QStringLiteral("cw_macros_speed:%1;").arg(wpm);
-    return {};
+    return {};   // build 909: the change is broadcast to every client
 }
 
 QString TciProtocol::cmdCwMsg(const QStringList& args)
@@ -1842,7 +1852,7 @@ QString TciProtocol::cmdCwMacros(const QStringList& args)
         // Build 896: TCI escapes, prosigns and '>' / '<' speed steps.
         const QString text = tciCwTextToKeyer(rawText, model->cwxModel().speedStep());
         qCInfo(lcCat).noquote() << "TCI: cw_macros ->" << text << "at"
-                                << model->transmitModel().cwSpeed() << "WPM";
+                                << model->cwxModel().speed() << "WPM (macro speed)";
         const QString rejection = model->cwTextValidationError(text);
         if (!rejection.isEmpty()) {
             qCWarning(lcCat) << "TCI: cw_macros ignored:" << rejection;
@@ -1896,8 +1906,7 @@ QString TciProtocol::cmdCwKeyerSpeed(const QStringList& args, bool /*isSet*/)
     QMetaObject::invokeMethod(m_model, [model = m_model, wpm]() {
         model->transmitModel().setCwSpeed(wpm);
     }, Qt::QueuedConnection);
-    m_pendingNotification = QStringLiteral("cw_keyer_speed:%1;").arg(wpm);
-    return {};
+    return {};   // build 909: broadcast to every client by TciServer
 }
 
 // Global command — see the note above cmdCwMacrosSpeed.

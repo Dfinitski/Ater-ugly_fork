@@ -15470,6 +15470,28 @@ PS — оператор снял (вход ответвителя без PS не
 - `ForkBuild.h`: 908.
 - Не проверено на радио. Лог: «CWX text keyer speed N WPM (segment …, CW applet …)», «host CW text, N runs at W WPM, hang H ms».
 
+### Сборка 909 — скорость макросов и скорость кейера раздельно, как в Thetis
+
+- Оператор (29.11): «посмотреть в Thetis, что происходит, когда пришла скорость CW из TCI…» → «да, надо сделать как в Тетис. Две настройки, аплет реагирует на одну, макросы — на другую. И остальное тоже как в Тетисе».
+- Thetis (TCIServer.cs, контроллер CW; cwx.cs; console.cs):
+  - `cw_macros_speed` → `CWXForm.WPM`: скорость окна CWX, одна на всех, сохраняется с формой (`Common.SaveForm "CWX"`), кейер радио не трогает;
+  - `cw_macros_speed_up` / `_down` двигают её насовсем;
+  - `>` / `<` в тексте — только на этот текст (`RestoreBaseSpeed`);
+  - `cw_keyer_speed` → `CATCWSpeed`: CW Speed консоли, то есть кейер радио;
+  - обе рассылаются всем клиентам при любом изменении (`CWXSpeedChangedHandlers` / `CWKeyerSpeedChangedHandlers`) и есть в стартовом наборе вместе с `cw_macros_delay`.
+- У нас было: одна скорость CW-аплета на всё; `cw_macros_speed` = `cw_keyer_speed`; TCI менял скорость паддлов; изменения из программы клиентам не уходили; поле WPM панели CWX на ANAN основной скоростью не было.
+- Сделано:
+  - `RadioModel::applyCwxTextSpeed`: скорость текста = скорость CWX-сегмента (`CwxModel`, поле WPM панели CWX) с модификаторами, без базы CW-аплета (отменено решение 851);
+  - `CwxModel::speedCommandIssued` на ANAN больше не меняет скорость CW-аплета (`TransmitModel::setCwSpeed`);
+  - скорость CWX сохраняется (`AnanCwxSpeed`) и восстанавливается при запуске;
+  - TCI: `cw_macros_speed` (SET / GET) и `_up` / `_down` — скорость CWX; `cw_keyer_speed` — только скорость CW-аплета (кейер радио);
+  - `TciServer`: `CwxModel::speedChanged` → всем «cw_macros_speed:N;», `TransmitModel::cwSpeedChanged` → всем «cw_keyer_speed:N;» (вместо уведомления только остальным клиентам);
+  - стартовый набор: `cw_macros_speed`, `cw_macros_delay`, `cw_keyer_speed` после `mic_level`;
+  - лог `cw_macros` показывает скорость макросов.
+- `>` / `<` в TCI-тексте и `+` / `-` в макросах уже работали только на свой текст — как `RestoreBaseSpeed` Thetis.
+- `ForkBuild.h`: 909.
+- Не проверено на радио.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
