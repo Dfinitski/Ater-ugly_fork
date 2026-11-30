@@ -618,6 +618,12 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     m_meterTimer = new QTimer(this);
     m_meterTimer->setInterval(200);
     connect(m_meterTimer, &QTimer::timeout, this, &TciServer::broadcastStatus);
+    // Build 913: the sensors on their own tick, fine enough for the TCI 2.1
+    // intervals (30-1000 ms per client); broadcastStatus keeps its 200 ms
+    // (its I/Q statistics count those ticks).
+    m_sensorTimer = new QTimer(this);
+    m_sensorTimer->setInterval(30);
+    connect(m_sensorTimer, &QTimer::timeout, this, &TciServer::broadcastSensors);
 
     // Rate limiter for drive:/tune_drive: — see queuePowerBroadcast().
     m_powerRateTimer = new QTimer(this);
@@ -693,7 +699,7 @@ bool TciServer::start(quint16 requestedPort)
     }, Qt::BlockingQueuedConnection);
     m_running.store(started, std::memory_order_release);
     m_boundPort.store(bound, std::memory_order_release);
-    if (started) { m_meterTimer->start(); }
+    if (started) { m_meterTimer->start(); m_sensorTimer->start(); }
     else { stopIo(); }
     return started;
 }
@@ -701,6 +707,7 @@ bool TciServer::start(quint16 requestedPort)
 void TciServer::stopIo()
 {
     m_meterTimer->stop();
+    m_sensorTimer->stop();
     m_daxReleaseTimer->stop();
     m_powerRateTimer->stop();
     m_pendingTrxRequest.reset();
@@ -1568,23 +1575,37 @@ void TciServer::onTextMessage(const QString& msg)
             continue;
         }
         // Sensor enable/disable
-        if (trimmed.startsWith("rx_sensors_enable:")) {
-            int colonIdx2 = trimmed.indexOf(':');
-            QString val = trimmed.mid(colonIdx2 + 1).split(',').first();
-            client.rxSensorsEnabled = (val == "true");
-            replyText(ws,QStringLiteral("rx_sensors_enable:%1;")
-                                    .arg(client.rxSensorsEnabled ? "true" : "false"));
-            qCInfo(lcCat) << "TCI: rx_sensors" << (client.rxSensorsEnabled ? "enabled" : "disabled");
-            emit clientsChanged();
-            continue;
-        }
-        if (trimmed.startsWith("tx_sensors_enable:")) {
-            int colonIdx2 = trimmed.indexOf(':');
-            QString val = trimmed.mid(colonIdx2 + 1).split(',').first();
-            client.txSensorsEnabled = (val == "true");
-            replyText(ws,QStringLiteral("tx_sensors_enable:%1;")
-                                    .arg(client.txSensorsEnabled ? "true" : "false"));
-            qCInfo(lcCat) << "TCI: tx_sensors" << (client.txSensorsEnabled ? "enabled" : "disabled");
+        // ANAN fork build 913 (operator, 29.11: "the S-meter is hammered
+        // again when nobody asks for it"). TCI 2.1: RX_SENSORS_ENABLE:
+        // arg1[,arg2] -- on / off ("true" or "1", any case), the sending
+        // interval 30-1000 ms, optional; "unidirectional, sent only by the
+        // client" -- no echo (Thetis sends none). It was taken without its
+        // interval (every 200 ms tick) and echoed.
+        if (trimmed.startsWith("rx_sensors_enable:") || trimmed.startsWith("tx_sensors_enable:")) {
+            const bool rx = trimmed.startsWith(QLatin1String("rx_"));
+            const QStringList a = trimmed.mid(trimmed.indexOf(':') + 1).split(',');
+            const QString v = a.value(0).trimmed();
+            const bool on = (v == QLatin1String("true") || v == QLatin1String("1"));
+            int interval = rx ? client.rxSensorsIntervalMs : client.txSensorsIntervalMs;
+            if (a.size() >= 2) {
+                bool ok = false;
+                const int ms = a.at(1).trimmed().toInt(&ok);
+                if (!ok)
+                    continue;   // Thetis: a bad interval drops the command
+                interval = std::clamp(ms, 30, 1000);
+            }
+            if (rx) {
+                client.rxSensorsEnabled = on;
+                client.rxSensorsIntervalMs = interval;
+                client.rxSensorsLastMs = -1;   // Thetis fires at once
+                client.rxSensorsLastDeci.clear();
+            } else {
+                client.txSensorsEnabled = on;
+                client.txSensorsIntervalMs = interval;
+                client.txSensorsLastMs = -1;
+            }
+            qCInfo(lcCat) << "TCI:" << (rx ? "rx_sensors" : "tx_sensors")
+                          << (on ? "enabled" : "disabled") << "every" << interval << "ms";
             emit clientsChanged();
             continue;
         }
@@ -3920,25 +3941,42 @@ void TciServer::broadcastStatus()
     // rx_channel_sensors, and only after rx_sensors_enable:true. The
     // unsolicited rx_smeter push (every status tick since build 833) is gone;
     // clients that want a stream use rx_sensors_enable, below.
+}
 
-    // Broadcast RX/TX sensor telemetry to clients that enabled them
+// ANAN fork build 913: RX / TX sensors as TCI 2.1 and Thetis
+// (TCIServer.cs RxSensorsTimerCallback): only to a client that enabled them,
+// at its own interval; RX_SENSORS:trx,dBm (channel A) and
+// RX_CHANNEL_SENSORS:trx,0,dBm only when the level changed (0.1 dB);
+// TX_SENSORS while transmitting.
+void TciServer::broadcastSensors()
+{
+    if (m_clients.isEmpty() || !m_model || !m_model->isConnected())
+        return;
+    const qint64 now = m_tciPttTelemetryClock.elapsed();
     for (auto& cs : m_clients) {
-        if (cs.rxSensorsEnabled) {
+        if (cs.rxSensorsEnabled
+            && (cs.rxSensorsLastMs < 0 || now - cs.rxSensorsLastMs >= cs.rxSensorsIntervalMs)) {
+            cs.rxSensorsLastMs = now;
             for (auto* s : m_model->slices()) {
                 const int trx = m_trxMap.trxForSlice(m_model,s);
                 const int meterIndex = s->sliceId();
-                if (trx >= 0 && meterIndex >= 0 && meterIndex < 8) {
-                    float dbm = m_cachedSLevel[meterIndex];
-                    if (dbm > -200.0f) {
-                        const QString message =
-                            QStringLiteral("rx_channel_sensors:%1,0,%2;")
-                                .arg(trx).arg(dbm, 0, 'f', 1);
-                        sendClientText(cs.socket, message);
-                    }
-                }
+                if (trx < 0 || meterIndex < 0 || meterIndex >= 8)
+                    continue;
+                const float dbm = m_cachedSLevel[meterIndex];
+                if (dbm <= -200.0f)
+                    continue;
+                const int deci = static_cast<int>(std::lround(dbm * 10.0f));
+                if (cs.rxSensorsLastDeci.contains(trx) && cs.rxSensorsLastDeci.value(trx) == deci)
+                    continue;
+                cs.rxSensorsLastDeci.insert(trx, deci);
+                sendClientText(cs.socket, QStringLiteral("rx_sensors:%1,%2;").arg(trx).arg(dbm, 0, 'f', 1));
+                sendClientText(cs.socket,
+                    QStringLiteral("rx_channel_sensors:%1,0,%2;").arg(trx).arg(dbm, 0, 'f', 1));
             }
         }
-        if (cs.txSensorsEnabled && m_model->transmitModel().isTransmitting()) {
+        if (cs.txSensorsEnabled && m_model->transmitModel().isTransmitting()
+            && (cs.txSensorsLastMs < 0 || now - cs.txSensorsLastMs >= cs.txSensorsIntervalMs)) {
+            cs.txSensorsLastMs = now;
             // tx_sensors:trx,mic_dbm,fwd_watts,peak_watts,swr,alc_dbfs
             // alc_dbfs (trailing field, AetherSDR extension) is the SW-ALC
             // peak; index-based parsers safely ignore the extra field.

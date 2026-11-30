@@ -215,6 +215,7 @@ private slots:
     void onTextMessage(const QString& msg);
     void onBinaryMessage(const QByteArray& data);
     void broadcastStatus();
+    void broadcastSensors();   // build 913
 
 private:
     struct ClientState;
@@ -336,6 +337,15 @@ private:
         quint64 rxGeneration{0};
         bool         rxSensorsEnabled{false};
         bool         txSensorsEnabled{false};
+        // ANAN fork build 913 (TCI 2.1 RX/TX_SENSORS_ENABLE, as Thetis): the
+        // client's sending interval (30-1000 ms, 200 when not given), the last
+        // send, and the RX levels last sent (0.1 dB) -- RX_SENSORS goes only
+        // when the level changes.
+        int          rxSensorsIntervalMs{200};
+        int          txSensorsIntervalMs{200};
+        qint64       rxSensorsLastMs{-1};
+        qint64       txSensorsLastMs{-1};
+        QHash<int, int> rxSensorsLastDeci;
         // TCI IQ subscriptions are per client AND per receiver. SDC can open
         // several skimmers over one WebSocket by sending iq_start for each
         // receiver; a single scalar silently replaced the previous receiver
@@ -509,6 +519,7 @@ private:
     quint64 m_routeTransitionGeneration { 0 };
     QString m_lastRouteError;
     QTimer*           m_meterTimer{nullptr};  // 200ms status broadcast
+    QTimer*           m_sensorTimer{nullptr}; // build 913: sensors, per-client intervals
     QTimer*           m_daxReleaseTimer{nullptr}; // debounced DAX RX teardown
     // Rate limiter for drive:/tune_drive: (#4161). A power-slider drag steps
     // the value ~40 times a second and each step is a separate radio command,

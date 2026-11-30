@@ -2023,6 +2023,21 @@ QString TciProtocol::cmdDds(const QStringList& args, bool isSet)
     }
 
     if (args.size() < 2) return {};
+    // ANAN fork build 913: TCI 2.1 -- DDS is the receiver's hardware tuning
+    // (its DDC), bidirectional. As Thetis (handleDDS): the DDS moves and the
+    // VFO with it by the same amount, so its IF stays. Here the VFO is
+    // tuned by that amount; the DDC follows the receiver (CTUN off, or a VFO
+    // that leaves the captured band) and dds: reports where it went.
+    if (m_model && m_model->isAnanRadio()) {
+        long long hz = 0;
+        if (!argToLongLong(args, 1, hz) || hz <= 0) return {};
+        const long long delta = hz - ddsCenterHz(m_model, s);
+        if (delta == 0) return {};
+        const double mhz = s->frequency() + static_cast<double>(delta) / 1.0e6;
+        if (mhz <= 0.0) return {};
+        QMetaObject::invokeMethod(s, [s, mhz]() { s->setFrequency(mhz); }, Qt::QueuedConnection);
+        return {};
+    }
     // DDS set changes the panadapter center, not the VFO — acknowledge only
     return {};
 }
@@ -2036,9 +2051,12 @@ QString TciProtocol::cmdIf(const QStringList& args, bool isSet)
     auto* s = sliceForTrx(trx);
     if (!s) return {};
 
-    // ANAN fork build 911: as Thetis (TCIServer.cs sendIF / handleIF) -- the
-    // IF is the VFO's offset from the DDS (the panadapter centre it is heard
-    // in): GET answers it, SET tunes that VFO to centre + IF. Not the RIT.
+    // ANAN fork build 911 / 913: TCI 2.1 "IF -- frequency control of the IF
+    // tuning filter within a panorama": the channel's offset from the DDS
+    // (the receiver's DDC frequency, build 912), within IF_LIMITS. GET
+    // answers it, SET tunes that VFO to DDS + IF (Thetis handleIF). Not the
+    // RIT. No CW tone in it: the protocol has no pitch parameter, and Thetis
+    // takes its DSP pitch shift out of RXOsc so that IF = VFO - DDS.
     if (m_model && m_model->isAnanRadio()) {
         int channel = 0;
         if (args.size() >= 2 && !argToInt(args, 1, channel))
