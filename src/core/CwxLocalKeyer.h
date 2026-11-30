@@ -6,6 +6,8 @@
 #include <functional>
 #include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <QQueue>
 #include <QString>
@@ -58,6 +60,12 @@ public:
     // scheduleNext()). Route through m_mu if ever promoted to a live
     // cross-thread query. (#3623 review)
     bool isIdle() const { return m_elements.isEmpty() && !m_running; }
+
+    // ANAN fork build 907: the text as key runs in dot units -- (down, units)
+    // pairs, alternating, no leading or trailing gap: dit 1, dah 3, element
+    // gap 1, letter gap 3, word gap 7 (as encode()). For a transmitter that
+    // makes the keying itself, sample by sample (P2Transport host CW).
+    static std::vector<std::pair<bool, int>> keyingUnits(const QString& text);
 
 protected:
     // Test seam: a subclass constructed with spawnWorker=false drives the

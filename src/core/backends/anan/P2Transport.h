@@ -145,6 +145,12 @@ public:
     {
         return m_redPitaya.load(std::memory_order_relaxed);   // build 906
     }
+    void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
+                         const TxCoordinator::Operation& operation) override;   // build 907
+    void abortHostCwText() override;
+private:
+    void stepHostCwText();   // build 907, m_txMutex held
+public:
     Q_INVOKABLE void clearCwKeying() override;
     // ANAN fork build 851: an external key / paddles (COM port, or a program
     // keying a virtual COM port) straight onto the dot / dash lines of the
@@ -767,6 +773,15 @@ private:
     bool m_cwMode = false;
     bool m_cwDown = false;
     double m_cwEnv = 0.0;
+    // Build 907: host CW text keyed in the TX samples themselves (m_txMutex).
+    struct HostCwRun {
+        bool down = false;
+        std::int64_t samples = 0;
+    };
+    std::deque<HostCwRun> m_hostCwRuns;
+    std::int64_t m_hostCwLeft = 0;
+    bool m_hostCwActive = false;
+    TxCoordinator::Operation m_hostCwOp;
     // ANAN fork build 850 (operator, 27.11: "make it as in Thetis, as close as
     // possible"): with the radio's CW keyer on, a key from the PC is not a
     // host carrier but the CWX line to the radio's keyer, as Thetis

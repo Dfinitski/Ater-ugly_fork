@@ -8189,6 +8189,20 @@ QString Hl2Backend::sendCwText(const QString& text, const TxCoordinator::Operati
     const int wpm = std::clamp(m_cwTextWpm.load(std::memory_order_relaxed), 5, 63);
     qCInfo(lcHl2).nospace() << "ANAN CW text keyer: \"" << text << "\" at " << wpm << " WPM"
                             << (raiseMox ? ", MOX raised" : "");
+    // ANAN fork build 907: where the PC makes the CW carrier (a Red Pitaya,
+    // the Hermes-Lite 2) the text is keyed by the transport in the TX samples
+    // themselves -- the radio's sample clock, no edge timing on the PC
+    // (P2Transport::queueHostCwText). The rest take the CWX line from the
+    // text keyer below.
+    if ((m_metis && m_metis->radioIgnoresCwLines()) || anan::AnanUiState::instance().hermesLite) {
+        connect(m_metis, &hl2::MetisClient::hostCwTextDone, this, &Hl2Backend::onHostCwTextDone,
+                Qt::UniqueConnection);
+        const std::vector<std::pair<bool, int>> units = CwxLocalKeyer::keyingUnits(text);
+        QMetaObject::invokeMethod(m_metis, [metis = m_metis, units, wpm, operation] {
+            metis->queueHostCwText(units, wpm, operation);
+        }, Qt::QueuedConnection);
+        return {};
+    }
     // As the break-in path does: the first element goes with the MOX (the
     // radio's TX/RX switching is in its own firmware timing).
     m_cwTextKeyer->start(text, wpm);
@@ -8200,6 +8214,12 @@ void Hl2Backend::finishCwTextCompletions()
     auto done = std::exchange(m_cwTextCompletions, {});
     for (const TxCoordinator::Completion& c : done)
         c.finish();
+}
+
+void Hl2Backend::onHostCwTextDone()
+{
+    // Build 907: the transport keyed the whole queued text (or refused it).
+    cwTextIdle(m_cwTextGen.load(std::memory_order_acquire));
 }
 
 void Hl2Backend::cwTextIdle(quint64 gen)
@@ -8235,6 +8255,10 @@ void Hl2Backend::abortCwText(const TxCoordinator::Operation& operation,
     m_cwTextGen.fetch_add(1, std::memory_order_acq_rel);   // a pending start or idle is void
     if (m_cwTextKeyer)
         m_cwTextKeyer->stop();
+    if (m_metis) {   // build 907: the transport's own text
+        QMetaObject::invokeMethod(m_metis, [metis = m_metis] { metis->abortHostCwText(); },
+                                  Qt::QueuedConnection);
+    }
     if (m_metis) {
         QMetaObject::invokeMethod(m_metis, [metis = m_metis, operation] {
             metis->setCwKeyDown(false, operation);

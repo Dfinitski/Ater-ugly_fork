@@ -130,6 +130,42 @@ void CwxLocalKeyer::encode(const QString& text, int wpm)
     }
 }
 
+std::vector<std::pair<bool, int>> CwxLocalKeyer::keyingUnits(const QString& text)
+{
+    std::vector<std::pair<bool, int>> out;
+    auto add = [&out](bool down, int units) {
+        if (!out.empty() && out.back().first == down)
+            out.back().second += units;
+        else
+            out.emplace_back(down, units);
+    };
+    const auto& tbl = morseTable();
+    bool firstChar = true;
+    for (QChar ch : text.toUpper()) {
+        if (ch == QLatin1Char(' ')) {
+            add(false, 4);   // + the next letter's 3 = 7 (see encode())
+            continue;
+        }
+        const auto it = tbl.find(ch);
+        if (it == tbl.end())
+            continue;
+        if (!firstChar)
+            add(false, 3);
+        firstChar = false;
+        const QString& pattern = it.value();
+        for (int i = 0; i < pattern.size(); ++i) {
+            if (i > 0)
+                add(false, 1);
+            add(true, pattern[i] == QLatin1Char('.') ? 1 : 3);
+        }
+    }
+    if (!out.empty() && !out.front().first)
+        out.erase(out.begin());
+    while (!out.empty() && !out.back().first)
+        out.pop_back();
+    return out;
+}
+
 void CwxLocalKeyer::scheduleNext()
 {
     if (m_elements.isEmpty()) {

@@ -8,6 +8,7 @@
 #include <complex>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "core/backends/hl2/Hl2BandMemoryPolicy.h"
@@ -235,6 +236,20 @@ public:
     // Pitaya, P1Protocol.h isRedPitayaMac): CW from the PC is the host's own
     // carrier under MOX, as on the Hermes-Lite 2. Thread-safe.
     [[nodiscard]] virtual bool radioIgnoresCwLines() const noexcept { return false; }
+    // ANAN fork build 907: CW text keyed by the transmitter itself, sample by
+    // sample in the TX I/Q it makes (no edge timing on the PC's clock): the
+    // runs are (down, dot units) from CwxLocalKeyer::keyingUnits at wpm.
+    // Queued after a running text. hostCwTextDone() when all of it is out (or
+    // refused / aborted). Transport thread.
+    virtual void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
+                                 const TxCoordinator::Operation& operation)
+    {
+        Q_UNUSED(units);
+        Q_UNUSED(wpm);
+        Q_UNUSED(operation);
+        emit hostCwTextDone();
+    }
+    virtual void abortHostCwText() {}
     Q_INVOKABLE virtual void clearCwKeying() = 0;
     // Transmit IQ from Hl2TxDsp. Underflow is silence, overflow drops the oldest.
     virtual void queueTxIq(std::span<const std::complex<float>> iq,
@@ -247,6 +262,7 @@ public:
                                const TxCoordinator::Operation& operation) = 0;
 
 signals:
+    void hostCwTextDone();                                         // build 907
     void linkUp();                                                  // first EP6 seen
     void linkDown();                                               // stopped
     // One per EP6 packet, carrying RX1 only. Kept for the single-receiver

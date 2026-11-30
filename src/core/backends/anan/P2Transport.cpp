@@ -2981,6 +2981,9 @@ void P2Transport::fillTxPacketSource(std::complex<float>* out, int n)
         // Host CW: a carrier at the DUC frequency, 5 ms raised ramps.
         const double rampStep = 1.0 / (0.005 * fs);
         for (int i = 0; i < n; ++i) {
+            // Build 907: a queued text keys here, on the sample clock.
+            if (m_hostCwActive)
+                stepHostCwText();
             m_cwEnv += m_cwDown ? rampStep : -rampStep;
             m_cwEnv = std::clamp(m_cwEnv, 0.0, 1.0);
             const double shaped = 0.5 - 0.5 * std::cos(std::numbers::pi * m_cwEnv);
@@ -3456,10 +3459,97 @@ void P2Transport::setCwKeyDown(bool down, const TxCoordinator::Operation& operat
     m_cwDown = down;
 }
 
+// ANAN fork build 907 (operator, 29.11: "if we make the elements by sending
+// IQ, we can make them continuously from start to end and there will be no
+// lags -- look at how it is now"). How it was: the text keyer
+// (CwxLocalKeyer) timed each edge on the PC's clock in a worker thread, the
+// edge crossed to this thread as a queued call (setCwKeyDown), and the
+// carrier followed it at the next TX packet made -- so every element carried
+// the jitter of two threads, of the packet building and of Windows' timer.
+// Now the whole text goes here as runs of samples at the DUC rate and the
+// packets themselves key it (fillTxPacketSource -> stepHostCwText): the
+// timing is the radio's sample clock, exact from the first element to the
+// last. Used where the PC makes the CW carrier (a Red Pitaya, the
+// Hermes-Lite 2); the radios with their own keyer take the CWX line.
+void P2Transport::queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm,
+                                  const TxCoordinator::Operation& operation)
+{
+    if (units.empty()
+        || !TxCoordinator::Command{operation, true}.permitsDispatch(TxCoordinator::monotonicMs())
+        || !transmitEnabled()) {
+        emit hostCwTextDone();
+        return;
+    }
+    const double unitSamples = 1.2 / static_cast<double>(std::clamp(wpm, 5, 63)) * kDucSampleRateHz;
+    std::lock_guard<std::mutex> lock(m_txMutex);
+    if (!m_hostCwActive && m_cwEnv <= 0.0) {
+        // A fresh over: the transmitter's readiness delay (RF Delay) first.
+        const int delayMs = std::max(0, m_rfDelayMs.load(std::memory_order_relaxed));
+        if (delayMs > 0)
+            m_hostCwRuns.push_back({false, std::int64_t(delayMs) * kDucSampleRateHz / 1000});
+    }
+    // Sums rounded once, so the rounding never adds up along the text.
+    double acc = 0.0;
+    std::int64_t done = 0;
+    for (const auto& u : units) {
+        acc += static_cast<double>(u.second) * unitSamples;
+        const auto end = static_cast<std::int64_t>(std::llround(acc));
+        m_hostCwRuns.push_back({u.first, end - done});
+        done = end;
+    }
+    if (!m_cwMode) {
+        m_txQueue.clear();
+        m_cwEnv = 0.0;
+    }
+    m_cwMode = true;
+    m_hostCwActive = true;
+    m_hostCwOp = operation;
+    qCInfo(lcAnanP2T).nospace() << "ANAN transport: host CW text, " << units.size() << " runs at "
+                                << std::clamp(wpm, 5, 63) << " WPM, keyed on the sample clock";
+}
+
+void P2Transport::stepHostCwText()
+{
+    // m_txMutex held (fillTxPacketSource). One sample.
+    while (m_hostCwLeft <= 0) {
+        if (m_hostCwRuns.empty()) {
+            m_hostCwActive = false;
+            m_cwDown = false;
+            emit hostCwTextDone();   // queued to the backend's thread
+            return;
+        }
+        const HostCwRun r = m_hostCwRuns.front();
+        m_hostCwRuns.pop_front();
+        if (r.down && !TxCoordinator::Command{m_hostCwOp, true}.permitsDispatch(TxCoordinator::monotonicMs())) {
+            m_hostCwRuns.clear();
+            m_hostCwLeft = 0;
+            m_hostCwActive = false;
+            m_cwDown = false;
+            emit hostCwTextDone();
+            return;
+        }
+        m_cwDown = r.down;
+        m_hostCwLeft = r.samples;
+    }
+    --m_hostCwLeft;
+}
+
+void P2Transport::abortHostCwText()
+{
+    std::lock_guard<std::mutex> lock(m_txMutex);
+    m_hostCwRuns.clear();
+    m_hostCwLeft = 0;
+    m_hostCwActive = false;
+    m_cwDown = false;
+}
+
 void P2Transport::clearCwKeying()
 {
     {
         std::lock_guard<std::mutex> lock(m_txMutex);
+        m_hostCwRuns.clear();   // build 907
+        m_hostCwLeft = 0;
+        m_hostCwActive = false;
         m_cwMode = false;
         m_cwDown = false;
         m_cwEnv = 0.0;

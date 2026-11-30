@@ -1938,6 +1938,7 @@ private:
     std::vector<TxCoordinator::Completion> m_cwTextCompletions;
     bool m_cwTextActive = false;
     void cwTextIdle(quint64 gen);
+    void onHostCwTextDone();   // build 907
     void finishCwTextCompletions();
     bool m_txMonitor = false;
     // The receive-audio hold flag, read by mixReceiverAudio() and mirrored to every
