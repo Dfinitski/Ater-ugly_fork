@@ -382,6 +382,40 @@ long long TciProtocol::ddsCenterHz(RadioModel* model, const SliceModel* slice)
     return mhzToHz(slice->frequency());
 }
 
+QString TciProtocol::thetisBandName(long long hz)
+{
+    struct B { long long lo, hi; const char* name; };
+    static constexpr B kBands[] = {
+        {1800000, 2000000, "b160m"}, {3500000, 4000000, "b80m"}, {5250000, 5450000, "b60m"},
+        {7000000, 7300000, "b40m"}, {10100000, 10150000, "b30m"}, {14000000, 14350000, "b20m"},
+        {18068000, 18168000, "b17m"}, {21000000, 21450000, "b15m"}, {24890000, 24990000, "b12m"},
+        {28000000, 29700000, "b10m"}, {50000000, 54000000, "b6m"}, {144000000, 148000000, "b2m"},
+    };
+    for (const B& b : kBands) {
+        if (hz >= b.lo && hz <= b.hi)
+            return QString::fromLatin1(b.name);
+    }
+    return QStringLiteral("gen");
+}
+
+QString TciProtocol::txFrequencyLines(RadioModel* model, const TciTrxMap* trxMap)
+{
+    if (!model)
+        return {};
+    SliceModel* tx = model->txSlice();
+    if (!tx)
+        return {};
+    const long long hz = mhzToHz(tx->frequency());
+    const int txTrx = trxMap ? trxMap->trxForSlice(model, tx) : tciTrxForSlice(model, tx);
+    SliceModel* rx2 = trxMap ? trxMap->sliceForTrxStrict(model, 1) : nullptr;
+    const bool rx2On = rx2 != nullptr;   // a receiver on trx 1: Thetis' RX2 on
+    return QStringLiteral("tx_frequency:%1;tx_frequency_ex:%1,%2,%3,%4;")
+        .arg(hz)
+        .arg(thetisBandName(hz))
+        .arg(rx2On ? "true" : "false")
+        .arg(txTrx == 1 ? "true" : "false");
+}
+
 // ANAN fork build 887: TCI's squelch level is in dB (-140 .. 0), the
 // slice's 0-100; and TCI's name of the medium AGC is "normal".
 static int tciSqlDbFromLevel(int level)
@@ -491,6 +525,14 @@ QString TciProtocol::generateInitBurst()
             SliceModel* txVfo = sliceForVfo(trx, 1);
             const long long txHz = mhzToHz(txVfo ? txVfo->frequency() : s->frequency());
             burst += QStringLiteral("vfo:%1,1,%2;").arg(trx).arg(txHz);
+            // Build 911: as Thetis' start-up, the IF of each VFO -- its
+            // offset from the DDS (panadapter centre) it is heard in.
+            if (m_model->isAnanRadio()) {
+                burst += QStringLiteral("if:%1,0,%2;").arg(trx).arg(hz - ddsCenterHz(m_model, s));
+                const SliceModel* bSlice = txVfo ? txVfo : s;
+                burst += QStringLiteral("if:%1,1,%2;")
+                             .arg(trx).arg(txHz - ddsCenterHz(m_model, bSlice));
+            }
             // dds: = IQ-stream center (panadapter center). Skimmers learn the
             // IQ center only from this; without it every spot is mis-mapped by
             // (slice − panCenter) Hz. (#3910)
@@ -582,6 +624,8 @@ QString TciProtocol::generateInitBurst()
         burst += QStringLiteral("cw_keyer_speed:%1;").arg(tx.cwSpeed());
         burst += QStringLiteral("trx:%1,%2;").arg(txTrxIndex).arg(isTx ? "true" : "false");
         burst += QStringLiteral("tune:%1,%2;").arg(txTrxIndex).arg(tx.isTuning() ? "true" : "false");
+        if (m_model->isAnanRadio())
+            burst += txFrequencyLines(m_model, m_trxMap);   // build 911, as Thetis
 
         // Master AF volume — whole-radio (no trx prefix), same saved value
         // cmdVolume's GET returns, reported in dB per the TCI spec
@@ -1981,6 +2025,30 @@ QString TciProtocol::cmdIf(const QStringList& args, bool isSet)
     if (!argToInt(args, 0, trx)) return {};
     auto* s = sliceForTrx(trx);
     if (!s) return {};
+
+    // ANAN fork build 911: as Thetis (TCIServer.cs sendIF / handleIF) -- the
+    // IF is the VFO's offset from the DDS (the panadapter centre it is heard
+    // in): GET answers it, SET tunes that VFO to centre + IF. Not the RIT.
+    if (m_model && m_model->isAnanRadio()) {
+        int channel = 0;
+        if (args.size() >= 2 && !argToInt(args, 1, channel))
+            return {};
+        if (channel < 0 || channel > 1)
+            return {};
+        SliceModel* v = sliceForVfo(trx, channel);
+        if (!v) return {};
+        const long long dds = ddsCenterHz(m_model, v);
+        if (!isSet || args.size() < 3) {
+            return QStringLiteral("if:%1,%2,%3;")
+                       .arg(trx).arg(channel).arg(mhzToHz(v->frequency()) - dds);
+        }
+        long long ifHz = 0;
+        if (!argToLongLong(args, 2, ifHz)) return {};
+        const double mhz = static_cast<double>(dds + ifHz) / 1.0e6;
+        if (mhz <= 0.0) return {};
+        QMetaObject::invokeMethod(v, [v, mhz]() { v->setFrequency(mhz); }, Qt::QueuedConnection);
+        return {};
+    }
 
     if (!isSet) {
         return QStringLiteral("if:%1,0,%2;")

@@ -228,6 +228,12 @@ public:
     // Falls back to the slice frequency while the pan is absent or its center
     // still holds the model placeholder (#3910, #3913 review).
     static long long ddsCenterHz(RadioModel* model, const SliceModel* slice);
+    // ANAN fork build 911: Thetis' band name for tx_frequency_ex ("b40m",
+    // "gen" outside the amateur bands; Band enum ToString().ToLower()).
+    static QString thetisBandName(long long hz);
+    // ANAN fork build 911: tx_frequency + tx_frequency_ex as Thetis sends
+    // them (sendTXFrequencyChanged), for the TX slice; empty without one.
+    static QString txFrequencyLines(RadioModel* model, const TciTrxMap* trxMap);
 
     // Extract the text from `cw_macros:<trx>,<text>` (#4997). A base-10
     // integer first argument is always a receiver address: an in-range value

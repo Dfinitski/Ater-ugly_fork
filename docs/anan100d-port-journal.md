@@ -15510,6 +15510,22 @@ PS — оператор снял (вход ответвителя без PS не
 - `ForkBuild.h`: 910.
 - Не проверено на радио. Теперь на `vfo:0,0,f` ответ: `vfo:0,0,f; dds:0,<центр>;`.
 
+### Сборка 911 — TCI: if / vfo / dds / tx_frequency в форме Thetis
+
+- Оператор (29.11): «клиент всё ещё не понимает частоту… пользователь видит, что Thetis отвечает не так, как мы». Обмен Thetis (снимок TCI_LSN):
+  - VFO A: `if:0,0,-7802;` `vfo:0,0,3530450;` (без `dds`, центр не двигался);
+  - RX2 / VFO B: `if:1,1,-1300;` `vfo:1,1,7019400;` `tx_frequency:7019400;` `tx_frequency_ex:7019400,b40m,true,true;`.
+- Thetis (`TCIServer.cs`): `sendIF` — смещение VFO от центра DDS (`RXOsc`, с поправкой на CW-тон); `dds` — только при сдвиге центра; `sendTXFrequencyChanged` — `tx_frequency` и `tx_frequency_ex:частота,диапазон,rx2_enabled,tx_vfob`; `handleIF` SET — VFO = центр + IF.
+- У нас (910) было: `vfo:t,0` + `dds:t` на каждое изменение, `if:` не слали (GET `if` — RIT), `tx_frequency` — только при начале передачи.
+- Сделано (только ANAN / HL2):
+  - `broadcastSliceFrequencies`: `dds:t` только если центр изменился (`m_lastDdsSent`), затем `if:t,c,vfo−dds`, затем `vfo:t,c` на своём канале (trx 0 — 0,0; приёмник trx 1 = RX2 / VFO B — 1,1; trx 2–3 — t,0); у передающего слайса ещё `tx_frequency` и `tx_frequency_ex`;
+  - `TciProtocol::thetisBandName` (`b160m` … `b2m`, иначе `gen`) и `txFrequencyLines` (rx2_enabled — есть приёмник trx 1; tx_vfob — передаёт приёмник trx 1);
+  - стартовый набор: `if:t,0` / `if:t,1` после `vfo`, `tx_frequency` / `tx_frequency_ex` после `tune`;
+  - `if` GET — смещение VFO канала от центра; SET — VFO = центр + IF (как `handleIF`); на ANAN RIT больше не трогает;
+  - `tuneSliceAndConfirm`: при изменившейся частоте подтверждение не дублируется для любого канала (ушло своим каналом).
+- `ForkBuild.h`: 911.
+- Не проверено на радио.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

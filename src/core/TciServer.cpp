@@ -2006,7 +2006,10 @@ void TciServer::tuneSliceAndConfirm(
     // Channel 1 always confirms: the automatic path covers it only when routing
     // tracks this slice as TX.
     const long long acceptedHz = TciProtocol::mhzToHz(slice->frequency());
-    const bool channelZeroAlreadyBroadcast = (channel == 0 && acceptedHz != beforeHz);
+    // Build 911: on an ANAN the move itself went out on the VFO's own
+    // channel (broadcastSliceFrequencies, as Thetis) whichever channel asked.
+    const bool channelZeroAlreadyBroadcast = acceptedHz != beforeHz
+        && (channel == 0 || (m_model && m_model->isAnanRadio()));
     if (acceptedHz > 0 && !channelZeroAlreadyBroadcast) {
         broadcast(QStringLiteral("vfo:%1,%2,%3;").arg(trx).arg(channel).arg(acceptedHz));
     }
@@ -3066,8 +3069,10 @@ void TciServer::broadcastSliceFrequencies(SliceModel* slice)
 
     const int trx = m_trxMap.trxForSlice(m_model, slice);
     const long long ddsHz = TciProtocol::ddsCenterHz(m_model, slice);
-    broadcast(QStringLiteral("vfo:%1,0,%2;").arg(trx).arg(vfoHz));
-    broadcast(QStringLiteral("dds:%1,%2;").arg(trx).arg(ddsHz));
+    if (!m_model->isAnanRadio()) {
+        broadcast(QStringLiteral("vfo:%1,0,%2;").arg(trx).arg(vfoHz));
+        broadcast(QStringLiteral("dds:%1,%2;").arg(trx).arg(ddsHz));
+    }
 
     // ANAN fork build 910: as Thetis (OnVFOAFrequencyChangeHandler /
     // OnVFOBFrequencyChangeHandler) -- a move of VFO A (trx 0) is vfo:0,0
@@ -3075,9 +3080,26 @@ void TciServer::broadcastSliceFrequencies(SliceModel* slice)
     // vfo:1,1. Never another trx's channel 1 for the TX slice (the FlexRadio
     // split route below), which told a client "trx 1's VFO B" whenever VFO A
     // was tuned.
+    // Build 911 (operator, 29.11, Thetis' own exchange: "if:0,0,-7802;
+    // vfo:0,0,3530450;" -- "if:1,1,-1300; vfo:1,1,7019400; tx_frequency:
+    // 7019400; tx_frequency_ex:7019400,b40m,true,true;"): the VFO move goes as
+    // Thetis sends it -- dds only when the centre moved, then the IF (offset
+    // from that centre), then the VFO on ITS channel (VFO A: 0,0; the trx 1
+    // receiver -- Thetis' RX2 / VFO B: 1,1); and for the TX VFO tx_frequency +
+    // tx_frequency_ex.
     if (m_model->isAnanRadio()) {
-        if (trx == 1)
-            broadcast(QStringLiteral("vfo:1,1,%1;").arg(vfoHz));
+        const int ch = (trx == 1) ? 1 : 0;
+        if (m_lastDdsSent.value(trx, -1) != ddsHz) {
+            m_lastDdsSent.insert(trx, ddsHz);
+            broadcast(QStringLiteral("dds:%1,%2;").arg(trx).arg(ddsHz));
+        }
+        broadcast(QStringLiteral("if:%1,%2,%3;").arg(trx).arg(ch).arg(vfoHz - ddsHz));
+        broadcast(QStringLiteral("vfo:%1,%2,%3;").arg(trx).arg(ch).arg(vfoHz));
+        if (slice->isTxSlice()) {
+            const QString lines = TciProtocol::txFrequencyLines(m_model, &m_trxMap);
+            for (const QString& l : lines.split(QLatin1Char(';'), Qt::SkipEmptyParts))
+                broadcast(l + QLatin1Char(';'));
+        }
         return;
     }
 
