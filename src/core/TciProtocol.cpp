@@ -360,6 +360,35 @@ bool TciProtocol::sendCwKeyerText(RadioModel* model, const QString& keyerText, c
     return sendCwTextAsPanel(model, keyerText, what);
 }
 
+SliceModel* TciProtocol::ananSplitTxSlice(RadioModel* model, const SliceModel* rxSlice)
+{
+    if (!model || !rxSlice)
+        return nullptr;
+    const int id = rxSlice->sliceId();
+    if (id < 0 || id >= 6)
+        return nullptr;   // a sub receiver has no split of its own
+    const auto usable = [model](int sid) -> SliceModel* {
+        SliceModel* s = model->slice(sid);
+        return s && model->sliceOwnedByUs(sid) ? s : nullptr;
+    };
+    SliceModel* sub = usable(id + 6);   // its SPLIT VFO (Hl2Backend kSplitUiBase)
+    if (sub && sub->isTxSlice())
+        return sub;
+    if (id == 0) {
+        if (SliceModel* rx2 = usable(1))
+            return rx2;                 // VFO B of trx 0 (build 910)
+    }
+    return sub;
+}
+
+bool TciProtocol::ananSplitOn(RadioModel* model, const SliceModel* rxSlice, bool splitRequested)
+{
+    const SliceModel* b = ananSplitTxSlice(model, rxSlice);
+    if (!b || !b->isTxSlice())
+        return false;
+    return b->sliceId() >= 6 || splitRequested;
+}
+
 bool TciProtocol::trxNrOn(RadioModel* model, const SliceModel* slice)
 {
     if (!slice)
@@ -638,11 +667,14 @@ QString TciProtocol::generateInitBurst()
             // "No TCI available" regardless of how many `vfo:` events it
             // receives.  (Source: rf-kit-gui_v198/operational_interface/
             // tciSupport.py, SplitThreadSafeValue.get() + extract_current_vfo.)
-            burst += QStringLiteral("split_enable:%1,%2;")
-                         .arg(trx)
-                         .arg(m_routingState && m_routingState->splitRequested()
-                                 ? QStringLiteral("true")
-                                 : QStringLiteral("false"));
+            {
+                bool split = m_routingState && m_routingState->splitRequested();
+                if (m_model->isAnanRadio())   // build 918
+                    split = ananSplitOn(m_model, s, split);
+                burst += QStringLiteral("split_enable:%1,%2;")
+                             .arg(trx)
+                             .arg(split ? QStringLiteral("true") : QStringLiteral("false"));
+            }
 
             // Lock
             burst += QStringLiteral("lock:%1,%2;")
@@ -1342,6 +1374,10 @@ QString TciProtocol::cmdSplitEnable(const QStringList& args, bool isSet)
     auto* s = sliceForTrx(trx);
     if (!isSet) {
         bool split = m_routingState && m_routingState->splitRequested();
+        if (m_model && m_model->isAnanRadio()) {   // build 918: the TX on its split VFO
+            return QStringLiteral("split_enable:%1,%2;").arg(trx)
+                .arg(ananSplitOn(m_model, s, split) ? "true" : "false");
+        }
 
         if (!m_routingState && s && m_model) {
             for (auto* sl : m_model->slices()) {

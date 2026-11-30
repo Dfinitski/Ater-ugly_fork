@@ -84,6 +84,15 @@ public:
     // reads it and applies it via setTxGain() — TciProtocol can't reach
     // TciServer directly (same pattern as pendingMasterVolume).
     int pendingTxGain() const { return m_pendingTxGain; }
+    // ANAN fork build 918: on an ANAN, the slice split transmits on for this
+    // TCI receiver (its VFO B): its own SPLIT VFO (A' / B', slice 6 / 7) when
+    // that holds TX; else for receiver 1 the receiver 2 slice (VFO B of trx 0
+    // is receiver 2, build 910; Thetis: split with RX2 on transmits on VFO
+    // B's frequency); else its SPLIT VFO; null: none.
+    static SliceModel* ananSplitTxSlice(RadioModel* model, const SliceModel* rxSlice);
+    // Split on for this receiver: the TX on its VFO B -- its own SPLIT VFO
+    // always counts, receiver 2 only after a TCI split_enable (splitRequested).
+    static bool ananSplitOn(RadioModel* model, const SliceModel* rxSlice, bool splitRequested);
     // ANAN fork build 915: set_in_focus asked for the main window.
     bool pendingFocus() const { return m_pendingFocus; }
 

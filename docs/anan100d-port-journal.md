@@ -15652,6 +15652,21 @@ PS — оператор снял (вход ответвителя без PS не
 - `ForkBuild.h`: 917.
 - Компиляция не проверялась (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
 
+### Сборка 918 — TCI `split_enable` на ANAN
+
+- Оператор (30.11): «наша прога молчит на эту команду: CLIENT -> SERVER split_enable:1,true;».
+- Причина: `TciServer::handleSplitRequest` — путь Flex. Он ищет для split TX-слайс через `TciRoutingState::resolveVfoB`, а если такого нет — СОЗДАЁТ его (`createTxSliceForVfoB`: на ANAN это новая панорама или отказ без ответа). На `split_enable:1,true` при TX на самом приёмнике 2 выходило «создать» — и тишина.
+- Thetis (`handleSplitEnableMessage`): `rx` 0 или 1 — общий `VFOSplit`, ответ — `split_enable:rx,state` (и уведомление всем при смене, `OnSplitChanged`). При включённом RX2 split в Thetis передаёт на частоте VFO B через `VFOASub`.
+- Сделано (`handleAnanSplitRequest`, только ANAN; Flex — без изменений):
+  - VFO B приёмника (`TciProtocol::ananSplitTxSlice`): для trx 0 — приёмник 2 (как VFO B у trx 0 со сборки 910), если его нет — свой sub-приёмник A′; для trx 1 — свой sub-приёмник B′; sub-приёмник, уже стоящий на передаче, — всегда он;
+  - `split_enable:trx,true` — TX на VFO B (`promoteTxSliceAndContinue`), ответ `split_enable:trx,true` всем; нет VFO B (нет приёмника 2 и не включён SubRX) — ответ запросившему `split_enable:trx,false` и строка в логе;
+  - `split_enable:trx,false` — TX обратно на приёмник, только если split был включён по TCI; повторяющийся `split_enable:0,false` от WSJT-X и SPLIT оператора на sub-приёмнике не трогаются — ответ текущим состоянием;
+  - пока действует split по TCI, `trx:N,true` ключит VFO B (иначе сборка 917 вернула бы TX на приёмник N);
+  - чтение `split_enable:trx;`, начальный пакет и уведомление при смене (опрос 200 мс) — по фактическому положению TX: на своём sub-приёмнике — всегда split, на приёмнике 2 — только после `split_enable` по TCI; если оператор перевёл TX с VFO B, флаг split снимается.
+- На `split_enable:1,true` без включённого SubRX у приёмника 2 теперь ответ `split_enable:1,false` (VFO B для trx 1 — только его sub-приёмник).
+- `ForkBuild.h`: 918.
+- Компиляция не проверялась (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

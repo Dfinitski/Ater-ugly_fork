@@ -265,6 +265,7 @@ private:
     QString sliceTag(int sliceId) const;
     void handleVfoRequest(TciClient* client, const TciProtocol::VfoRequest& request);
     void handleSplitRequest(TciClient* client, const TciProtocol::SplitRequest& request);
+    void handleAnanSplitRequest(TciClient* client, const TciProtocol::SplitRequest& request);   // build 918
     void handleTrxRequest(TciClient* client, const TciProtocol::TrxRequest& request);
     void handleTrxRequest(TciClient* client, const TciProtocol::TrxRequest& request,
                           const TxCoordinator::Request& txRequest);
@@ -584,6 +585,7 @@ private:
     QHash<int, long long> m_lastDdsSent;   // build 911: dds: per trx as last broadcast
     int m_lastGlobalMute{-1};              // build 914: mute: (main) as last broadcast
     QHash<int, int> m_lastAnanNr;          // build 914: rx_nr_enable per slice id (ANAN)
+    QHash<int, int> m_lastAnanSplit;       // build 918: split_enable per trx (ANAN)
     QHash<int, qint64> m_lastFilterSent;   // build 912: rx_filter_band per trx as last broadcast
     QPointer<TciClient> m_tuneClient;  // the TCI client whose request started the tune
     int m_tuneClientTrx { 0 };

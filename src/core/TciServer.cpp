@@ -2491,6 +2491,11 @@ void TciServer::handleSplitRequest(TciClient* client, const TciProtocol::SplitRe
         return;
     }
 
+    if (m_model && m_model->isAnanRadio()) {   // build 918
+        handleAnanSplitRequest(client, request);
+        return;
+    }
+
     const bool changed = m_routingState.setSplitRequested(request.enabled);
     const QString confirmation = QStringLiteral("split_enable:%1,%2;")
                                      .arg(request.trx)
@@ -2572,6 +2577,87 @@ void TciServer::handleSplitRequest(TciClient* client, const TciProtocol::SplitRe
                 }
                 self->m_routingState.clearTciRoute();
                 self->broadcast(confirmation);
+            }
+            self->finishRouteTransition(transitionGeneration);
+        });
+}
+
+// ANAN fork build 918 (operator, 30.11: "our program is silent on
+// split_enable:1,true;"). The Flex path above routes split through a TX
+// slice it picks or CREATES (createTxSliceForVfoB -- a new panadapter on an
+// ANAN, or a failure with no answer). On an ANAN split is transmitting on the
+// receiver's VFO B (TciProtocol::ananSplitTxSlice): for trx 0 receiver 2
+// (VFO B of trx 0 since build 910; Thetis with RX2 on transmits a split on
+// VFO B's frequency), else -- and for trx 1 -- the receiver's own SPLIT VFO
+// (A' / B', the sub receiver the panadapter's "SubRX" switches on):
+//   split_enable:trx,true  -- TX onto VFO B, answered to all;
+//   split_enable:trx,false -- TX back onto the receiver if it was on VFO B.
+// With no VFO B for that receiver the answer is split_enable:trx,false.
+// The route flag (splitRequested) marks the TCI split: while it is set,
+// trx:N,true keys VFO B (build 917 would move the TX back to N otherwise).
+void TciServer::handleAnanSplitRequest(TciClient* client, const TciProtocol::SplitRequest& request)
+{
+    // The flag tells receiver 2 as VFO B (a split) from receiver 2 keyed by
+    // trx:1 (not one), for the PTT below and the state reports.
+    const bool wasTciSplit = m_routingState.splitRequested();
+    m_routingState.setSplitRequested(request.enabled);
+    const int trx = request.trx;
+    SliceModel* rx = sliceForTrxStrict(trx);
+    if (!rx) {
+        m_routingState.setSplitRequested(false);
+        return;   // a receiver out of range is ignored
+    }
+    SliceModel* b = TciProtocol::ananSplitTxSlice(m_model, rx);
+    const QString on = QStringLiteral("split_enable:%1,true;").arg(trx);
+    const QString off = QStringLiteral("split_enable:%1,false;").arg(trx);
+    SliceModel* target = nullptr;
+    if (request.enabled) {
+        if (!b) {
+            qCInfo(lcCat) << "TCI: split_enable trx" << trx
+                          << "-- no VFO B for that receiver (no receiver 2, no sub receiver)";
+            m_routingState.setSplitRequested(false);
+            replyText(client, off);
+            return;
+        }
+        if (b->isTxSlice()) {
+            m_lastAnanSplit.insert(trx, 1);
+            broadcast(on);
+            return;
+        }
+        target = b;
+    } else {
+        // Only a split TCI made is undone: WSJT-X repeats split_enable:0,false
+        // as a matter of course, and the operator's own SPLIT on the sub
+        // receiver stays (as the Flex path keeps an external VFO B); the
+        // answer is the state in force.
+        if (!wasTciSplit || !b || !b->isTxSlice()) {
+            const bool still = TciProtocol::ananSplitOn(m_model, rx, false);
+            m_lastAnanSplit.insert(trx, still ? 1 : 0);
+            broadcast(still ? on : off);
+            return;
+        }
+        target = rx;
+    }
+    qCInfo(lcCat).noquote() << "TCI: split_enable trx" << trx << (request.enabled ? "on" : "off")
+                            << "-- TX onto" << sliceTag(target->sliceId());
+    const quint64 transitionGeneration = beginRouteTransition();
+    QPointer<TciServer> self(this);
+    QPointer<TciClient> socket(client);
+    const bool enabled = request.enabled;
+    promoteTxSliceAndContinue(target->sliceId(),
+        [self, socket, trx, enabled, on, off, transitionGeneration](bool selected) {
+            if (!self)
+                return;
+            if (transitionGeneration != self->m_routeTransitionGeneration)
+                return;
+            if (selected) {
+                self->m_lastAnanSplit.insert(trx, enabled ? 1 : 0);
+                self->broadcast(enabled ? on : off);
+            } else {
+                if (enabled)
+                    self->m_routingState.setSplitRequested(false);
+                if (socket)
+                    self->replyText(socket, enabled ? off : on);   // the state in force
             }
             self->finishRouteTransition(transitionGeneration);
         });
@@ -2780,7 +2866,10 @@ void TciServer::handleTrxRequest(TciClient* client, const TciProtocol::TrxReques
     // (m_splitRequested, a bound VFO B route), so trx:1 keyed receiver 1.
     // Only when that slice is ANOTHER TCI receiver's: a split TX VFO of the
     // requested receiver itself (its sub receiver) is still honoured.
-    if (m_model->isAnanRadio() && txSliceId >= 0 && txSliceId != rxSlice->sliceId()) {
+    // Build 918: unless it is this receiver's VFO B under a TCI split.
+    if (m_model->isAnanRadio() && txSliceId >= 0 && txSliceId != rxSlice->sliceId()
+        && !(m_routingState.splitRequested()
+             && TciProtocol::ananSplitTxSlice(m_model, rxSlice) == m_model->slice(txSliceId))) {
         SliceModel* resolved = m_model->slice(txSliceId);
         const int resolvedTrx = resolved ? m_trxMap.trxForSlice(m_model, resolved) : -1;
         if (resolvedTrx >= 0 && resolvedTrx != m_trxMap.trxForSlice(m_model, rxSlice)) {
@@ -4033,6 +4122,29 @@ void TciServer::broadcastStatus()
                 continue;
             m_lastAnanNr.insert(s->sliceId(), v);
             broadcast(QStringLiteral("rx_nr_enable:%1,%2;").arg(trx).arg(v ? "true" : "false"));
+        }
+    }
+
+    // ANAN fork build 918: split_enable:trx,state when the TX moves onto or
+    // off a receiver's split VFO (the operator's SPLIT, a TX click), as
+    // Thetis' OnSplitChanged.
+    if (m_model->isAnanRadio()) {
+        for (auto* s : m_model->slices()) {
+            if (!s || s->sliceId() >= 6)
+                continue;
+            const int trx = m_trxMap.trxForSlice(m_model, s);
+            if (trx < 0)
+                continue;
+            const int v = TciProtocol::ananSplitOn(m_model, s, m_routingState.splitRequested()) ? 1 : 0;
+            if (m_lastAnanSplit.value(trx, -1) == v)
+                continue;
+            const bool first = !m_lastAnanSplit.contains(trx);
+            // The TX left VFO B (a click elsewhere): the TCI split is over.
+            if (!first && v == 0 && m_lastAnanSplit.value(trx) == 1)
+                m_routingState.setSplitRequested(false);
+            m_lastAnanSplit.insert(trx, v);
+            if (!first)   // the init burst has the state
+                broadcast(QStringLiteral("split_enable:%1,%2;").arg(trx).arg(v ? "true" : "false"));
         }
     }
 
