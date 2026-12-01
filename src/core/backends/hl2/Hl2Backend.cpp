@@ -3415,8 +3415,16 @@ void Hl2Backend::ananPushCwKeyer()
     // Its own keyer (paddles on its pins) stays on.
     const bool hostCw = m_metis && m_metis->radioIgnoresCwLines();
     m_ananCwTxSilent.store(k.enabled && !hostCw, std::memory_order_relaxed);
+    // Build 924 (operator, 30.11: a Red Pitaya user -- "the microphone still
+    // goes out during the macros"): the modulator IS silenced in CW on the
+    // Red Pitaya too. Its CW carrier is the transport's own (P2Transport::
+    // fillTxPacketSource, the host CW branch), not the modulator's I/Q, so
+    // zeros from the modulator take nothing from it -- as on the Hermes-Lite
+    // 2, which was silenced already. Unsilenced, any MOX in CW that was not
+    // the keyer's own (a logger's trx:0,true around its macro, the MOX button,
+    // a foot switch) put the microphone on the air around the elements.
     if (m_txEngine)
-        m_txEngine->setCwSilent(k.enabled && !hostCw);
+        m_txEngine->setCwSilent(k.enabled);
     // Build 840: the CW key trim follows the keyer on / off at once.
     if (m_ananLastDrivePercent >= 0 && m_ananPaCalApplied != ananPaCalKey())
         applyDrive(m_ananLastDrivePercent);
