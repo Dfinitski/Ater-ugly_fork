@@ -442,6 +442,14 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
         m_cutSpin = spin(QStringLiteral("MicronWbCutPct"), 0, 40, 10, QStringLiteral(" %"),
                          QStringLiteral("Each part's edges left out, % of 1536 kHz per side "
                                         "(the parts then overlap)"));
+        // Build 936: the sweep's frame holding the panadapter's band to the
+        // panadapter (build 935) -- on / off, to compare the sweep's speed.
+        m_panFeedBox = new QCheckBox(QStringLiteral("Pan"));
+        m_panFeedBox->setChecked(st.value(QStringLiteral("MicronWbFeedPan"), true).toBool());
+        m_panFeedBox->setToolTip(QStringLiteral(
+            "The part holding the panadapter's band also draws the panadapter and "
+            "the waterfall (once a sweep)"));
+        mrow->addWidget(m_panFeedBox);
         row->addWidget(m_micronBox);
         m_micronBox->setVisible(false);
     }
@@ -559,6 +567,12 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
     connect(m_periodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, sweepChanged);
     for (QSpinBox* sp : {m_skipSpin, m_settleSpin, m_framesSpin, m_cutSpin})
         connect(sp, QOverload<int>::of(&QSpinBox::valueChanged), this, sweepChanged);
+    connect(m_panFeedBox, &QCheckBox::toggled, this, [this](bool on) {
+        saveSettings();
+        if (m_micron && m_transport)
+            QMetaObject::invokeMethod(m_transport.data(), "setMicronSweepPanFeed",
+                                      Qt::QueuedConnection, Q_ARG(bool, on));
+    });
     connect(m_view, &WidebandView::viewChanged, this, [this] {
         if (m_micron && m_enabled)
             pushEnable(true);
@@ -622,6 +636,7 @@ void WidebandMonitorDialog::saveSettings()
         st.setValue(QStringLiteral("MicronWbSettleMs"), m_settleSpin->value());
         st.setValue(QStringLiteral("MicronWbFrames"), m_framesSpin->value());
         st.setValue(QStringLiteral("MicronWbCutPct"), m_cutSpin->value());
+        st.setValue(QStringLiteral("MicronWbFeedPan"), m_panFeedBox->isChecked());
     }
     st.save();
 }
@@ -641,8 +656,10 @@ void WidebandMonitorDialog::attachTransport()
         return;
     QObject::disconnect(m_frameConn);
     QObject::disconnect(m_segConn);
+    QObject::disconnect(m_statsConn);
     m_frameConn = {};
     m_segConn = {};
+    m_statsConn = {};
     m_transport = t;
     applyMicronUi(micron);
     if (!t) {
@@ -653,9 +670,21 @@ void WidebandMonitorDialog::attachTransport()
     qInfo() << "Wideband Monitor: attached to the" << (micron ? "Micron-TRX (band scope sweep)" : "ANAN P2 transport");
     m_frameConn = connect(static_cast<anan::P2Transport*>(t), &anan::P2Transport::widebandFrame,
                           this, &WidebandMonitorDialog::onFrame, Qt::QueuedConnection);
-    if (mt)
+    if (mt) {
         m_segConn = connect(mt, &micron::MicronTransport::micronWbSegment,
                             this, &WidebandMonitorDialog::onMicronSegment, Qt::QueuedConnection);
+        // Build 936: every pass's time in the status line.
+        m_statsConn = connect(mt, &micron::MicronTransport::micronWbSweepStats, this,
+            [this](int parts, int ms, int stale, int early, int restarts) {
+                if (!m_micron || !m_enabled)
+                    return;
+                m_status->setText(QStringLiteral(
+                    "Sweep: %1 parts in %2 ms (%3 ms per part); frames left out: %4 of other "
+                    "settings, %5 too early; started again: %6")
+                    .arg(parts).arg(ms).arg(parts > 0 ? ms / parts : 0)
+                    .arg(stale).arg(early).arg(restarts));
+            }, Qt::QueuedConnection);
+    }
 }
 
 void WidebandMonitorDialog::applyMicronUi(bool micron)
@@ -721,6 +750,8 @@ void WidebandMonitorDialog::pushEnable(bool on)
         return;
     if (m_micron) {
         // Build 934: the band scope sweep over the part shown.
+        QMetaObject::invokeMethod(m_transport.data(), "setMicronSweepPanFeed", Qt::QueuedConnection,
+                                  Q_ARG(bool, m_panFeedBox->isChecked()));   // build 936
         QMetaObject::invokeMethod(m_transport.data(), "setMicronSweep", Qt::QueuedConnection,
                                   Q_ARG(bool, on), Q_ARG(double, m_view->viewLoHz()),
                                   Q_ARG(double, m_view->viewHiHz()),

@@ -187,6 +187,13 @@ void MicronTransport::setMicronSweep(bool on, double loHz, double hiHz, int peri
     m_usb->setBs0Period(m_sweepPeriod);
     m_sweepIdx = 0;
     sweepTune();
+    // Build 936: a new pass (the statistics count from here).
+    if (wasOn)
+        ++m_sweepRestarts;
+    else
+        m_sweepRestarts = 0;
+    m_sweepPassStartMs = MicronUsb::monoMs();
+    m_sweepStale = m_sweepEarly = 0;
     if (!wasOn)
         qCInfo(lcHl2).noquote() << "Micron-TRX: WB sweep on," << m_sweepLo / 1e6 << "-" << m_sweepHi / 1e6 << "MHz,"
                                 << m_sweepParts.size() << "parts, period" << MicronUsb::bs0PeriodMs(m_sweepPeriod)
@@ -257,7 +264,16 @@ void MicronTransport::sweepFollowScope()
     if (buildSweepParts()) {
         m_sweepIdx = 0;
         sweepTune();
+        ++m_sweepRestarts;   // build 936
+        m_sweepPassStartMs = MicronUsb::monoMs();
+        qCInfo(lcHl2) << "Micron-TRX: WB sweep started again from the panadapter's centre" << m_scopeHz
+                      << "Hz," << m_sweepParts.size() << "parts";
     }
+}
+
+void MicronTransport::setMicronSweepPanFeed(bool on)
+{
+    m_sweepFeedPan = on;
 }
 
 void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, int rate, qint64 timeMs)
@@ -269,10 +285,14 @@ void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, 
     const SweepPart& part = m_sweepParts[m_sweepIdx];
     // Only frames of this part's settings (MicronUsb marks every frame with
     // the settings the device reported), and not sooner than the settle time.
-    if (rate != kRate || centerHz != part.centerHz || db.size() != static_cast<std::size_t>(n))
+    if (rate != kRate || centerHz != part.centerHz || db.size() != static_cast<std::size_t>(n)) {
+        ++m_sweepStale;   // build 936
         return;
-    if (timeMs - m_sweepTunedMs < m_sweepSettleMs)
+    }
+    if (timeMs - m_sweepTunedMs < m_sweepSettleMs) {
+        ++m_sweepEarly;   // build 936
         return;
+    }
     {
         // Build 935: a frame that holds the whole band the panadapter's band
         // scope would give (its centre / rate as last asked for) goes to the
@@ -282,7 +302,7 @@ void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, 
         const double wLo = std::max(0.0, static_cast<double>(m_scopeHz) - want / 2.0);
         const double wHi = std::min(kSweepNyquistHz, static_cast<double>(m_scopeHz) + want / 2.0);
         const double c = static_cast<double>(centerHz);
-        if (m_scopeHz > 0 && c - span / 2.0 <= wLo + 1.0 && c + span / 2.0 >= wHi - 1.0)
+        if (m_sweepFeedPan && m_scopeHz > 0 && c - span / 2.0 <= wLo + 1.0 && c + span / 2.0 >= wHi - 1.0)
             emit micronScopeFrame(QList<float>(db.begin(), db.end()), c, span, rate);
     }
     if (m_sweepAcc.size() != static_cast<std::size_t>(n))
@@ -312,6 +332,22 @@ void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, 
         m_sweepIdx = 0;
     sweepTune();   // the next part first: the device retunes while the window draws
     emit micronWbSegment(out, firstHz, binw, sweepEnd);
+    if (sweepEnd) {
+        // Build 936: how the pass went (the window shows it; the log every 10 s).
+        const qint64 now = MicronUsb::monoMs();
+        const int ms = static_cast<int>(now - m_sweepPassStartMs);
+        const int parts = static_cast<int>(m_sweepParts.size());
+        emit micronWbSweepStats(parts, ms, m_sweepStale, m_sweepEarly, m_sweepRestarts);
+        if (now - m_sweepStatsLogMs >= 10000) {
+            m_sweepStatsLogMs = now;
+            qCInfo(lcHl2) << "Micron-TRX: WB sweep pass," << parts << "parts in" << ms << "ms ("
+                          << (parts > 0 ? ms / parts : 0) << "ms per part ), frames left out:"
+                          << m_sweepStale << "of other settings," << m_sweepEarly
+                          << "too early; started again" << m_sweepRestarts << "times";
+        }
+        m_sweepPassStartMs = now;
+        m_sweepStale = m_sweepEarly = m_sweepRestarts = 0;
+    }
 }
 
 void MicronTransport::setWbBypass(int adcMask)

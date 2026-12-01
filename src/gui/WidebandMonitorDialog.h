@@ -116,6 +116,8 @@ private:
     QSpinBox* m_settleSpin = nullptr;
     QSpinBox* m_framesSpin = nullptr;
     QSpinBox* m_cutSpin = nullptr;
+    QCheckBox* m_panFeedBox = nullptr;   // build 936
+    QMetaObject::Connection m_statsConn;
     std::vector<float> m_mPow;            // the range, power per 375 Hz bin (-1: none yet)
     std::vector<float> m_mDb;
     int m_mSegments = 0;

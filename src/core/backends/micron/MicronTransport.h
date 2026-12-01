@@ -87,6 +87,9 @@ public:
     // The WB window's calls by name: on the Micron the BPF bypass is UCP 38
     // (any mask but 0 = on); the ANAN's wideband stream does not exist there.
     Q_INVOKABLE void setWbBypass(int adcMask);
+    // Build 936: whether the sweep's frame holding the panadapter's band goes
+    // to the panadapter (build 935); the WB window's "Pan" box.
+    Q_INVOKABLE void setMicronSweepPanFeed(bool on);
     Q_INVOKABLE void setWideband(int adcMask, int updateMs);
 
     [[nodiscard]] std::uint32_t heldReceiverMask() const noexcept override;
@@ -140,6 +143,10 @@ signals:
     // protocol 3.2), the first bin's frequency, the bin width; sweepEnd: the
     // last part of the range (the next one starts it again).
     void micronWbSegment(const QList<float>& dbfs, double firstBinHz, double binHz, bool sweepEnd);
+    // Build 936 (operator, 1.12: "the sweep seems slower now"): one pass --
+    // its parts, how long it took, the frames left out (of other settings /
+    // sooner than the settle time) and how often it started again.
+    void micronWbSweepStats(int parts, int ms, int staleFrames, int earlyFrames, int restarts);
 
 private:
     void drainRx0();
@@ -169,6 +176,12 @@ private:
         qint64 centerHz{0};                  // the band scope's centre for it
     };
     bool m_sweepOn{false};
+    bool m_sweepFeedPan{true};               // build 936
+    qint64 m_sweepPassStartMs{0};            // build 936: the pass statistics
+    int m_sweepStale{0};
+    int m_sweepEarly{0};
+    int m_sweepRestarts{0};
+    qint64 m_sweepStatsLogMs{0};
     std::vector<SweepPart> m_sweepParts;
     std::size_t m_sweepIdx{0};
     int m_sweepPeriod{2};
