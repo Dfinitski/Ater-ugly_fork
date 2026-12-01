@@ -30,11 +30,12 @@ class TciClient;
 //                                  so cw_msg:call (one argument) can still
 //                                  correct it, as Thetis' UpdatePendingCallsign;
 //   callsign_send:call          -- when the callsign is out (lower case);
-//   cw_terminal:trx,state       -- the transmitter stays up after the text
-//                                  (TCI PTT held, as Thetis' TCIPTT);
+//   cw_terminal:trx,state       -- terminal mode (build 922: no TCI PTT is
+//                                  held -- it was the voice transmitter, the
+//                                  microphone on the air with the CW);
 //   cw_macros_empty:trx         -- terminal mode: the last character starts;
-//   cw_macros_delay:ms          -- TCI PTT that long before the first element
-//                                  (Thetis: CWX PTT delay);
+//   cw_macros_delay:ms          -- stored and answered; build 922: not applied,
+//                                  the keyer's own RF Delay is the lead;
 //   keyer:trx,state,duration    -- the release at press + duration (Thetis'
 //                                  scheduler), a 3 s watchdog on a press;
 //   cw_macros_stop              -- everything stops.
