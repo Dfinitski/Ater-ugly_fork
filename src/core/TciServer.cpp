@@ -2636,7 +2636,13 @@ void TciServer::handleAnanSplitRequest(TciClient* client, const TciProtocol::Spl
             broadcast(still ? on : off);
             return;
         }
-        target = rx;
+        // Build 919: VFO B being the receiver itself (receiver 2, Thetis'
+        // one split), the TX goes back to receiver 1.
+        target = b == rx ? m_model->slice(0) : rx;
+        if (!target) {
+            broadcast(on);
+            return;
+        }
     }
     qCInfo(lcCat).noquote() << "TCI: split_enable trx" << trx << (request.enabled ? "on" : "off")
                             << "-- TX onto" << sliceTag(target->sliceId());

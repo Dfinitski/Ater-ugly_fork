@@ -377,8 +377,18 @@ SliceModel* TciProtocol::ananSplitTxSlice(RadioModel* model, const SliceModel* r
     if (id == 0) {
         if (SliceModel* rx2 = usable(1))
             return rx2;                 // VFO B of trx 0 (build 910)
+        return sub;
     }
-    return sub;
+    if (sub)
+        return sub;
+    // Build 919 (operator, 30.11: "no split comes on, and slice B's TX is not
+    // lit" after split_enable:1,true): Thetis' split is one switch for both
+    // receivers (handleSplitEnableMessage: rx 0 or 1 -> VFOSplit), with VFO B
+    // receiver 2's frequency -- so for receiver 2 without a sub receiver of
+    // its own, split is the transmitter on receiver 2 itself.
+    if (id == 1)
+        return usable(1);
+    return nullptr;
 }
 
 bool TciProtocol::ananSplitOn(RadioModel* model, const SliceModel* rxSlice, bool splitRequested)

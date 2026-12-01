@@ -88,7 +88,8 @@ public:
     // TCI receiver (its VFO B): its own SPLIT VFO (A' / B', slice 6 / 7) when
     // that holds TX; else for receiver 1 the receiver 2 slice (VFO B of trx 0
     // is receiver 2, build 910; Thetis: split with RX2 on transmits on VFO
-    // B's frequency); else its SPLIT VFO; null: none.
+    // B's frequency); else its SPLIT VFO; build 919: for receiver 2 without
+    // one, receiver 2 itself (Thetis' split is one for both); null: none.
     static SliceModel* ananSplitTxSlice(RadioModel* model, const SliceModel* rxSlice);
     // Split on for this receiver: the TX on its VFO B -- its own SPLIT VFO
     // always counts, receiver 2 only after a TCI split_enable (splitRequested).
