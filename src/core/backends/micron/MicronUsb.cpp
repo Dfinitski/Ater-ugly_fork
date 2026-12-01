@@ -386,6 +386,18 @@ bool MicronUsb::open(QString* info)
     m_rx0PacketsTotal = 0;
     m_rxBytesTotal = 0;
     m_seqLostTotal = 0;
+    // Build 938: RX1 off, the USB sizes as initDevice set them (MicronSDR's).
+    {
+        QMutexLocker lock(&m_ctrlMutex);
+        m_rx1On = false;
+    }
+    m_echoRx1Freq = -1;
+    m_echoRx1Rate = -1;
+    m_rx1LastSeq = -1;
+    m_rx1SeqLostTotal = 0;
+    m_usbXferReq = 0;
+    m_readChunk = static_cast<int>(kReadChunk);
+    disarmRx1Capture();
     {
         QMutexLocker lock(&m_ftMutex);
         m_hDev = h;
@@ -442,7 +454,10 @@ void MicronUsb::sendScp(bool rx0)
     std::memcpy(pkt, kPreamble, 8);
     std::memcpy(pkt + 8, "SCP", 3);
     pkt[11] = rx0 ? 1 : 0;        // RX0 enable
-    pkt[12] = 0;                  // RX1: a later element
+    {
+        QMutexLocker lock(&m_ctrlMutex);
+        pkt[12] = (rx0 && m_rx1On) ? 1 : 0;   // build 938: RX1 for the WB window
+    }
     pkt[13] = rx0 ? 1 : 0;        // BS0 enable (the band scope for the panorama)
     pkt[14] = 0;                  // TX0: a later element
     pkt[15] = 0;                  // CDC (the codec): a later element
@@ -463,6 +478,10 @@ void MicronUsb::sendUcp()
         putBe32(m_ctrl + UCP_BS0_FREQ, static_cast<quint32>(m_bs0Freq));
         m_ctrl[UCP_BS0_RATE] = static_cast<unsigned char>(m_bs0Rate);
         m_ctrl[UCP_BS0_PERIOD] = static_cast<unsigned char>(m_bs0Period);
+        if (m_rx1On) {   // build 938: RX1 for the WB window
+            putBe32(m_ctrl + UCP_RX1_FREQ, static_cast<quint32>(m_rx1Freq));
+            m_ctrl[UCP_RX1_RATE] = static_cast<unsigned char>(m_rx1Rate);
+        }
         if (m_attSet) {
             m_ctrl[UCP_ATT] = static_cast<unsigned char>(std::clamp(m_attDb, 0, 31));
             m_ctrl[UCP_LNA] = m_lnaOn ? 1 : 0;
@@ -610,7 +629,7 @@ void MicronUsb::linkLost()
 
 void MicronUsb::run()
 {
-    std::vector<unsigned char> chunk(kReadChunk);
+    std::vector<unsigned char> chunk(65536);   // build 938: up to the largest read size
     QElapsedTimer statTimer;
     statTimer.start();
     QElapsedTimer linkTimer;      // since the last data from the device
@@ -619,8 +638,16 @@ void MicronUsb::run()
     while (m_running && m_hDev) {
         // Blocking read: returns when kReadChunk bytes are in or after the
         // read timeout (100 ms).
+        // Build 938: a new USB request / read size (RX1 for the WB window),
+        // set here, on the thread that reads.
+        if (const int x = m_usbXferReq.exchange(0); x > 0) {
+            m_ftSetUSBParameters(m_hDev, static_cast<quint32>(x), 1024);
+            m_readChunk.store(x);
+            qCInfo(lcHl2) << "MicronUsb: USB transfer / read size" << x << "bytes";
+        }
         quint32 got = 0;
-        const FT_STATUS st = m_ftRead(m_hDev, chunk.data(), kReadChunk, &got);
+        const FT_STATUS st = m_ftRead(m_hDev, chunk.data(),
+                                      static_cast<quint32>(m_readChunk.load()), &got);
         if (st != FT_OK) {
             qCWarning(lcHl2) << "MicronUsb: FT_Read failed, status" << st;
             QThread::msleep(100);
@@ -701,7 +728,9 @@ void MicronUsb::parse()
             onUcp(p);
         else if (!std::memcmp(p + 8, "BS0", 3))
             onBs0(p);
-        // RX1, CDC: later elements (skipped by their size)
+        else if (!std::memcmp(p + 8, "RX1", 3))
+            onRx1(p);             // build 938: the WB window's captures
+        // CDC: a later element (skipped by its size)
 
         pos += static_cast<std::size_t>(size);
     }
@@ -839,8 +868,136 @@ void MicronUsb::onBs0(const unsigned char* p)
     ++m_stBs0Frames;
 }
 
+void MicronUsb::onRx1(const unsigned char* p)
+{
+    const int seq = p[11];
+    if (m_rx1LastSeq >= 0 && seq != ((m_rx1LastSeq + 1) & 0xFF))
+        ++m_rx1SeqLostTotal;
+    m_rx1LastSeq = seq;
+    if (!m_capArmedFlag.load(std::memory_order_acquire))
+        return;
+    bool done = false;
+    {
+        QMutexLocker lock(&m_capMutex);
+        if (!m_capArmed)
+            return;
+        if (m_capWaitEcho && (m_echoRx1Freq != m_capFreq || m_echoRx1Rate != m_capRate))
+            return;               // the device does not run the new settings yet
+        int k = 0;
+        if (m_capSkipped < m_capSettle) {
+            k = std::min(kRxSamplesPerPacket, m_capSettle - m_capSkipped);
+            m_capSkipped += k;
+        }
+        const unsigned char* d = p + 16 + 6 * k;
+        for (; k < kRxSamplesPerPacket && static_cast<int>(m_capI.size()) < m_capCount; ++k, d += 6) {
+            const qint32 i = static_cast<qint32>((static_cast<quint32>(d[0]) << 24)
+                                                 | (static_cast<quint32>(d[1]) << 16)
+                                                 | (static_cast<quint32>(d[2]) << 8)) >> 8;
+            const qint32 q = static_cast<qint32>((static_cast<quint32>(d[3]) << 24)
+                                                 | (static_cast<quint32>(d[4]) << 16)
+                                                 | (static_cast<quint32>(d[5]) << 8)) >> 8;
+            m_capI.push_back(static_cast<float>(i) * kRxScale);
+            m_capQ.push_back(static_cast<float>(q) * kRxScale);
+        }
+        if (static_cast<int>(m_capI.size()) >= m_capCount) {
+            m_capArmed = false;
+            m_capArmedFlag.store(false, std::memory_order_release);
+            m_capReady = true;
+            done = true;
+        }
+    }
+    if (done)
+        emit rx1Captured();
+}
+
+void MicronUsb::setRx1(bool on, int rate)
+{
+    rate = std::clamp(rate, 0, BS0_RATES - 1);
+    bool scp = false;
+    {
+        QMutexLocker lock(&m_ctrlMutex);
+        if (m_rx1On == on && m_rx1Rate == rate)
+            return;
+        scp = m_rx1On != on;
+        m_rx1On = on;
+        m_rx1Rate = rate;
+    }
+    qCInfo(lcHl2) << "MicronUsb: RX1" << (on ? "on," : "off,") << bs0SpanHz(rate) / 1000 << "kHz";
+    if (m_hDev) {
+        sendUcp();                // the rate first
+        if (scp)
+            sendScp(true);
+    }
+}
+
+void MicronUsb::setRx1Freq(qint64 hz)
+{
+    if (hz < 0 || hz > 0xFFFFFFFFLL)
+        return;
+    {
+        QMutexLocker lock(&m_ctrlMutex);
+        if (m_rx1Freq == hz)
+            return;
+        m_rx1Freq = hz;
+    }
+    if (m_hDev)
+        sendUcp();
+}
+
+void MicronUsb::setUsbTransfer(int bytes)
+{
+    m_usbXferReq.store(std::clamp(bytes, 1024, 65536));
+}
+
+void MicronUsb::armRx1Capture(qint64 freqHz, int rate, int settle, int count, bool waitEcho)
+{
+    QMutexLocker lock(&m_capMutex);
+    m_capFreq = freqHz;
+    m_capRate = rate;
+    m_capSettle = std::max(0, settle);
+    m_capSkipped = 0;
+    m_capCount = std::max(1, count);
+    m_capWaitEcho = waitEcho;
+    m_capI.clear();
+    m_capQ.clear();
+    m_capI.reserve(static_cast<std::size_t>(m_capCount));
+    m_capQ.reserve(static_cast<std::size_t>(m_capCount));
+    m_capReady = false;
+    m_capArmed = true;
+    m_capArmedFlag.store(true, std::memory_order_release);
+}
+
+void MicronUsb::disarmRx1Capture()
+{
+    QMutexLocker lock(&m_capMutex);
+    m_capArmed = false;
+    m_capReady = false;
+    m_capArmedFlag.store(false, std::memory_order_release);
+}
+
+bool MicronUsb::takeRx1Capture(std::vector<float>& i, std::vector<float>& q, qint64* freqHz)
+{
+    QMutexLocker lock(&m_capMutex);
+    if (!m_capReady)
+        return false;
+    m_capReady = false;
+    i.swap(m_capI);
+    q.swap(m_capQ);
+    m_capI.clear();
+    m_capQ.clear();
+    if (freqHz)
+        *freqHz = m_capFreq;
+    return true;
+}
+
 void MicronUsb::onUcp(const unsigned char* p)
 {
+    // Build 938: the RX1 settings the device really uses.
+    m_echoRx1Freq = (static_cast<qint64>(p[UCP_RX1_FREQ]) << 24)
+                  | (static_cast<qint64>(p[UCP_RX1_FREQ + 1]) << 16)
+                  | (static_cast<qint64>(p[UCP_RX1_FREQ + 2]) << 8)
+                  | static_cast<qint64>(p[UCP_RX1_FREQ + 3]);
+    m_echoRx1Rate = p[UCP_RX1_RATE];
     // The band scope settings the device really uses.
     const qint64 f = (static_cast<qint64>(p[UCP_BS0_FREQ]) << 24)
                    | (static_cast<qint64>(p[UCP_BS0_FREQ + 1]) << 16)

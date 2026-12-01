@@ -100,6 +100,7 @@ private:
     // MicronSDR branch, build 934 (operator, 30.11): on the Micron the window
     // is put together from band scope parts (MicronTransport::setMicronSweep).
     void applyMicronUi(bool micron);
+    void applySourceUi();   // build 938
     void onMicronSegment(const QList<float>& dbfs, double firstBinHz, double binHz, bool sweepEnd);
     void saveSettings();
 
@@ -118,6 +119,19 @@ private:
     QSpinBox* m_cutSpin = nullptr;
     QCheckBox* m_panFeedBox = nullptr;   // build 936
     QMetaObject::Connection m_statsConn;
+    // Build 938: the source (RX1 / BS0) and RX1's fields.
+    QComboBox* m_sourceCombo = nullptr;
+    QWidget* m_bs0Box = nullptr;
+    QWidget* m_rx1Box = nullptr;
+    QComboBox* m_rx1RateCombo = nullptr;
+    QComboBox* m_rx1FftCombo = nullptr;
+    QSpinBox* m_rx1SettleSpin = nullptr;
+    QSpinBox* m_rx1AvgSpin = nullptr;
+    QSpinBox* m_rx1CutSpin = nullptr;
+    QComboBox* m_rx1UsbCombo = nullptr;
+    QCheckBox* m_rx1EchoBox = nullptr;
+    QCheckBox* m_rx1InvertBox = nullptr;
+    QMetaObject::Connection m_rx1StatsConn;
     std::vector<float> m_mPow;            // the range, power per 375 Hz bin (-1: none yet)
     std::vector<float> m_mDb;
     int m_mSegments = 0;

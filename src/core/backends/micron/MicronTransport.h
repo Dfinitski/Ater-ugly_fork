@@ -90,6 +90,20 @@ public:
     // Build 936: whether the sweep's frame holding the panadapter's band goes
     // to the panadapter (build 935); the WB window's "Pan" box.
     Q_INVOKABLE void setMicronSweepPanFeed(bool on);
+    // Build 938 (operator, 1.12: "the main panorama is slow and not averaged
+    // during the sweep; leave the main receiver alone, take the second one at
+    // 1536 kHz for WB, the FFT is ours then"): the WB window from RX1. The
+    // band scope and RX0 are not touched -- the panadapter goes on as it is.
+    // RX1 is tuned from part to part of [loHz, hiHz] (each 1 / rate wide less
+    // the edge cut), `settle` samples dropped after the device reports the
+    // new frequency, then avg x fftSize samples taken, windowed (Blackman-
+    // Harris), FFT'd and averaged in power; the parts go out on
+    // micronWbSegment as in the band scope sweep. rate: code 0..5 (5 =
+    // 1536 kHz); usbXfer: MicronUsb::setUsbTransfer while it runs; flags: bit
+    // 0 = wait for the device's echo of the frequency, bit 1 = the spectrum
+    // reversed. I/O thread (queued from the window).
+    Q_INVOKABLE void setMicronWbRx1(bool on, double loHz, double hiHz, int rate, int fftSize,
+                                    int settle, int avg, int cutPct, int usbXfer, int flags);
     Q_INVOKABLE void setWideband(int adcMask, int updateMs);
 
     [[nodiscard]] std::uint32_t heldReceiverMask() const noexcept override;
@@ -147,6 +161,10 @@ signals:
     // its parts, how long it took, the frames left out (of other settings /
     // sooner than the settle time) and how often it started again.
     void micronWbSweepStats(int parts, int ms, int staleFrames, int earlyFrames, int restarts);
+    // Build 938: one RX1 pass -- its parts, time, the RX1 packets lost on the
+    // way (sequence gaps) and the parts taken again after 500 ms without a
+    // capture.
+    void micronWbRx1Stats(int parts, int ms, int lostPackets, int timeouts);
 
 private:
     void drainRx0();
@@ -154,6 +172,9 @@ private:
     void onUsbLinkState(bool up, const QString& info);
     void publishCounters();
     void sweepTune();                        // build 934: the band scope to the current part
+    void rx1Arm();                           // build 938: RX1 to the current part, a capture armed
+    void onRx1Captured();                    // build 938
+    void freeRx1Fft();
     bool buildSweepParts();                  // from m_sweepLo/Hi/CutPct and m_scopeHz
     void sweepFollowScope();                 // build 935: the panadapter's centre moved
     // One band scope frame during the sweep (centre as the device took it).
@@ -191,6 +212,28 @@ private:
     double m_sweepLo{0.0}, m_sweepHi{0.0};
     int m_sweepCutPct{0};
     std::uint32_t m_sweepAnchorHz{0};        // build 935: the centre the parts are counted from
+
+    // Build 938: the WB window from RX1.
+    bool m_rx1On{false};
+    int m_rx1Rate{5};
+    int m_rx1Fft{4096};
+    int m_rx1Settle{1024};
+    int m_rx1Avg{4};
+    bool m_rx1WaitEcho{true};
+    bool m_rx1Invert{false};
+    std::vector<SweepPart> m_rx1Parts;
+    std::size_t m_rx1Idx{0};
+    qint64 m_rx1ArmMs{0};
+    qint64 m_rx1PassStartMs{0};
+    quint64 m_rx1LostAtPass{0};
+    int m_rx1Timeouts{0};
+    qint64 m_rx1TimeoutLogMs{0};
+    std::vector<float> m_rx1I, m_rx1Q;
+    std::vector<double> m_rx1Win, m_rx1Pow;
+    void* m_fftIn{nullptr};                  // fftw_complex[m_fftN]
+    void* m_fftOut{nullptr};
+    void* m_fftPlan{nullptr};
+    int m_fftN{0};
     qint64 m_sweepTunedMs{0};
     int m_sweepGot{0};
     std::vector<double> m_sweepAcc;          // power, 4096 bins

@@ -111,6 +111,26 @@ public:
     // window's BPF Bypass). Until the first call the device's default stays.
     // Any thread.
     void setBpfBypass(bool on);
+
+    // Build 938 (operator, 1.12: "the main receiver is not touched at all;
+    // the WB window takes the second receiver at 1536 kHz and the FFT is ours
+    // then"): RX1 for the WB window. Any thread.
+    //   setRx1         SCP byte 12 (enable) and UCP 40 (rate code 0..5);
+    //   setRx1Freq     UCP 22..25;
+    //   setUsbTransfer the FTDI USB request size and the read size (bytes,
+    //                  1024 .. 65536; 1024 as MicronSDR), set by the reader
+    //                  thread at its next read -- RX1 at 1536 kHz is ~9.5 MB/s;
+    //   armRx1Capture  take `count` RX1 samples once the device reports
+    //                  freqHz / rate in its UCP (waitEcho; else at once), the
+    //                  first `settle` of them dropped; rx1Captured() then, and
+    //                  takeRx1Capture() hands them over (I, Q, 1.0 = 0 dBFS).
+    void setRx1(bool on, int rate);
+    void setRx1Freq(qint64 hz);
+    void setUsbTransfer(int bytes);
+    void armRx1Capture(qint64 freqHz, int rate, int settle, int count, bool waitEcho);
+    void disarmRx1Capture();
+    bool takeRx1Capture(std::vector<float>& i, std::vector<float>& q, qint64* freqHz);
+    quint64 rx1SeqLostTotal() const { return m_rx1SeqLostTotal.load(); }
     static int bs0SpanHz(int rate) { return 48000 << rate; }
     // The bins are in the FPGA scale: the noise floor at the same place at
     // every rate. True dBFS = value + bs0HonestOffsetDb(rate) (protocol: +3 * rate).
@@ -165,6 +185,7 @@ signals:
     void deviceInfo(QString text);          // after the first UCP (the firmware)
     void linkState(bool up, QString info);  // the connection lost (reader thread)
     void rx0Data();                         // RX0 samples went into the ring (reader thread)
+    void rx1Captured();                     // build 938: an RX1 capture is ready (reader thread)
 
 protected:
     void run() override;
@@ -217,6 +238,7 @@ private:
     void onRx0(const unsigned char* p);
     void onBs0(const unsigned char* p);
     void onUcp(const unsigned char* p);
+    void onRx1(const unsigned char* p);      // build 938
 
     std::vector<unsigned char> m_inBuf;   // reader thread only
 
@@ -235,6 +257,27 @@ private:
     bool m_bpfBypass{false};      // build 934: UCP 38
     bool m_bpfBypassSet{false};   // false: the device's default stays
     std::atomic<int> m_bs0SkipOnChange{1};   // build 934
+    // Build 938: RX1 (m_ctrlMutex) and its echo / capture.
+    bool m_rx1On{false};
+    int m_rx1Rate{5};
+    qint64 m_rx1Freq{0};
+    qint64 m_echoRx1Freq{-1};                // reader thread
+    int m_echoRx1Rate{-1};                   // reader thread
+    int m_rx1LastSeq{-1};                    // reader thread
+    std::atomic<quint64> m_rx1SeqLostTotal{0};
+    std::atomic<int> m_usbXferReq{0};        // 0: no change asked
+    std::atomic<int> m_readChunk{1024};
+    std::atomic<bool> m_capArmedFlag{false}; // the reader's quick test
+    QMutex m_capMutex;
+    bool m_capArmed{false};
+    bool m_capReady{false};
+    bool m_capWaitEcho{true};
+    qint64 m_capFreq{0};
+    int m_capRate{5};
+    int m_capSettle{0};
+    int m_capSkipped{0};
+    int m_capCount{0};
+    std::vector<float> m_capI, m_capQ;
     QString m_devInfo;            // "<description>   S/N <serial>"
     QString m_fw;                 // the firmware from the first UCP
 

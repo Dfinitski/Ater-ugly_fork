@@ -5,6 +5,10 @@
 
 #include "MicronUsb.h"
 
+#include "core/dsp/WdspChannel.h"
+
+#include <fftw3.h>
+
 #include "core/LogManager.h"
 
 #include <algorithm>
@@ -26,6 +30,8 @@ MicronTransport::MicronTransport(QObject* parent)
     // The reader thread posts; the slot runs where this object lives (the I/O
     // thread once Hl2Backend has moved it there).
     connect(m_usb, &MicronUsb::rx0Data, this, [this] { drainRx0(); }, Qt::QueuedConnection);
+    connect(m_usb, &MicronUsb::rx1Captured, this, [this] { onRx1Captured(); },
+            Qt::QueuedConnection);   // build 938
     connect(m_usb, &MicronUsb::linkState, this,
             [this](bool up, QString info) { onUsbLinkState(up, info); }, Qt::QueuedConnection);
     connect(m_usb, &MicronUsb::deviceInfo, this, [](QString text) {
@@ -39,6 +45,7 @@ MicronTransport::~MicronTransport()
 {
     delete m_usb;   // closes the device and joins its reader
     m_usb = nullptr;
+    freeRx1Fft();   // build 938
 }
 
 std::uint32_t MicronTransport::heldReceiverMask() const noexcept
@@ -63,6 +70,7 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_lastError.clear();
     m_up = false;
     m_sweepOn = false;   // build 934: a new session starts without the WB sweep
+    m_rx1On = false;     // build 938: nor the RX1 one (MicronUsb::open resets RX1)
     m_usb->setBs0SkipOnChange(1);
     m_rx0Hz = params.rxFrequencyHz;
     // Build 925: RX0 and the band scope start on the connect frequency, the
@@ -94,6 +102,7 @@ void MicronTransport::stop()
     }
     m_usb->close();
     m_sweepOn = false;   // build 934
+    m_rx1On = false;     // build 938
     if (m_up) {
         m_up = false;
         emit linkDown();
@@ -122,6 +131,19 @@ void MicronTransport::drainRx0()
     emit iqBlockReady(m_blocks[0]);
     emit iqBlocksReady(m_blocks);
     drainScope();
+    if (m_rx1On && MicronUsb::monoMs() - m_rx1ArmMs > 500) {
+        // Build 938: no capture in 500 ms (no echo of the frequency? RX1 not
+        // running?) -- the part is taken again; the window counts it.
+        ++m_rx1Timeouts;
+        const qint64 now = MicronUsb::monoMs();
+        if (now - m_rx1TimeoutLogMs >= 5000) {
+            m_rx1TimeoutLogMs = now;
+            qCWarning(lcHl2) << "Micron-TRX: WB RX1 - no capture in 500 ms at"
+                             << (m_rx1Idx < m_rx1Parts.size() ? m_rx1Parts[m_rx1Idx].centerHz : 0)
+                             << "Hz (the device's echo of the RX1 frequency / rate, RX1 packets?)";
+        }
+        rx1Arm();
+    }
     if (m_counterClock.isValid() && m_counterClock.elapsed() >= 1000) {
         m_counterClock.restart();
         publishCounters();
@@ -348,6 +370,188 @@ void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, 
         m_sweepPassStartMs = now;
         m_sweepStale = m_sweepEarly = m_sweepRestarts = 0;
     }
+}
+
+void MicronTransport::setMicronWbRx1(bool on, double loHz, double hiHz, int rate, int fftSize,
+                                     int settle, int avg, int cutPct, int usbXfer, int flags)
+{
+    if (!micronMode())
+        return;
+    if (!on) {
+        if (!m_rx1On)
+            return;
+        m_rx1On = false;
+        m_rx1Parts.clear();
+        m_usb->disarmRx1Capture();
+        m_usb->setRx1(false, m_rx1Rate);
+        m_usb->setUsbTransfer(1024);   // MicronSDR's, for RX0 alone
+        qCInfo(lcHl2) << "Micron-TRX: WB RX1 off";
+        return;
+    }
+    m_rx1Rate = std::clamp(rate, 0, MicronUsb::BS0_RATES - 1);
+    int n = 1024;
+    while (n < fftSize && n < 65536)
+        n <<= 1;
+    m_rx1Fft = n;
+    m_rx1Settle = std::clamp(settle, 0, 1 << 20);
+    m_rx1Avg = std::clamp(avg, 1, 64);
+    m_rx1WaitEcho = (flags & 1) != 0;
+    m_rx1Invert = (flags & 2) != 0;
+    // The parts: as the band scope sweep (build 934), at RX1's width, the
+    // centres on whole FFT bins from lo (the main receiver is not followed).
+    const double span = static_cast<double>(MicronUsb::bs0SpanHz(m_rx1Rate));
+    const double binw = span / m_rx1Fft;
+    const double lo = std::clamp(std::min(loHz, hiHz), 0.0, kSweepNyquistHz);
+    const double hi = std::clamp(std::max(loHz, hiHz), 0.0, kSweepNyquistHz);
+    double step = span * (1.0 - 2.0 * std::clamp(cutPct, 0, 40) / 100.0);
+    step = std::max(binw, std::round(step / binw) * binw);
+    if (!(hi > lo))
+        return;
+    std::vector<SweepPart> parts;
+    for (double a = lo; a < hi && parts.size() < 2000;) {
+        const double b = std::min(a + step, hi);
+        double c = std::clamp((a + b) / 2.0, span / 2.0, kSweepNyquistHz - span / 2.0);
+        c = std::round(c / binw) * binw;
+        parts.push_back(SweepPart{a, b, static_cast<qint64>(std::llround(c))});
+        a = b;
+    }
+    if (parts.empty())
+        return;
+    // The FFT: planned once per size (FFTW's planner under the process lock).
+    if (m_fftN != m_rx1Fft) {
+        freeRx1Fft();
+        auto lock = WdspChannel::fftwSetupLock();
+        m_fftIn = fftw_malloc(sizeof(fftw_complex) * static_cast<std::size_t>(m_rx1Fft));
+        m_fftOut = fftw_malloc(sizeof(fftw_complex) * static_cast<std::size_t>(m_rx1Fft));
+        m_fftPlan = fftw_plan_dft_1d(m_rx1Fft, static_cast<fftw_complex*>(m_fftIn),
+                                     static_cast<fftw_complex*>(m_fftOut), FFTW_FORWARD, FFTW_ESTIMATE);
+        m_fftN = m_rx1Fft;
+        // Blackman-Harris, 4 terms (as the band scope's FFT).
+        m_rx1Win.resize(static_cast<std::size_t>(m_rx1Fft));
+        constexpr double kPi = 3.14159265358979323846;
+        for (int k = 0; k < m_rx1Fft; ++k) {
+            const double x = 2.0 * kPi * k / m_rx1Fft;
+            m_rx1Win[static_cast<std::size_t>(k)] =
+                0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x);
+        }
+    }
+    m_rx1Parts = std::move(parts);
+    const bool wasOn = m_rx1On;
+    m_rx1On = true;
+    m_usb->setUsbTransfer(usbXfer);
+    m_usb->setRx1(true, m_rx1Rate);
+    m_rx1Idx = 0;
+    m_rx1PassStartMs = MicronUsb::monoMs();
+    m_rx1LostAtPass = m_usb->rx1SeqLostTotal();
+    m_rx1Timeouts = 0;
+    rx1Arm();
+    if (!wasOn)
+        qCInfo(lcHl2).noquote() << "Micron-TRX: WB RX1 on," << lo / 1e6 << "-" << hi / 1e6 << "MHz,"
+                                << m_rx1Parts.size() << "parts of" << span / 1000 << "kHz, FFT" << m_rx1Fft
+                                << "x" << m_rx1Avg << ", settle" << m_rx1Settle << "samples, USB" << usbXfer
+                                << "bytes, echo" << m_rx1WaitEcho << ", reversed" << m_rx1Invert;
+}
+
+void MicronTransport::rx1Arm()
+{
+    if (!m_rx1On || m_rx1Parts.empty())
+        return;
+    if (m_rx1Idx >= m_rx1Parts.size())
+        m_rx1Idx = 0;
+    const qint64 c = m_rx1Parts[m_rx1Idx].centerHz;
+    m_usb->setRx1Freq(c);
+    m_usb->armRx1Capture(c, m_rx1Rate, m_rx1Settle, m_rx1Fft * m_rx1Avg, m_rx1WaitEcho);
+    m_rx1ArmMs = MicronUsb::monoMs();
+}
+
+void MicronTransport::onRx1Captured()
+{
+    qint64 freq = 0;
+    if (!m_rx1On || !m_usb->takeRx1Capture(m_rx1I, m_rx1Q, &freq))
+        return;
+    if (m_rx1Idx >= m_rx1Parts.size() || freq != m_rx1Parts[m_rx1Idx].centerHz || !m_fftPlan)
+        return;
+    const SweepPart part = m_rx1Parts[m_rx1Idx];
+    // The next part first: the device retunes while this one is computed.
+    ++m_rx1Idx;
+    const bool sweepEnd = m_rx1Idx >= m_rx1Parts.size();
+    if (sweepEnd)
+        m_rx1Idx = 0;
+    rx1Arm();
+
+    const int n = m_fftN;
+    const std::size_t have = std::min(m_rx1I.size(), m_rx1Q.size());
+    const int blocks = static_cast<int>(have / static_cast<std::size_t>(n));
+    if (blocks < 1)
+        return;
+    m_rx1Pow.assign(static_cast<std::size_t>(n), 0.0);
+    auto* in = static_cast<fftw_complex*>(m_fftIn);
+    const auto* out = static_cast<const fftw_complex*>(m_fftOut);
+    double wsum = 0.0;
+    for (double w : m_rx1Win)
+        wsum += w;
+    for (int b = 0; b < blocks; ++b) {
+        const std::size_t o = static_cast<std::size_t>(b) * static_cast<std::size_t>(n);
+        for (int k = 0; k < n; ++k) {
+            const double w = m_rx1Win[static_cast<std::size_t>(k)];
+            in[k][0] = m_rx1I[o + static_cast<std::size_t>(k)] * w;
+            in[k][1] = m_rx1Q[o + static_cast<std::size_t>(k)] * w;
+        }
+        fftw_execute(static_cast<fftw_plan>(m_fftPlan));
+        // Bin j of the part (0 = lowest frequency): FFT bin j - n/2 (mod n).
+        for (int j = 0; j < n; ++j) {
+            const int f = (j + n / 2) & (n - 1);
+            const double re = out[f][0], im = out[f][1];
+            m_rx1Pow[static_cast<std::size_t>(j)] += re * re + im * im;
+        }
+    }
+    if (m_rx1Invert)
+        std::reverse(m_rx1Pow.begin(), m_rx1Pow.end());
+    // dBFS per bin: a full-scale tone (|I + jQ| = 1) reads 0 dB.
+    const double norm = 1.0 / (static_cast<double>(blocks) * wsum * wsum);
+    const double span = static_cast<double>(MicronUsb::bs0SpanHz(m_rx1Rate));
+    const double binw = span / n;
+    const double c = static_cast<double>(part.centerHz);
+    int j0 = static_cast<int>(std::ceil((part.lo - c) / binw - 1e-9)) + n / 2;
+    int j1 = static_cast<int>(std::ceil((part.hi - c) / binw - 1e-9)) + n / 2 - 1;
+    j0 = std::clamp(j0, 0, n - 1);
+    j1 = std::clamp(j1, j0, n - 1);
+    QList<float> outDb;
+    outDb.reserve(j1 - j0 + 1);
+    for (int j = j0; j <= j1; ++j)
+        outDb.append(static_cast<float>(10.0 * std::log10(m_rx1Pow[static_cast<std::size_t>(j)] * norm + 1e-30)));
+    emit micronWbSegment(outDb, c + (j0 - n / 2) * binw, binw, sweepEnd);
+    if (sweepEnd) {
+        const qint64 now = MicronUsb::monoMs();
+        const quint64 lost = m_usb->rx1SeqLostTotal();
+        const int parts = static_cast<int>(m_rx1Parts.size());
+        emit micronWbRx1Stats(parts, static_cast<int>(now - m_rx1PassStartMs),
+                              static_cast<int>(lost - m_rx1LostAtPass), m_rx1Timeouts);
+        if (now - m_sweepStatsLogMs >= 10000) {
+            m_sweepStatsLogMs = now;
+            qCInfo(lcHl2) << "Micron-TRX: WB RX1 pass," << parts << "parts in" << now - m_rx1PassStartMs
+                          << "ms, RX1 packets lost" << lost - m_rx1LostAtPass << ", parts taken again"
+                          << m_rx1Timeouts;
+        }
+        m_rx1PassStartMs = now;
+        m_rx1LostAtPass = lost;
+        m_rx1Timeouts = 0;
+    }
+}
+
+void MicronTransport::freeRx1Fft()
+{
+    if (!m_fftPlan && !m_fftIn && !m_fftOut)
+        return;
+    auto lock = WdspChannel::fftwSetupLock();
+    if (m_fftPlan)
+        fftw_destroy_plan(static_cast<fftw_plan>(m_fftPlan));
+    if (m_fftIn)
+        fftw_free(m_fftIn);
+    if (m_fftOut)
+        fftw_free(m_fftOut);
+    m_fftPlan = m_fftIn = m_fftOut = nullptr;
+    m_fftN = 0;
 }
 
 void MicronTransport::setWbBypass(int adcMask)
