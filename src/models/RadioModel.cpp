@@ -7001,7 +7001,9 @@ void RadioModel::onBackendSpectrumFrame(int panId, const QByteArray& frame,
     // rows without integrating them (RFC #5782). panId is the neutral index.
     const double panBandwidthMhz = m_backendPanBandwidthMhz.value(panId, 0.0);
     const double panCenterMhz = m_backendPanCenterMhz.value(panId, 0.0);
-    if (panBandwidthMhz > 0.0) {
+    // MicronSDR branch, build 930: a re-composed view (SpectrumCoverage::noRow)
+    // is no new observation -- no waterfall row.
+    if (panBandwidthMhz > 0.0 && !coverageIn.noRow) {
         // Row pacing (#4476): emit at the pan's waterfallLineDuration, advancing by the
         // interval so the rate does not quantise onto the frame grid. resolvePan(), not
         // panadapter(): the demo's pan is keyed by its claimed wire id (0x40000000), so

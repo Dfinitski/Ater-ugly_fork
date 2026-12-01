@@ -4586,9 +4586,11 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         m_micronRx0SentHz = 0;
         m_micronAcc.clear();
         m_micronAccN = 0;
-        m_micronAccRate = -1;
-        m_micronAvg.clear();
-        m_micronAvgRate = -1;
+        m_micronAccSpanHz = 0.0;
+        m_micronSm = MicronFrame();
+        for (MicronFrame& c : m_micronCache)
+            c = MicronFrame();
+        m_micronNoiseDb = -200.0f;
         if (micron)
             qCInfo(lcHl2) << "Micron-TRX: connecting over USB, serial" << request.serial;
     }
@@ -7166,12 +7168,135 @@ void Hl2Backend::pushMicronScope(const Receiver& r)
                               Q_ARG(std::uint32_t, hz), Q_ARG(int, m_micronScopeRate));
 }
 
+// Build 930 (operator, 30.11: "while zooming the panorama jerks, fills in
+// late and its redrawing is seen -- in MicronSDR it is absolutely smooth; look
+// how the panorama is done there and do the same"). MicronSDR's Panarama keeps
+// the band scope in ABSOLUTE frequencies and composes the picture for the view
+// at every redraw: zooming or dragging only resamples what is there, at once,
+// and nothing waits for a new frame. The same here (the widget takes frames
+// made for its view, so the backend composes one at every view change):
+//   - every frame updates the smoothed spectrum (the operator's FFT AVG) in
+//     the frame's own frequencies; a new centre or band scope rate moves /
+//     resamples the smoothed bins (the max of the bins they cover), it does
+//     not restart them (Panarama::smoothDeviceFrame);
+//   - the newest frame of every rate is kept (devCache): where the current
+//     frame does not reach (zooming out before the wider band scope's first
+//     frame), the view is filled from them, else from the noise floor -- no
+//     empty edges (Panarama::composeView);
+//   - a screen point is the MAXIMUM of the bins it touches: a narrow carrier
+//     is never lost, zoomed in a bin is a step (Panarama::sampleFrame);
+//   - every view change (zoom step, drag) composes and publishes the picture
+//     at once (emitPanState), with no waterfall row; the waterfall takes the
+//     frames themselves, a row per frame period.
+double Hl2Backend::micronDispOffDb(int rate, double spanHz) const
+{
+    // dBm as the ANAN's panadapter: the power in 500 Hz on the S-meter's
+    // reference. The bins are in the FPGA scale (protocol 3.2: true dBFS =
+    // value + 3 * rate), window BH4 with an ENBW of 2 bins; the ANAN's
+    // spectrum reads a tone kToneGainDb above its dBFS, the same here.
+    const double binHz = spanHz / micron::MicronUsb::BS0_BINS;
+    return 3.0 * rate + Hl2Spectrum::kToneGainDb + 10.0 * std::log10(500.0 / (2.0 * binHz))
+         + m_dbRef.offsetDb() + ananDisplayCalDb() - ananXvtrRxGainDb(0);
+}
+
+namespace {
+// The maximum of the bins [fa, fb] touches in a frame (bin j centred on
+// centre + (j - 2048) * bin width); false when the point's centre is outside.
+bool micronSampleMax(const std::vector<float>& db, double centerHz, double spanHz,
+                     double fa, double fb, float* val)
+{
+    const int n = static_cast<int>(db.size());
+    if (n <= 0 || !(spanHz > 0.0))
+        return false;
+    const double binw = spanHz / n;
+    const double ja = (fa - centerHz) / binw + n / 2 + 0.5;
+    const double jb = (fb - centerHz) / binw + n / 2 + 0.5;
+    const double jc = (ja + jb) / 2.0;
+    if (jc < 0.0 || jc >= n)
+        return false;
+    const int i0 = std::clamp(static_cast<int>(std::floor(ja)), 0, n - 1);
+    int i1 = std::clamp(static_cast<int>(std::ceil(jb)) - 1, 0, n - 1);
+    if (i1 < i0)
+        i1 = i0;
+    float m = db[static_cast<std::size_t>(i0)];
+    for (int i = i0 + 1; i <= i1; ++i)
+        m = std::max(m, db[static_cast<std::size_t>(i)]);
+    *val = m;
+    return true;
+}
+} // namespace
+
+void Hl2Backend::micronCompose(double f0, double f1, std::vector<float>& out) const
+{
+    constexpr std::size_t kOutBins = 4096;
+    out.resize(kOutBins);
+    const double w = (f1 - f0) / static_cast<double>(kOutBins);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    for (std::size_t i = 0; i < kOutBins; ++i) {
+        const double fa = f0 + static_cast<double>(i) * w;
+        const double fb = fa + w;
+        float v = 0.0f;
+        if (m_micronSm.valid && micronSampleMax(m_micronSm.db, m_micronSm.centerHz, m_micronSm.spanHz, fa, fb, &v)) {
+            out[i] = v;
+            continue;
+        }
+        bool done = false;
+        for (int rr = 0; rr < micron::MicronUsb::BS0_RATES && !done; ++rr) {
+            const MicronFrame& c = m_micronCache[rr];
+            if (!c.valid || rr == m_micronSm.rate || now - c.timeMs > 5000)
+                continue;   // MicronSDR: DEV_CACHE_MAX_AGE_MS
+            if (micronSampleMax(c.db, c.centerHz, c.spanHz, fa, fb, &v)) {
+                out[i] = v;
+                done = true;
+            }
+        }
+        if (!done)
+            out[i] = m_micronNoiseDb;
+    }
+}
+
+void Hl2Backend::micronPublishView(bool withRow)
+{
+    if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || !m_micronSm.valid)
+        return;
+    const Receiver& r = m_rx[0];
+    const auto* ids = m_ids.byDdc(0);
+    if (!ids || !r.dsp)
+        return;
+    const double vC = panCenterHz(r);
+    const double vW = panViewHz(r);
+    std::vector<float> out;
+    micronCompose(vC - vW / 2.0, vC + vW / 2.0, out);
+    SpectrumCoverage wf;
+    if (withRow && m_micronAccN > 0 && m_micronAcc.size() == static_cast<std::size_t>(micron::MicronUsb::BS0_BINS)) {
+        // The waterfall row: the power mean of the frames since the last row,
+        // the whole band scope with its true RF bounds.
+        const int n = micron::MicronUsb::BS0_BINS;
+        std::vector<float> row(static_cast<std::size_t>(n));
+        for (int j = 0; j < n; ++j)
+            row[static_cast<std::size_t>(j)] = static_cast<float>(
+                10.0 * std::log10(m_micronAcc[static_cast<std::size_t>(j)] / m_micronAccN + 1e-30));
+        const double binHz = m_micronAccSpanHz / n;
+        const double lowHz = m_micronAccCenterHz - (n / 2) * binHz;
+        wf.bins = floatBytes(row);
+        wf.lowMhz = lowHz / 1.0e6;
+        wf.highMhz = (lowHz + n * binHz) / 1.0e6;
+        if (!wf.valid())
+            wf = SpectrumCoverage();
+        std::fill(m_micronAcc.begin(), m_micronAcc.end(), 0.0);
+        m_micronAccN = 0;
+    }
+    if (!withRow)
+        wf.noRow = true;   // a view change: the picture only, no waterfall row
+    emit spectrumFrameReady(ids->uiNumber, floatBytes(out), wf);
+}
+
 void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate)
 {
     if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || !(spanHz > 0.0))
         return;
     constexpr int kBins = micron::MicronUsb::BS0_BINS;
-    if (db.size() != kBins)
+    if (db.size() != kBins || rate < 0 || rate >= micron::MicronUsb::BS0_RATES)
         return;
     const Receiver& r = m_rx[0];
     const auto* ids = m_ids.byDdc(0);
@@ -7184,157 +7309,101 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
     double cHz = centerHz;
     if (m_micronScopeSentHz != 0 && std::abs(centerHz - static_cast<double>(m_micronScopeSentHz)) < spanHz)
         cHz += m_micronScopeSentTrueHz - static_cast<double>(m_micronScopeSentHz);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
 
-    // The frames come every 25 ms (more than the panadapter's rate): their
-    // power is summed until one is published, at the pan's frame rate.
-    if (rate != m_micronAccRate || std::abs(cHz - m_micronAccCenterHz) > 0.5
+    // The frame in display dBm.
+    const double dispOff = micronDispOffDb(rate, spanHz);
+    MicronFrame f;
+    f.db.resize(static_cast<std::size_t>(kBins));
+    for (int j = 0; j < kBins; ++j)
+        f.db[static_cast<std::size_t>(j)] = static_cast<float>(db[j] + dispOff);
+    f.centerHz = cHz;
+    f.spanHz = spanHz;
+    f.rate = rate;
+    f.timeMs = now;
+    f.valid = true;
+    // The noise floor (MicronSDR's noise model: p30 + 4.48 dB of exponential
+    // noise) fills what no frame covers; it follows slowly (no flicker).
+    {
+        std::vector<float> tmp(f.db);
+        auto mid = tmp.begin() + kBins * 3 / 10;
+        std::nth_element(tmp.begin(), mid, tmp.end());
+        const float mean = *mid + 4.48f;
+        m_micronNoiseDb = m_micronNoiseDb < -199.0f ? mean : m_micronNoiseDb + 0.1f * (mean - m_micronNoiseDb);
+    }
+    m_micronCache[rate] = f;
+
+    // The waterfall row's frames (power, the whole band scope).
+    if (std::abs(cHz - m_micronAccCenterHz) > 0.5 || spanHz != m_micronAccSpanHz
         || m_micronAcc.size() != static_cast<std::size_t>(kBins)) {
         m_micronAcc.assign(static_cast<std::size_t>(kBins), 0.0);
         m_micronAccN = 0;
-        m_micronAccRate = rate;
         m_micronAccCenterHz = cHz;
+        m_micronAccSpanHz = spanHz;
     }
     for (int j = 0; j < kBins; ++j)
-        m_micronAcc[static_cast<std::size_t>(j)] += std::pow(10.0, 0.1 * static_cast<double>(db[j]));
+        m_micronAcc[static_cast<std::size_t>(j)] += std::pow(10.0, 0.1 * static_cast<double>(f.db[static_cast<std::size_t>(j)]));
     ++m_micronAccN;
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    // The smoothed spectrum (FFT AVG, as Hl2Spectrum: tau from the setting,
+    // alpha = 1 - exp(-dt / tau), power or with the weighted average dB), in
+    // the frame's frequencies. Every frame goes in.
+    const int tauMs = averageTimeMsForStep(r.panAverage);
+    const bool logAvg = r.panWeightedAverage;
+    if (tauMs <= 0 || !m_micronSm.valid || logAvg != m_micronAvgLog) {
+        m_micronSm = f;
+        m_micronAvgLog = logAvg;
+    } else {
+        if (m_micronSm.centerHz != f.centerHz || m_micronSm.spanHz != f.spanHz) {
+            // MicronSDR: the smoothed bins move to the new frame's frequencies
+            // (resampled when the rate changed: the max of the old bins each new
+            // one covers); bins without old data start from the new frame.
+            MicronFrame moved = f;
+            const double binNew = f.spanHz / kBins;
+            const double binOld = m_micronSm.spanHz / kBins;
+            for (int k = 0; k < kBins; ++k) {
+                const double fa = f.centerHz + (k - kBins / 2 - 0.5) * binNew;
+                const double ja = (fa - m_micronSm.centerHz) / binOld + kBins / 2 + 0.5;
+                const double jb = ja + binNew / binOld;
+                if (ja < 0.0 || jb > kBins)
+                    continue;
+                const int i0 = std::clamp(static_cast<int>(std::floor(ja)), 0, kBins - 1);
+                const int i1 = std::clamp(static_cast<int>(std::ceil(jb)) - 1, i0, kBins - 1);
+                float m = m_micronSm.db[static_cast<std::size_t>(i0)];
+                for (int i = i0 + 1; i <= i1; ++i)
+                    m = std::max(m, m_micronSm.db[static_cast<std::size_t>(i)]);
+                moved.db[static_cast<std::size_t>(k)] = m;
+            }
+            const qint64 smMs = m_micronSm.timeMs;
+            m_micronSm = std::move(moved);
+            m_micronSm.timeMs = smMs;   // then averaged with the frame, as below
+        }
+        {
+            const double dt = static_cast<double>(std::max<qint64>(1, now - m_micronSm.timeMs));
+            const double alpha = 1.0 - std::exp(-dt / tauMs);
+            for (int j = 0; j < kBins; ++j) {
+                float& a = m_micronSm.db[static_cast<std::size_t>(j)];
+                const float cur = f.db[static_cast<std::size_t>(j)];
+                if (logAvg) {
+                    a += static_cast<float>(alpha * (cur - a));
+                } else {
+                    const double pa = std::pow(10.0, 0.1 * a);
+                    const double pc = std::pow(10.0, 0.1 * cur);
+                    a = static_cast<float>(10.0 * std::log10(pa + alpha * (pc - pa) + 1e-30));
+                }
+            }
+        }
+        m_micronSm.rate = f.rate;
+        m_micronSm.timeMs = now;
+        m_micronSm.valid = true;
+    }
+
+    // Published at the pan's frame rate, with a waterfall row.
     const qint64 interval = 1000 / std::max(1, r.panFps);
     if (now - m_micronLastFrameMs < interval)
         return;
     m_micronLastFrameMs = now;
-
-    // dBm as the ANAN's panadapter: the power in 500 Hz on the S-meter's
-    // reference. The bins are in the FPGA scale (protocol 3.2: true dBFS =
-    // value + 3 * rate), window BH4 with an ENBW of 2 bins; the ANAN's
-    // spectrum reads a tone kToneGainDb above its dBFS, the same here.
-    const double binHz = spanHz / kBins;
-    const double dispOff = 3.0 * rate + Hl2Spectrum::kToneGainDb + 10.0 * std::log10(500.0 / (2.0 * binHz))
-                         + m_dbRef.offsetDb() + ananDisplayCalDb() - ananXvtrRxGainDb(0);
-    std::vector<float> frame(static_cast<std::size_t>(kBins));
-    for (int j = 0; j < kBins; ++j)
-        frame[static_cast<std::size_t>(j)] = static_cast<float>(
-            10.0 * std::log10(m_micronAcc[static_cast<std::size_t>(j)] / m_micronAccN + 1e-30) + dispOff);
-    std::fill(m_micronAcc.begin(), m_micronAcc.end(), 0.0);
-    m_micronAccN = 0;
-
-    // Build 928 (operator, 30.11: "there is no averaging of the panorama"):
-    // the operator's FFT AVG, as Hl2Spectrum does it for the ANAN -- a time
-    // constant (averageTimeMsForStep), alpha = 1 - exp(-dt / tau) per frame,
-    // in power or (weighted average) in dB. The panadapter takes the average,
-    // the waterfall the frame as it is (as on the ANAN).
-    std::vector<float> avgFrame = frame;
-    {
-        const int tauMs = averageTimeMsForStep(r.panAverage);
-        const bool logAvg = r.panWeightedAverage;
-        const bool fresh = tauMs <= 0 || rate != m_micronAvgRate || logAvg != m_micronAvgLog
-                        || m_micronAvg.size() != static_cast<std::size_t>(kBins);
-        if (!fresh && std::abs(cHz - m_micronAvgCenterHz) > 0.5) {
-            // The band scope's centre moved: the average goes with its
-            // frequencies (whole bins); the bins new to it start from this frame.
-            const long shift = std::lround((cHz - m_micronAvgCenterHz) / binHz);
-            if (std::abs(shift) >= kBins) {
-                m_micronAvg.clear();
-            } else if (shift != 0) {
-                std::vector<double> moved(static_cast<std::size_t>(kBins), -1.0);
-                for (int j = 0; j < kBins; ++j) {
-                    const long src = j + shift;
-                    if (src >= 0 && src < kBins)
-                        moved[static_cast<std::size_t>(j)] = m_micronAvg[static_cast<std::size_t>(src)];
-                }
-                for (int j = 0; j < kBins; ++j) {
-                    if (moved[static_cast<std::size_t>(j)] < 0.0 && !logAvg)
-                        moved[static_cast<std::size_t>(j)] = std::pow(10.0, 0.1 * frame[static_cast<std::size_t>(j)]);
-                    else if (moved[static_cast<std::size_t>(j)] < 0.0)
-                        moved[static_cast<std::size_t>(j)] = frame[static_cast<std::size_t>(j)] + 1000.0;
-                }
-                m_micronAvg.swap(moved);
-            }
-            m_micronAvgCenterHz = cHz;
-        }
-        if (fresh || m_micronAvg.size() != static_cast<std::size_t>(kBins)) {
-            // The dB average is kept 1000 dB up, so "-1" can mark a missing bin.
-            m_micronAvg.resize(static_cast<std::size_t>(kBins));
-            for (int j = 0; j < kBins; ++j)
-                m_micronAvg[static_cast<std::size_t>(j)] = logAvg
-                    ? frame[static_cast<std::size_t>(j)] + 1000.0
-                    : std::pow(10.0, 0.1 * frame[static_cast<std::size_t>(j)]);
-            m_micronAvgRate = rate;
-            m_micronAvgLog = logAvg;
-            m_micronAvgCenterHz = cHz;
-        } else {
-            const double dt = static_cast<double>(std::max<qint64>(1, now - m_micronAvgMs));
-            const double alpha = 1.0 - std::exp(-dt / tauMs);
-            for (int j = 0; j < kBins; ++j) {
-                double& a = m_micronAvg[static_cast<std::size_t>(j)];
-                const double cur = logAvg ? frame[static_cast<std::size_t>(j)] + 1000.0
-                                          : std::pow(10.0, 0.1 * frame[static_cast<std::size_t>(j)]);
-                a += alpha * (cur - a);
-            }
-        }
-        m_micronAvgMs = now;
-        if (tauMs > 0) {
-            for (int j = 0; j < kBins; ++j) {
-                const double a = m_micronAvg[static_cast<std::size_t>(j)];
-                avgFrame[static_cast<std::size_t>(j)] = static_cast<float>(
-                    logAvg ? a - 1000.0 : 10.0 * std::log10(a + 1e-30));
-            }
-        }
-    }
-
-    // The panadapter: kOutBins over the view (as the ANAN's), mean power when
-    // a point holds several band scope bins, linear between bins when fewer.
-    // Bin j's centre is at cHz + (j - 2048) * binHz.
-    constexpr std::size_t kOutBins = 4096;
-    const double vC = panCenterHz(r);
-    const double vW = panViewHz(r);
-    const double halfBins = kBins / 2.0;
-    const auto binPos = [cHz, binHz, halfBins](double f) { return (f - cHz) / binHz + halfBins; };
-    std::vector<float> out(kOutBins);
-    const double step = vW / static_cast<double>(kOutBins);
-    for (std::size_t o = 0; o < kOutBins; ++o) {
-        const double f0 = vC - vW / 2.0 + static_cast<double>(o) * step;
-        const double x0 = binPos(f0);
-        const double x1 = binPos(f0 + step);
-        if (x1 - x0 >= 1.0) {
-            const int j0 = std::max(0, static_cast<int>(std::floor(x0 + 0.5)));
-            const int j1 = std::min(kBins, std::max(j0 + 1, static_cast<int>(std::floor(x1 + 0.5))));
-            if (j1 <= j0) {
-                out[o] = -200.0f;
-                continue;
-            }
-            double sum = 0.0;
-            for (int j = j0; j < j1; ++j)
-                sum += std::pow(10.0, 0.1 * static_cast<double>(avgFrame[static_cast<std::size_t>(j)]));
-            out[o] = static_cast<float>(10.0 * std::log10(sum / (j1 - j0) + 1e-30));
-        } else {
-            const double xc = (x0 + x1) / 2.0;
-            if (xc < -0.5 || xc > kBins - 0.5) {
-                out[o] = -200.0f;
-                continue;
-            }
-            const double xcl = std::clamp(xc, 0.0, static_cast<double>(kBins - 1));
-            const int i0 = static_cast<int>(xcl);
-            const int i1 = std::min(i0 + 1, kBins - 1);
-            const double t = xcl - i0;
-            out[o] = static_cast<float>((1.0 - t) * avgFrame[static_cast<std::size_t>(i0)]
-                                        + t * avgFrame[static_cast<std::size_t>(i1)]);
-        }
-    }
-    // The waterfall: the band scope's frame, all of it (build 929), with its
-    // true RF bounds; the widget draws the view from it.
-    SpectrumCoverage wf;
-    {
-        const int keep = kBins;   // build 929: the whole frame (no edge crop on the Micron)
-        const int first = kBins / 2 - keep / 2;
-        std::vector<float> row(frame.begin() + first, frame.begin() + first + keep);
-        const double lowHz = cHz + (first - kBins / 2) * binHz;
-        wf.bins = floatBytes(row);
-        wf.lowMhz = lowHz / 1.0e6;
-        wf.highMhz = (lowHz + keep * binHz) / 1.0e6;
-        if (!wf.valid())
-            wf = SpectrumCoverage();
-    }
-    emit spectrumFrameReady(ids->uiNumber, floatBytes(out), wf);
+    micronPublishView(true);
 }
 
 void Hl2Backend::applyZoomFftSize(Receiver& r)
@@ -15337,9 +15406,15 @@ void Hl2Backend::emitPanState(int ddc)
         anan::AnanUiState::instance().sampleRateHz = micron::MicronUsb::bs0SpanHz(micron::MicronUsb::BS0_RATES - 1);
         pushMicronScope(*r);
     }
+    // (build 930: the picture for the new view goes out below, after the
+    // geometry, so the widget draws it in that view at once.)
     // Build 209: the VIEW centre, which may sit off the NCO (viewOffsetHz).
     emit panCenterBandwidthChanged(ids->panId, panCenterHz(*r) / 1.0e6,
                                    panViewHz(*r) / 1.0e6);
+    // MicronSDR branch, build 930: a zoom step or a drag composes the picture
+    // of the new view from what is there, at once (Panarama: every redraw).
+    if (m_micron.load(std::memory_order_relaxed) && ddc == 0)
+        micronPublishView(false);
 }
 
 void Hl2Backend::emitAllSliceState()

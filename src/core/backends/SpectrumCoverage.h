@@ -23,6 +23,10 @@ struct SpectrumCoverage {
     // the panadapter frame, e.g. the unaveraged FFT for the waterfall). The
     // producer leaves the bounds 0; RadioModel fills them from the pan geometry.
     bool viewportBounds = false;
+    // MicronSDR branch, build 930: the frame is a re-composition of the same
+    // data for a new view (a zoom / drag step), not a new observation -- the
+    // panadapter takes it, the waterfall makes no row of it.
+    bool noRow = false;
 
     bool empty() const { return bins.isEmpty() && lowMhz == 0 && highMhz == 0; }
     bool valid() const

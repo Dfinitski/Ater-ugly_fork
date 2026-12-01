@@ -967,19 +967,26 @@ private:
     double m_micronScopeSentTrueHz{0.0};       // the true RF of that centre
     mutable std::uint32_t m_micronRx0SentHz{0};
     qint64 m_micronLastFrameMs{0};             // the last panadapter frame published
-    std::vector<double> m_micronAcc;           // power sum of the band scope frames since
-    int m_micronAccN{0};                       // (the frames come at 25 ms, the pan's rate is lower)
-    double m_micronAccCenterHz{0.0};
-    int m_micronAccRate{-1};
-    // Build 928: the operator's FFT AVG on the band scope bins (as Hl2Spectrum:
-    // alpha = 1 - exp(-dt / tau), power or, with the weighted average, dB);
-    // the waterfall keeps the frame before it. A move of the band scope's
-    // centre shifts the average by whole bins; a new rate starts it afresh.
-    std::vector<double> m_micronAvg;
-    double m_micronAvgCenterHz{0.0};
-    int m_micronAvgRate{-1};
+    // Build 930 (Panarama of MicronSDR): the band scope in absolute
+    // frequencies -- the smoothed spectrum in its frame's frequencies, the
+    // newest frame of every rate (the edges), the noise floor (the rest); the
+    // view is composed from them at every view change and every frame.
+    struct MicronFrame {
+        std::vector<float> db;                 // 4096 bins, display dBm
+        double centerHz{0.0};
+        double spanHz{0.0};
+        int rate{-1};
+        qint64 timeMs{0};
+        bool valid{false};
+    };
+    MicronFrame m_micronSm;                    // smoothed (FFT AVG)
+    MicronFrame m_micronCache[6];              // newest frame of each rate
+    float m_micronNoiseDb{-200.0f};
     bool m_micronAvgLog{false};
-    qint64 m_micronAvgMs{0};
+    std::vector<double> m_micronAcc;           // the waterfall row: power sum of the frames
+    int m_micronAccN{0};
+    double m_micronAccCenterHz{0.0};
+    double m_micronAccSpanHz{0.0};
     // PA Level Calibration (ANAN Hardware page): see applyDrive().
     int ananPaCalPercent() const;
 public:
@@ -1462,6 +1469,9 @@ private:
     void micronFitScope(int ddc, Receiver& r, double viewHz);
     void pushMicronScope(const Receiver& r);
     void onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate);
+    [[nodiscard]] double micronDispOffDb(int rate, double spanHz) const;
+    void micronCompose(double f0, double f1, std::vector<float>& out) const;
+    void micronPublishView(bool withRow);
     // Build 326: CTUN OFF -- the NCO for the passband's middle (see Receiver::ctunOff).
     [[nodiscard]] double ctunNcoHz(const Receiver& r) const noexcept;
     // Re-centre a CTUN-off receiver after a filter / mode change; one pan state.
