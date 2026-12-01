@@ -15423,7 +15423,8 @@ void Hl2Backend::tciIqTap(std::size_t ddc, const std::vector<std::complex<float>
     // default, it negates Q). Build 222 sent the raw wire: every skimmer saw
     // the band mirrored about the centre, and with a dragged pan view it also
     // shifted the wrong way. Conjugate first, then move the view centre
-    // (NCO + viewOffsetHz = the dds TCI reports) to 0 Hz.
+    // (NCO + viewOffsetHz = the dds TCI reports) to 0 Hz. (Build 939: the
+    // offset is 0 now -- dds is the DDC since build 912; see emitPanState.)
     const double offset = m_tciIqOffsetHz[ddc].load(std::memory_order_relaxed);
     std::vector<std::complex<float>>& upright = t.upright;
     upright.resize(iq.size());
@@ -15467,8 +15468,17 @@ void Hl2Backend::emitPanState(int ddc)
     const auto* ids = m_ids.byDdc(ddc);
     if (!r || !ids)
         return;
+    // ANAN fork build 939 (operator, 1.12, a user's log: "our TCI problem is
+    // still there and it is tied to the zoom"). OUR ERROR, left by build 912:
+    // dds: became the DDC (NCO) frequency there, but the I/Q tap still moved
+    // the VIEW centre (NCO + viewOffsetHz, build 266's dds) to 0 Hz. Zoomed or
+    // dragged, the view centre is off the DDC by viewOffsetHz, so the client
+    // drew every signal that many Hz off -- and the offset changes with every
+    // zoom step around the mouse and every drag inside the captured band,
+    // with the DDC (and dds) standing still. The stream is now centred on the
+    // DDC, the dds it is reported with: no shift (only the conjugation).
     if (ddc >= 0 && ddc < static_cast<int>(kTciIqTaps))
-        m_tciIqOffsetHz[static_cast<std::size_t>(ddc)].store(viewOffsetHz(*r), std::memory_order_relaxed);
+        m_tciIqOffsetHz[static_cast<std::size_t>(ddc)].store(0.0, std::memory_order_relaxed);
     m_tciIqInRateHz.store(m_sampleRateHz, std::memory_order_relaxed);
     // The pan centre is the NCO, NOT the slice. This is the whole point of the
     // decoupling: the display describes where the receiver's window is, and the
