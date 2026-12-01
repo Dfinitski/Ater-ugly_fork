@@ -436,10 +436,10 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
                             QStringLiteral("Frames arriving sooner than this after the retune "
                                            "are not used either"));
         mlabel(QStringLiteral("Frames:"));
-        m_framesSpin = spin(QStringLiteral("MicronWbFrames"), 1, 20, 1, QString(),
+        m_framesSpin = spin(QStringLiteral("MicronWbFrames"), 1, 20, 2, QString(),
                             QStringLiteral("Frames averaged (power) for one 1536 kHz part"));
         mlabel(QStringLiteral("Edge cut:"));
-        m_cutSpin = spin(QStringLiteral("MicronWbCutPct"), 0, 40, 0, QStringLiteral(" %"),
+        m_cutSpin = spin(QStringLiteral("MicronWbCutPct"), 0, 40, 10, QStringLiteral(" %"),
                          QStringLiteral("Each part's edges left out, % of 1536 kHz per side "
                                         "(the parts then overlap)"));
         row->addWidget(m_micronBox);

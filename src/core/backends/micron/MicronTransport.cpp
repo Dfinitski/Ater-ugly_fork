@@ -15,6 +15,8 @@ namespace AetherSDR::micron {
 namespace {
 // The most samples drained into one block (the whole ring of MicronUsb).
 constexpr int kMaxDrain = 65536;
+// Build 934: the ADC's first Nyquist zone, 76.8 MHz clock (MRX / MNP firmware).
+constexpr double kSweepNyquistHz = 38.4e6;
 }
 
 MicronTransport::MicronTransport(QObject* parent)
@@ -170,30 +172,11 @@ void MicronTransport::setMicronSweep(bool on, double loHz, double hiHz, int peri
         qCInfo(lcHl2) << "Micron-TRX: WB sweep off";
         return;
     }
-    constexpr int kRate = MicronUsb::BS0_RATES - 1;   // 1536 kHz
-    const double span = static_cast<double>(MicronUsb::bs0SpanHz(kRate));
-    const double binw = span / MicronUsb::BS0_BINS;   // 375 Hz
-    // The ADC's first Nyquist zone: 76.8 MHz clock (MRX / MNP firmware).
-    constexpr double kNyquistHz = 38.4e6;
-    const double lo = std::clamp(std::min(loHz, hiHz), 0.0, kNyquistHz);
-    const double hi = std::clamp(std::max(loHz, hiHz), 0.0, kNyquistHz);
-    const double step = span * (1.0 - 2.0 * std::clamp(cutPct, 0, 40) / 100.0);
-    if (!(hi > lo) || !(step > binw))
+    m_sweepLo = std::clamp(std::min(loHz, hiHz), 0.0, kSweepNyquistHz);
+    m_sweepHi = std::clamp(std::max(loHz, hiHz), 0.0, kSweepNyquistHz);
+    m_sweepCutPct = std::clamp(cutPct, 0, 40);
+    if (!buildSweepParts())
         return;
-    // The parts tile [lo, hi]; each centre on the 375 Hz grid (the bins of
-    // all parts on one grid), inside [span / 2, Nyquist - span / 2] (no
-    // mirrored half below 0 Hz, nothing above the Nyquist frequency).
-    std::vector<SweepPart> parts;
-    for (double a = lo; a < hi && parts.size() < 200;) {
-        const double b = std::min(a + step, hi);
-        double c = std::clamp((a + b) / 2.0, span / 2.0, kNyquistHz - span / 2.0);
-        c = std::round(c / binw) * binw;
-        parts.push_back(SweepPart{a, b, static_cast<qint64>(std::llround(c))});
-        a = b;
-    }
-    if (parts.empty())
-        return;
-    m_sweepParts = std::move(parts);
     m_sweepPeriod = std::clamp(periodCode, 0, 2);
     m_sweepSkip = std::clamp(skipFrames, 0, 8);
     m_sweepSettleMs = std::clamp(settleMs, 0, 2000);
@@ -205,10 +188,52 @@ void MicronTransport::setMicronSweep(bool on, double loHz, double hiHz, int peri
     m_sweepIdx = 0;
     sweepTune();
     if (!wasOn)
-        qCInfo(lcHl2).noquote() << "Micron-TRX: WB sweep on," << lo / 1e6 << "-" << hi / 1e6 << "MHz,"
+        qCInfo(lcHl2).noquote() << "Micron-TRX: WB sweep on," << m_sweepLo / 1e6 << "-" << m_sweepHi / 1e6 << "MHz,"
                                 << m_sweepParts.size() << "parts, period" << MicronUsb::bs0PeriodMs(m_sweepPeriod)
                                 << "ms, skip" << m_sweepSkip << ", settle" << m_sweepSettleMs
                                 << "ms, frames" << m_sweepAvg;
+}
+
+bool MicronTransport::buildSweepParts()
+{
+    constexpr int kRate = MicronUsb::BS0_RATES - 1;   // 1536 kHz
+    const double span = static_cast<double>(MicronUsb::bs0SpanHz(kRate));
+    const double binw = span / MicronUsb::BS0_BINS;   // 375 Hz
+    const double lo = m_sweepLo;
+    const double hi = m_sweepHi;
+    // The step between the centres: the part less the edge cut, on whole bins.
+    double step = span * (1.0 - 2.0 * m_sweepCutPct / 100.0);
+    step = std::max(binw, std::round(step / binw) * binw);
+    if (!(hi > lo))
+        return false;
+    // Build 935 (operator, 30.11: "when the frame the panorama needs goes by,
+    // draw it on the panorama and the waterfall; the tuning centre may need
+    // to be synchronised"): the centres are counted from the panadapter's
+    // band scope centre, so one part is centred on it and its frames hold
+    // the whole band the panadapter asked for (sweepFrame passes them on).
+    // Part k: the band [A + (k - 1/2) step, A + (k + 1/2) step] within
+    // [lo, hi]; its centre A + k step, kept inside [span / 2, Nyquist -
+    // span / 2] (no mirrored half below 0 Hz, nothing above the Nyquist
+    // frequency) -- a part at an end still holds its band, which is never
+    // wider than the step.
+    const double anchor = m_scopeHz > 0 ? static_cast<double>(m_scopeHz) : lo + step / 2.0;
+    const long long kMin = static_cast<long long>(std::floor((lo - anchor) / step - 0.5)) + 1;
+    const long long kMax = static_cast<long long>(std::ceil((hi - anchor) / step + 0.5)) - 1;
+    std::vector<SweepPart> parts;
+    for (long long k = kMin; k <= kMax && parts.size() < 200; ++k) {
+        const double nominal = anchor + static_cast<double>(k) * step;
+        const double a = std::max(lo, nominal - step / 2.0);
+        const double b = std::min(hi, nominal + step / 2.0);
+        if (!(b > a))
+            continue;
+        const double c = std::clamp(nominal, span / 2.0, kSweepNyquistHz - span / 2.0);
+        parts.push_back(SweepPart{a, b, static_cast<qint64>(std::llround(c))});
+    }
+    if (parts.empty())
+        return false;
+    m_sweepParts = std::move(parts);
+    m_sweepAnchorHz = m_scopeHz;
+    return true;
 }
 
 void MicronTransport::sweepTune()
@@ -225,6 +250,16 @@ void MicronTransport::sweepTune()
     m_sweepAcc.assign(static_cast<std::size_t>(MicronUsb::BS0_BINS), 0.0);
 }
 
+void MicronTransport::sweepFollowScope()
+{
+    if (!m_sweepOn || m_scopeHz == m_sweepAnchorHz)
+        return;
+    if (buildSweepParts()) {
+        m_sweepIdx = 0;
+        sweepTune();
+    }
+}
+
 void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, int rate, qint64 timeMs)
 {
     constexpr int kRate = MicronUsb::BS0_RATES - 1;
@@ -238,6 +273,18 @@ void MicronTransport::sweepFrame(const std::vector<float>& db, qint64 centerHz, 
         return;
     if (timeMs - m_sweepTunedMs < m_sweepSettleMs)
         return;
+    {
+        // Build 935: a frame that holds the whole band the panadapter's band
+        // scope would give (its centre / rate as last asked for) goes to the
+        // panadapter and the waterfall too -- once a sweep, slowly, but live.
+        const double span = static_cast<double>(MicronUsb::bs0SpanHz(kRate));
+        const double want = static_cast<double>(MicronUsb::bs0SpanHz(m_scopeRate));
+        const double wLo = std::max(0.0, static_cast<double>(m_scopeHz) - want / 2.0);
+        const double wHi = std::min(kSweepNyquistHz, static_cast<double>(m_scopeHz) + want / 2.0);
+        const double c = static_cast<double>(centerHz);
+        if (m_scopeHz > 0 && c - span / 2.0 <= wLo + 1.0 && c + span / 2.0 >= wHi - 1.0)
+            emit micronScopeFrame(QList<float>(db.begin(), db.end()), c, span, rate);
+    }
     if (m_sweepAcc.size() != static_cast<std::size_t>(n))
         m_sweepAcc.assign(static_cast<std::size_t>(n), 0.0);
     for (int j = 0; j < n; ++j)
@@ -297,8 +344,12 @@ void MicronTransport::setMicronScope(std::uint32_t centerHz, int rate)
         return;
     m_scopeHz = centerHz;
     m_scopeRate = rate;
-    if (m_sweepOn)
-        return;   // build 934: kept for the end of the WB sweep
+    if (m_sweepOn) {
+        // Build 934: kept for the end of the WB sweep; build 935: the parts
+        // follow a new centre (one of them centred on it).
+        sweepFollowScope();
+        return;
+    }
     m_usb->setBs0(static_cast<qint64>(centerHz), rate);   // change-gated there
 }
 
@@ -345,8 +396,10 @@ void MicronTransport::setRxFrequencyHz(int rxIndex, std::uint32_t hz)
     // Build 925: receiver 1's "NCO" is the band scope's centre (RX0 is
     // setMicronRx0Hz).
     m_scopeHz = hz;
-    if (m_sweepOn)
-        return;   // build 934: kept for the end of the WB sweep
+    if (m_sweepOn) {
+        sweepFollowScope();   // build 934 / 935, as setMicronScope
+        return;
+    }
     m_usb->setBs0(static_cast<qint64>(hz), m_scopeRate);
 }
 

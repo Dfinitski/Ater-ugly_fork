@@ -147,6 +147,8 @@ private:
     void onUsbLinkState(bool up, const QString& info);
     void publishCounters();
     void sweepTune();                        // build 934: the band scope to the current part
+    bool buildSweepParts();                  // from m_sweepLo/Hi/CutPct and m_scopeHz
+    void sweepFollowScope();                 // build 935: the panadapter's centre moved
     // One band scope frame during the sweep (centre as the device took it).
     void sweepFrame(const std::vector<float>& db, qint64 centerHz, int rate, qint64 timeMs);
 
@@ -173,6 +175,9 @@ private:
     int m_sweepSkip{1};
     int m_sweepSettleMs{0};
     int m_sweepAvg{1};
+    double m_sweepLo{0.0}, m_sweepHi{0.0};
+    int m_sweepCutPct{0};
+    std::uint32_t m_sweepAnchorHz{0};        // build 935: the centre the parts are counted from
     qint64 m_sweepTunedMs{0};
     int m_sweepGot{0};
     std::vector<double> m_sweepAcc;          // power, 4096 bins
