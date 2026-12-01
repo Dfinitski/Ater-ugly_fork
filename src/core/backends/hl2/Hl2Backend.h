@@ -1470,8 +1470,9 @@ private:
     void pushMicronScope(const Receiver& r);
     void onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate);
     [[nodiscard]] double micronDispOffDb(int rate, double spanHz) const;
-    void micronCompose(double f0, double f1, std::vector<float>& out) const;
+    void micronCompose(double f0, double f1, std::size_t points, std::vector<float>& out) const;
     void micronPublishView(bool withRow);
+    void micronPublishFloor(double f0, double f1);   // build 931
     // Build 326: CTUN OFF -- the NCO for the passband's middle (see Receiver::ctunOff).
     [[nodiscard]] double ctunNcoHz(const Receiver& r) const noexcept;
     // Re-centre a CTUN-off receiver after a filter / mode change; one pan state.

@@ -3814,6 +3814,16 @@ float SpectrumWidget::estimateNoiseFloorDbm(const QVector<float>& bins) const
     // unsettled (AnanUiState::unsettledView*); it is at one side of the view,
     // and the estimate is made from the rest.
     std::span<const float> all(bins.constData(), static_cast<std::size_t>(bins.size()));
+    // MicronSDR branch, build 931 (operator, 30.11: "the noise level is not
+    // to be computed from the panorama, it is computed another way -- see how
+    // MicronSDR does it"): the backend's floor of the view, from the smoothed
+    // band scope bins (AnanUiState::micronFloorDbm), while it is fresh.
+    if (m_overlayMenu && !m_kiwiSdrWaterfallActive) {
+        const auto& ui = AetherSDR::anan::AnanUiState::instance();
+        if (ui.rxForPan(m_overlayMenu->panId()) == 0 && ui.micronFloorDbm[0] > -500.0f
+            && QDateTime::currentMSecsSinceEpoch() - ui.micronFloorAtMs[0] < 1000)
+            return ui.micronFloorDbm[0];
+    }
     if (m_overlayMenu && !m_kiwiSdrWaterfallActive && all.size() >= 256) {
         const auto& ui = AetherSDR::anan::AnanUiState::instance();
         const int rx = ui.rxForPan(m_overlayMenu->panId());
@@ -8152,6 +8162,8 @@ bool SpectrumWidget::reprojectSpectrum(double oldCenterMhz, double oldBandwidthM
         m_resetFftSmoothingOnNextFrame = m_resetFftSmoothingOnNextFrame || hadSpectrum;
         m_fftFallbackSeedMask.clear();
         m_kiwiSdrFftFallbackSeedMask.clear();
+        // Build 931: the Micron's wider picture may hold the new view.
+        fillFromWideTrace(newCenterMhz, newBandwidthMhz);
         return hadSpectrum;
     }
 
@@ -8240,8 +8252,72 @@ bool SpectrumWidget::reprojectSpectrum(double oldCenterMhz, double oldBandwidthM
                   &m_fftFallbackSeedMask, true);
     reprojectBins(m_kiwiSdrFftTrace, kKiwiSdrWaterfallMinDbm,
                   &m_kiwiSdrFftFallbackSeedMask, true);
+    // MicronSDR branch, build 931: what the Micron's band scope already holds
+    // is not stretched, interpolated or edge-filled but taken as it is from
+    // the backend's wider picture -- bins coming into the view arrive right.
+    fillFromWideTrace(newCenterMhz, newBandwidthMhz);
     return !m_bins.isEmpty() || !m_smoothed.isEmpty()
         || !m_kiwiSdrFftTrace.isEmpty();
+}
+
+bool SpectrumWidget::wideTraceUsable() const
+{
+    // A picture of the last half second or so (frames come every 25..100 ms;
+    // an older one belongs to a stopped stream).
+    return m_wideTrace.size() >= 2 && m_wideTraceHighMhz > m_wideTraceLowMhz
+        && QDateTime::currentMSecsSinceEpoch() - m_wideTraceAtMs < 1500;
+}
+
+bool SpectrumWidget::sampleWideTrace(double fLoMhz, double fHiMhz, float* val) const
+{
+    const int n = m_wideTrace.size();
+    if (n < 2 || !(m_wideTraceHighMhz > m_wideTraceLowMhz))
+        return false;
+    const double w = (m_wideTraceHighMhz - m_wideTraceLowMhz) / n;
+    const double ja = (fLoMhz - m_wideTraceLowMhz) / w;
+    const double jb = (fHiMhz - m_wideTraceLowMhz) / w;
+    const double jc = 0.5 * (ja + jb);
+    if (!(jc >= 0.0 && jc < n))
+        return false;
+    const int i0 = std::clamp(static_cast<int>(std::floor(ja + 1e-6)), 0, n - 1);
+    int i1 = std::clamp(static_cast<int>(std::ceil(jb - 1e-6)) - 1, 0, n - 1);
+    if (i1 < i0)
+        i1 = i0;
+    float m = m_wideTrace[i0];
+    for (int i = i0 + 1; i <= i1; ++i)
+        m = std::max(m, m_wideTrace[i]);
+    *val = m;
+    return true;
+}
+
+int SpectrumWidget::fillFromWideTrace(double centerMhz, double bandwidthMhz)
+{
+    if (!wideTraceUsable() || bandwidthMhz <= 0.0 || m_txZoomActive || m_kiwiSdrWaterfallActive)
+        return 0;
+    const double lo = centerMhz - bandwidthMhz / 2.0;
+    int filled = 0;
+    // m_bins as it is; m_smoothed with its seed mask set, so the next frame
+    // replaces these bins instead of averaging into them (the backend owns
+    // the averaging; these hold its picture already).
+    for (int pass = 0; pass < 2; ++pass) {
+        QVector<float>& bins = pass == 0 ? m_bins : m_smoothed;
+        const int n = bins.size();
+        if (n <= 0)
+            continue;
+        if (pass == 1 && m_fftFallbackSeedMask.size() != n)
+            m_fftFallbackSeedMask = QVector<quint8>(n, quint8(0));
+        const double w = bandwidthMhz / n;
+        for (int d = 0; d < n; ++d) {
+            float v = 0.0f;
+            if (!sampleWideTrace(lo + d * w, lo + (d + 1) * w, &v))
+                continue;
+            bins[d] = v;
+            if (pass == 1)
+                m_fftFallbackSeedMask[d] = 1;
+            ++filled;
+        }
+    }
+    return filled;
 }
 
 void SpectrumWidget::setFrequencyRange(double centerMhz, double bandwidthMhz)
@@ -9611,6 +9687,14 @@ void SpectrumWidget::ananTraceFrame(const QVector<float>& in)
 
 void SpectrumWidget::updateSpectrum(const QVector<float>& binsDbm, const SpectrumDecodeScale& decodeScale)
 {
+    // MicronSDR branch, build 931: the wider picture of this frame (see
+    // m_wideTrace), kept for the drag / zoom steps until the next frame.
+    if (decodeScale.hasWide()) {
+        m_wideTrace = decodeScale.wideBins;
+        m_wideTraceLowMhz = decodeScale.wideLowMhz;
+        m_wideTraceHighMhz = decodeScale.wideHighMhz;
+        m_wideTraceAtMs = QDateTime::currentMSecsSinceEpoch();
+    }
     // ANAN fork build 618: a frame computed in another frequency frame than
     // the view's (a retune still in flight) is put where it belongs, as the
     // waterfall rows are: its bins are moved by the frequency difference and
@@ -9629,8 +9713,14 @@ void SpectrumWidget::updateSpectrum(const QVector<float>& binsDbm, const Spectru
             const double fBw = decodeScale.frameBandwidthMhz;
             const double vLo = viewCenter - viewBw / 2.0;
             const bool havePrev = m_bins.size() == n;
+            // Build 931: with the backend's wider picture of this very frame,
+            // every view bin it reaches is taken from it (the maximum of the
+            // points it covers, as the backend composes the view).
+            const bool wide = decodeScale.hasWide() && wideTraceUsable();
             QVector<float> framed(n);
             for (int dst = 0; dst < n; ++dst) {
+                if (wide && sampleWideTrace(vLo + dst * binMhz, vLo + (dst + 1) * binMhz, &framed[dst]))
+                    continue;
                 const double freq = vLo + (dst + 0.5) / n * viewBw;
                 const double srcPos = (freq - fLo) / fBw * n - 0.5;
                 if (srcPos < -0.5 || srcPos > n - 0.5) {
@@ -9647,6 +9737,8 @@ void SpectrumWidget::updateSpectrum(const QVector<float>& binsDbm, const Spectru
             }
             SpectrumDecodeScale inView = decodeScale;
             inView.frameCenterMhz = inView.frameBandwidthMhz = 0.0;
+            inView.wideBins.clear();   // kept above already
+            inView.wideLowMhz = inView.wideHighMhz = 0.0;
             updateSpectrum(framed, inView);
             return;
         }

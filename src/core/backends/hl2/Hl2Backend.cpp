@@ -7214,8 +7214,10 @@ bool micronSampleMax(const std::vector<float>& db, double centerHz, double spanH
     const double jc = (ja + jb) / 2.0;
     if (jc < 0.0 || jc >= n)
         return false;
-    const int i0 = std::clamp(static_cast<int>(std::floor(ja)), 0, n - 1);
-    int i1 = std::clamp(static_cast<int>(std::ceil(jb)) - 1, 0, n - 1);
+    // (build 931: a hair inside, so a point laid exactly on a bin -- the wide
+    // trace's grid -- does not take a neighbour by a rounding error)
+    const int i0 = std::clamp(static_cast<int>(std::floor(ja + 1e-6)), 0, n - 1);
+    int i1 = std::clamp(static_cast<int>(std::ceil(jb - 1e-6)) - 1, 0, n - 1);
     if (i1 < i0)
         i1 = i0;
     float m = db[static_cast<std::size_t>(i0)];
@@ -7226,13 +7228,14 @@ bool micronSampleMax(const std::vector<float>& db, double centerHz, double spanH
 }
 } // namespace
 
-void Hl2Backend::micronCompose(double f0, double f1, std::vector<float>& out) const
+void Hl2Backend::micronCompose(double f0, double f1, std::size_t points, std::vector<float>& out) const
 {
-    constexpr std::size_t kOutBins = 4096;
-    out.resize(kOutBins);
-    const double w = (f1 - f0) / static_cast<double>(kOutBins);
+    out.resize(points);
+    if (points == 0)
+        return;
+    const double w = (f1 - f0) / static_cast<double>(points);
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (std::size_t i = 0; i < kOutBins; ++i) {
+    for (std::size_t i = 0; i < points; ++i) {
         const double fa = f0 + static_cast<double>(i) * w;
         const double fb = fa + w;
         float v = 0.0f;
@@ -7266,7 +7269,8 @@ void Hl2Backend::micronPublishView(bool withRow)
     const double vC = panCenterHz(r);
     const double vW = panViewHz(r);
     std::vector<float> out;
-    micronCompose(vC - vW / 2.0, vC + vW / 2.0, out);
+    micronCompose(vC - vW / 2.0, vC + vW / 2.0, 4096, out);
+    micronPublishFloor(vC - vW / 2.0, vC + vW / 2.0);
     SpectrumCoverage wf;
     if (withRow && m_micronAccN > 0 && m_micronAcc.size() == static_cast<std::size_t>(micron::MicronUsb::BS0_BINS)) {
         // The waterfall row: the power mean of the frames since the last row,
@@ -7288,7 +7292,82 @@ void Hl2Backend::micronPublishView(bool withRow)
     }
     if (!withRow)
         wf.noRow = true;   // a view change: the picture only, no waterfall row
+    // Build 931 (operator, 30.11: "dragging the panorama, the bins coming
+    // into the screen, already filled, still come in distorted -- can we draw
+    // them in advance over the whole available width?"). The same picture
+    // over everything the band scope holds around the view: the widget fills
+    // a drag / zoom step from it at once, as MicronSDR composes every redraw.
+    {
+        const MicronFrame& sm = m_micronSm;
+        const int n = micron::MicronUsb::BS0_BINS;
+        const double binw = sm.spanHz / n;
+        double lo = std::min(vC - vW / 2.0, sm.centerHz - sm.spanHz / 2.0);
+        double hi = std::max(vC + vW / 2.0, sm.centerHz + sm.spanHz / 2.0);
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        for (int rr = 0; rr < micron::MicronUsb::BS0_RATES; ++rr) {
+            const MicronFrame& c = m_micronCache[rr];
+            if (!c.valid || rr == sm.rate || now - c.timeMs > 5000)
+                continue;
+            lo = std::min(lo, c.centerHz - c.spanHz / 2.0);
+            hi = std::max(hi, c.centerHz + c.spanHz / 2.0);
+        }
+        // At most 1.5 x the wider of the view and the band scope each side:
+        // a drag goes no further before the next picture.
+        const double reach = 1.5 * std::max(vW, sm.spanHz);
+        lo = std::max({lo, vC - reach, 1.0});
+        hi = std::min(hi, vC + reach);
+        if (binw > 0.0 && hi > lo) {
+            // The points on the smoothed band scope's bins (bin j centred on
+            // centre + (j - n/2) * binw): one bin per point inside it.
+            const double edge0 = sm.centerHz - (n / 2 + 0.5) * binw;
+            double f0 = edge0 + std::floor((lo - edge0) / binw) * binw;
+            double f1 = edge0 + std::ceil((hi - edge0) / binw) * binw;
+            std::size_t points = static_cast<std::size_t>(std::llround((f1 - f0) / binw));
+            constexpr std::size_t kMaxPoints = 16384;
+            if (points > kMaxPoints) {
+                f0 = lo;
+                f1 = hi;
+                points = kMaxPoints;
+            }
+            if (points >= 2 && f0 > 0.0) {
+                std::vector<float> wide;
+                micronCompose(f0, f1, points, wide);
+                wf.trace = floatBytes(wide);
+                wf.traceLowMhz = f0 / 1.0e6;
+                wf.traceHighMhz = f1 / 1.0e6;
+            }
+        }
+    }
     emit spectrumFrameReady(ids->uiNumber, floatBytes(out), wf);
+}
+
+void Hl2Backend::micronPublishFloor(double f0, double f1)
+{
+    // MicronSDR (Panarama::applyDeviceFrame, the floor for its automatics):
+    // the 20th percentile of the smoothed band scope bins over the visible
+    // band, at least 1024 bins around its middle -- not from the drawn trace,
+    // whose points are maxima of bins and whose edges a drag brings in.
+    const MicronFrame& sm = m_micronSm;
+    const int n = micron::MicronUsb::BS0_BINS;
+    if (!sm.valid || sm.db.size() != static_cast<std::size_t>(n) || !(sm.spanHz > 0.0))
+        return;
+    const double bw = sm.spanHz / n;
+    int j0 = static_cast<int>(std::floor((f0 - sm.centerHz) / bw)) + n / 2;
+    int j1 = static_cast<int>(std::ceil((f1 - sm.centerHz) / bw)) + n / 2 - 1;
+    constexpr int kMinStatBins = 1024;
+    if (j1 - j0 + 1 < kMinStatBins) {
+        const int c = (j0 + j1) / 2;
+        j0 = c - kMinStatBins / 2;
+        j1 = j0 + kMinStatBins - 1;
+    }
+    j0 = std::clamp(j0, 0, n - 1);
+    j1 = std::clamp(j1, j0, n - 1);
+    std::vector<float> v(sm.db.begin() + j0, sm.db.begin() + j1 + 1);
+    const std::size_t m = v.size();
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(m / 5), v.end());
+    auto& ui = anan::AnanUiState::instance();
+    ui.micronFloorDbm[0] = v[m / 5];
+    ui.micronFloorAtMs[0] = QDateTime::currentMSecsSinceEpoch();
 }
 
 void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate)

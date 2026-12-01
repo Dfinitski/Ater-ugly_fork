@@ -1706,6 +1706,17 @@ private:
     QVector<float> m_bins;       // raw FFT frame (dBm)
     QVector<float> m_smoothed;   // exponential-smoothed for visual stability
     QVector<quint8> m_fftFallbackSeedMask; // 1 = replace from next real FFT frame
+    // MicronSDR branch, build 931 (operator, 30.11: "dragging the panorama,
+    // the bins coming in, already filled, still come in distorted -- draw them
+    // in advance over the whole available width"): the last frame's picture
+    // composed by the backend over everything its band scope holds around the
+    // view (SpectrumDecodeScale::wideBins, points evenly spaced over
+    // [low, high] MHz). A drag / zoom step fills the view from it at once, as
+    // MicronSDR composes every redraw; empty for every other source.
+    QVector<float> m_wideTrace;
+    double m_wideTraceLowMhz{0.0};
+    double m_wideTraceHighMhz{0.0};
+    qint64 m_wideTraceAtMs{0};
     mutable QVector<float> m_fftDisplaySmoothScratch;
     mutable QVector<float> m_fftDisplayTraceScratch;
     mutable std::vector<double> m_fftSmoothLinearScratch;
@@ -2819,6 +2830,14 @@ private:
                             double newCenterMhz, double newBandwidthMhz);
     bool reprojectSpectrum(double oldCenterMhz, double oldBandwidthMhz,
                            double newCenterMhz, double newBandwidthMhz);
+    // MicronSDR branch, build 931: the backend's wider picture (see
+    // m_wideTrace). The maximum of its points [fLoMhz, fHiMhz] touches; false
+    // when the band's middle is outside it.
+    [[nodiscard]] bool wideTraceUsable() const;
+    bool sampleWideTrace(double fLoMhz, double fHiMhz, float* val) const;
+    // m_bins / m_smoothed of the view (centre, span) from it wherever it
+    // reaches; how many bins were filled.
+    int fillFromWideTrace(double centerMhz, double bandwidthMhz);
 };
 
 } // namespace AetherSDR

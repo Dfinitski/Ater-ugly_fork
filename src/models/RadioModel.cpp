@@ -6993,6 +6993,19 @@ void RadioModel::onBackendSpectrumFrame(int panId, const QByteArray& frame,
             frameScale.frameBandwidthMhz = bw;
         }
     }
+    // MicronSDR branch, build 931: the wider picture of the same observation
+    // (SpectrumCoverage::trace) rides with the frame to the panadapter, which
+    // fills a drag / zoom step from it; the other consumers keep the view bins.
+    if (!coverageIn.trace.isEmpty() && coverageIn.trace.size() % sizeof(float) == 0
+        && coverageIn.traceHighMhz > coverageIn.traceLowMhz && coverageIn.traceLowMhz > 0.0
+        && std::isfinite(coverageIn.traceLowMhz) && std::isfinite(coverageIn.traceHighMhz)) {
+        const int wideCount = static_cast<int>(coverageIn.trace.size() / sizeof(float));
+        frameScale.wideBins.resize(wideCount);
+        memcpy(frameScale.wideBins.data(), coverageIn.trace.constData(),
+               static_cast<std::size_t>(wideCount) * sizeof(float));
+        frameScale.wideLowMhz = coverageIn.traceLowMhz;
+        frameScale.wideHighMhz = coverageIn.traceHighMhz;
+    }
     emit panFeedSpectrumReady(streamId, bins, nowNs, frameScale);
     if (generation != m_backendReceiverGeneration || session != m_sessionGeneration) { return; }
 

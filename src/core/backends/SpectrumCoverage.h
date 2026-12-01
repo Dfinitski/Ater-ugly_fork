@@ -27,6 +27,13 @@ struct SpectrumCoverage {
     // data for a new view (a zoom / drag step), not a new observation -- the
     // panadapter takes it, the waterfall makes no row of it.
     bool noRow = false;
+    // MicronSDR branch, build 931: the same picture composed over everything
+    // the band scope holds around the view (float32 points, evenly spaced over
+    // [traceLowMhz, traceHighMhz]) -- the panadapter fills from it whatever a
+    // drag or a zoom brings into the view before the next frame. Empty: none.
+    QByteArray trace;
+    double traceLowMhz = 0;
+    double traceHighMhz = 0;
 
     bool empty() const { return bins.isEmpty() && lowMhz == 0 && highMhz == 0; }
     bool valid() const
