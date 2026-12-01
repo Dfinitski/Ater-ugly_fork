@@ -15883,7 +15883,18 @@ ANAN; элементы — ветвлениями в коде, как при д�
 **README:** во вступлении — Micron-TRX; подраздел «Micron-TRX (USB, experimental)»; раздел
 «Build 929», 897 перенесена в список прежних.
 
-Тег `build-929`, релиз на GitHub, архив и установщик — оператор.
+**Архив** `AetherSDR-ANAN-build929-win64-portable.zip` (папка `AetherSDR-ANAN-build929`), 30.11:
+- состав: архив 897 (SHA-256 сверен: add48fd1…6332) + `AetherSDR.exe` оператора +
+  `README-build929.md` (= `docs/release-notes-build-929.md`) вместо `README-build897.md`;
+  остальные 91 запись совпадают с 897 по CRC и размеру;
+- exe: 92 721 664 байта, SHA-256 e7cab7e4…33d2, собран через ~2,5 мин после записи исходников 929.
+  В нём есть строки Micron («MicronUsb: opened», «Micron-TRX: band scope», «MICRON-»,
+  `setMicronScope`, `FT_CreateDeviceInfoList`) и «TCI CW: stopped»; отдельной строки у 929 нет —
+  сборка подтверждается временем;
+- 93 записи, 164 243 854 байта, SHA-256 `a7c67eb0d1b66ff55b82e05456e3cfd88326d2a33797e38d8158a26c588c04e3`;
+- записан в `Desktop\AetherSDR-Release`, считан обратно, хеш совпал.
+
+Тег `build-929`, релиз на GitHub и установщик — оператор.
 
 ## 5. Где брать удалённый код
 
