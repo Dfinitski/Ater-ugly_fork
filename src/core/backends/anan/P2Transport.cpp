@@ -729,6 +729,7 @@ void P2Transport::stopSession(bool toPowerOnState)
     if (m_spkTimer)
         m_spkTimer->stop();
     m_sessionUp.store(false, std::memory_order_release);
+    m_cwVoiceGate.store(false, std::memory_order_relaxed);   // build 927: no macro outlives the session
     {
         std::lock_guard<std::mutex> lock(m_spkMutex);
         m_spkQueue.clear();
@@ -1274,7 +1275,6 @@ void P2Transport::setCwKeyer(const CwKeyerOptions& k)
     const bool demoWas = cwDemoActive();
     m_cwKeyer = k;
     m_rfDelayMs.store(k.rfDelayMs, std::memory_order_relaxed);   // read by the DUC sender
-    m_cwVoiceGate.store(k.enabled, std::memory_order_relaxed);   // build 926: no voice I/Q in CW
     qCInfo(lcAnanP2T).nospace()
         << "ANAN P2 transport: CW keyer " << (k.enabled ? "on" : "off") << " mode " << k.mode
         << " " << k.speedWpm << " WPM weight " << k.weight << " swap " << k.paddleSwap
@@ -3010,12 +3010,13 @@ void P2Transport::fillTxPacketSource(std::complex<float>* out, int n)
         }
     }
     // Build 926 (operator, 30.11: a Red Pitaya user -- "the microphone still
-    // goes out, at -26 dB; can you block it properly?"). The last gate before
-    // the DAC: in CW (the transmitting receiver in CW, the keyer's `enabled`)
-    // the modulator's I/Q never goes out, whatever fed the queue -- the
-    // microphone is not turned down, its path is cut. The CW carrier (the
-    // host's, above; the radio keyer's on the ANAN) and TUNE (its own branch,
-    // and the keyer is off under it) are not this path.
+    // goes out, at -26 dB; can you block it properly?"): the last gate before
+    // the DAC -- the modulator's I/Q does not go out, whatever fed the queue;
+    // the microphone is not turned down, its path is cut. Build 927
+    // (operator: "the muting must be only while a macro is sent, that is
+    // all"): closed exactly while the program's CW text (a macro, TCI or the
+    // CWX panel) is being sent -- Hl2Backend::sendCwText to the text's end or
+    // abort -- not by the mode. The CW carrier and TUNE are not this path.
     if (m_cwVoiceGate.load(std::memory_order_relaxed)) {
         m_txQueue.clear();
         m_txPrimed = false;

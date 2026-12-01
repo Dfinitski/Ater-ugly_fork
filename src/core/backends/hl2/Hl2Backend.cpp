@@ -3440,16 +3440,12 @@ void Hl2Backend::ananPushCwKeyer()
     // Its own keyer (paddles on its pins) stays on.
     const bool hostCw = m_metis && m_metis->radioIgnoresCwLines();
     m_ananCwTxSilent.store(k.enabled && !hostCw, std::memory_order_relaxed);
-    // Build 924 (operator, 30.11: a Red Pitaya user -- "the microphone still
-    // goes out during the macros"): the modulator IS silenced in CW on the
-    // Red Pitaya too. Its CW carrier is the transport's own (P2Transport::
-    // fillTxPacketSource, the host CW branch), not the modulator's I/Q, so
-    // zeros from the modulator take nothing from it -- as on the Hermes-Lite
-    // 2, which was silenced already. Unsilenced, any MOX in CW that was not
-    // the keyer's own (a logger's trx:0,true around its macro, the MOX button,
-    // a foot switch) put the microphone on the air around the elements.
+    // Build 924 silenced the modulator in CW on the Red Pitaya too; build 927
+    // (operator: "the muting must be only while a macro is sent") takes that
+    // back -- the macro's own gate is P2Transport::setMacroVoiceGate (see
+    // sendCwText).
     if (m_txEngine)
-        m_txEngine->setCwSilent(k.enabled);
+        m_txEngine->setCwSilent(k.enabled && !hostCw);
     // Build 840: the CW key trim follows the keyer on / off at once.
     if (m_ananLastDrivePercent >= 0 && m_ananPaCalApplied != ananPaCalKey())
         applyDrive(m_ananLastDrivePercent);
@@ -8433,6 +8429,8 @@ QString Hl2Backend::sendCwText(const QString& text, const TxCoordinator::Operati
         m_cwTextOperation = operation;
     }
     m_cwTextActive = true;
+    // Build 927: no voice while the macro is sent (closed at its end / abort).
+    static_cast<anan::P2Transport*>(m_metis)->setMacroVoiceGate(true);
     m_cwTextCompletions.push_back(completion);
     const int wpm = std::clamp(m_cwTextWpm.load(std::memory_order_relaxed), 5, 63);
     qCInfo(lcHl2).nospace() << "ANAN CW text keyer: \"" << text << "\" at " << wpm << " WPM"
@@ -8483,6 +8481,8 @@ void Hl2Backend::cwTextIdle(quint64 gen, int hangOverrideMs)
     if (gen != m_cwTextGen.load(std::memory_order_acquire) || !m_cwTextActive)
         return;
     m_cwTextActive = false;
+    if (m_metis)   // build 927: the macro is out, the voice path is open again
+        static_cast<anan::P2Transport*>(m_metis)->setMacroVoiceGate(false);
     // The text is out: MOX falls after the CW hang time (the CW applet's
     // "Hang time", the radio keyer's too), as after the last paddle element;
     // the deliveries complete with that unkey, as break-in's key-up does.
@@ -8523,6 +8523,8 @@ void Hl2Backend::abortCwText(const TxCoordinator::Operation& operation,
         }, Qt::QueuedConnection);
     }
     const bool wasActive = std::exchange(m_cwTextActive, false);
+    if (m_metis)   // build 927
+        static_cast<anan::P2Transport*>(m_metis)->setMacroVoiceGate(false);
     finishCwTextCompletions();
     if (wasActive && m_cwAutoKeyed && m_cwHangTimer) {
         m_cwHangOperation = operation.permitsCleanup() ? operation : m_cwTextOperation;
