@@ -662,6 +662,12 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     m_sensorTimer = new QTimer(this);
     m_sensorTimer->setInterval(30);
     connect(m_sensorTimer, &QTimer::timeout, this, &TciServer::broadcastSensors);
+    // Build 937 (operator, 1.12, from the users: "dragging the panorama with
+    // the mouse, the signals on the client's panorama are mistuned, after a
+    // few seconds they are right"): see watchAnanDds().
+    m_ddsWatchTimer = new QTimer(this);
+    m_ddsWatchTimer->setInterval(50);
+    connect(m_ddsWatchTimer, &QTimer::timeout, this, &TciServer::watchAnanDds);
 
     // Rate limiter for drive:/tune_drive: — see queuePowerBroadcast().
     m_powerRateTimer = new QTimer(this);
@@ -737,7 +743,7 @@ bool TciServer::start(quint16 requestedPort)
     }, Qt::BlockingQueuedConnection);
     m_running.store(started, std::memory_order_release);
     m_boundPort.store(bound, std::memory_order_release);
-    if (started) { m_meterTimer->start(); m_sensorTimer->start(); }
+    if (started) { m_meterTimer->start(); m_sensorTimer->start(); m_ddsWatchTimer->start(); }
     else { stopIo(); }
     return started;
 }
@@ -746,6 +752,7 @@ void TciServer::stopIo()
 {
     m_meterTimer->stop();
     m_sensorTimer->stop();
+    m_ddsWatchTimer->stop();   // build 937
     m_daxReleaseTimer->stop();
     m_powerRateTimer->stop();
     m_pendingTrxRequest.reset();
@@ -3241,6 +3248,36 @@ QByteArray TciServer::buildAudioFrame(int receiver, int type,
 }
 
 // ── Wire slice signals for state change broadcasts ──────────────────────
+
+// ANAN fork build 937 (operator, 1.12, from the users: "dragging the panorama
+// with the mouse, the signals on the client's panorama are mistuned, after a
+// few seconds they are right"). OUR ERROR: dds: (the receiver's DDC, what the
+// I/Q tap is made around -- build 912) went out only with a slice move or a
+// change of the panadapter's CENTRE (wirePan). But the DDC also moves with
+// the centre standing still: after a drag the backend brings a view left in
+// the DDC filter's roll-off back by moving the DDC alone (settlePanViews), and
+// the panadapter model is change-gated, so nothing was sent -- the client kept
+// the old dds and drew the new I/Q that many Hz off, until some later slice
+// or centre change sent the right one. Now the DDC itself is watched: every
+// 50 ms each receiver's dds is compared with the one last sent, and a change
+// goes out at once in the usual order (dds, if, vfo -- broadcastSliceFrequencies).
+void TciServer::watchAnanDds()
+{
+    if (!m_model || m_clients.isEmpty() || !m_model->isAnanRadio())
+        return;
+    for (auto* s : m_model->slices()) {
+        if (!s)
+            continue;
+        const int trx = m_trxMap.trxForSlice(m_model, s);
+        // Only the slice that IS this trx (two slices on one trx would take
+        // turns at its dds).
+        if (m_trxMap.sliceForTrxStrict(m_model, trx) != s)
+            continue;
+        const long long ddsHz = TciProtocol::ddsCenterHz(m_model, s);
+        if (ddsHz > 0 && m_lastDdsSent.value(trx, -1) != ddsHz)
+            broadcastSliceFrequencies(s);
+    }
+}
 
 void TciServer::broadcastSliceFrequencies(SliceModel* slice)
 {
