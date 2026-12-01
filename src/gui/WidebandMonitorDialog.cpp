@@ -39,6 +39,32 @@ constexpr int kAxisH = 18;                 // frequency labels under the trace
 constexpr int kLeftW = 46;                 // dB labels
 // MicronSDR branch, build 934: the Micron's ADC runs at 76.8 MHz.
 constexpr double kMicronNyquistHz = 38.4e6;
+// Build 940 (operator, 1.12, after trying build 938's fields: "rate 768k,
+// FFT 1024, Settle 1024, FFTs 4, Edge cut 10 %, USB 4k, Echo off, Reverse
+// off, Average 2 -- fix them as constants; every zoom x2 doubles the FFT, up
+// to 16384; smoothly, if it can be done"). The WB window from RX1 on the
+// Micron:
+constexpr int kMicronRx1Rate = 4;            // 768 kHz (UCP 40)
+constexpr int kMicronRx1FftMin = 1024;       // at the whole range shown
+constexpr int kMicronRx1FftMax = 16384;      // from 1/16 of it inwards
+constexpr int kMicronRx1Settle = 1024;       // samples after a retune
+constexpr int kMicronRx1Ffts = 4;            // FFTs averaged per part
+constexpr int kMicronRx1CutPct = 10;         // each part's edges, % per side
+constexpr int kMicronRx1UsbBytes = 4096;     // FTDI transfer / read size
+constexpr int kMicronRx1Flags = 0;           // no echo wait, not reversed
+constexpr int kMicronAverage = 2;            // the window's Average
+// The FFT size for the range shown: in proportion to the zoom (the whole
+// range: 1024; half of it: 2048 ...; 16384 at most), on 64-sample steps --
+// every wheel step changes it a little, the bins stay the same size on the
+// screen.
+int micronRx1FftFor(double viewSpanHz)
+{
+    if (!(viewSpanHz > 0.0))
+        return kMicronRx1FftMin;
+    const double n = kMicronRx1FftMin * kMicronNyquistHz / viewSpanHz;
+    const int r = static_cast<int>(std::lround(n / 64.0)) * 64;
+    return std::clamp(r, kMicronRx1FftMin, kMicronRx1FftMax);
+}
 
 struct HamBand { double lo, hi; };
 constexpr HamBand kHamBands[] = {
@@ -471,61 +497,8 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
             "The part holding the panadapter's band also draws the panadapter and "
             "the waterfall (once a sweep)"));
         mrow->addWidget(m_panFeedBox);
-        // Build 938: RX1's fields (the timings are the operator's to find).
-        m_rx1Box = new QWidget;
-        auto* rrow = new QHBoxLayout(m_rx1Box);
-        rrow->setContentsMargins(0, 0, 0, 0);
-        rrow->setSpacing(6);
-        mrow0->addWidget(m_rx1Box);
-        auto rlabel = [rrow](const QString& t) { rrow->addWidget(new QLabel(t)); };
-        auto combo = [&st, rrow](const QString& key, const QList<QPair<QString, int>>& items, int def,
-                                 const QString& tip) {
-            auto* c = new QComboBox;
-            for (const auto& it : items)
-                c->addItem(it.first, it.second);
-            const int i = c->findData(st.value(key, def).toInt());
-            c->setCurrentIndex(i >= 0 ? i : c->findData(def));
-            c->setToolTip(tip);
-            rrow->addWidget(c);
-            return c;
-        };
-        rlabel(QStringLiteral("Rate:"));
-        m_rx1RateCombo = combo(QStringLiteral("MicronWbRx1Rate"),
-                               {{QStringLiteral("1536 kHz"), 5}, {QStringLiteral("768 kHz"), 4},
-                                {QStringLiteral("384 kHz"), 3}, {QStringLiteral("192 kHz"), 2}},
-                               5, QStringLiteral("RX1 sample rate = the width of one part (UCP 40)"));
-        rlabel(QStringLiteral("FFT:"));
-        m_rx1FftCombo = combo(QStringLiteral("MicronWbRx1Fft"),
-                              {{QStringLiteral("1024"), 1024}, {QStringLiteral("2048"), 2048},
-                               {QStringLiteral("4096"), 4096}, {QStringLiteral("8192"), 8192},
-                               {QStringLiteral("16384"), 16384}},
-                              4096, QStringLiteral("FFT size (bin = rate / size; 4096 at 1536 kHz: 375 Hz)"));
-        rlabel(QStringLiteral("Settle:"));
-        m_rx1SettleSpin = spin(rrow, QStringLiteral("MicronWbRx1Settle"), 0, 200000, 1024, QString(),
-                               QStringLiteral("RX1 samples dropped after the device reports the new "
-                                              "frequency (the receiver's filters settle)"));
-        rlabel(QStringLiteral("FFTs:"));
-        m_rx1AvgSpin = spin(rrow, QStringLiteral("MicronWbRx1Avg"), 1, 64, 4, QString(),
-                            QStringLiteral("FFTs averaged (power) for one part, back to back"));
-        rlabel(QStringLiteral("Edge cut:"));
-        m_rx1CutSpin = spin(rrow, QStringLiteral("MicronWbRx1CutPct"), 0, 40, 10, QStringLiteral(" %"),
-                            QStringLiteral("Each part's edges left out, % of the rate per side"));
-        rlabel(QStringLiteral("USB:"));
-        m_rx1UsbCombo = combo(QStringLiteral("MicronWbRx1Usb"),
-                              {{QStringLiteral("1 KB"), 1024}, {QStringLiteral("4 KB"), 4096},
-                               {QStringLiteral("16 KB"), 16384}, {QStringLiteral("64 KB"), 65536}},
-                              16384, QStringLiteral("FTDI USB transfer and read size while RX1 runs "
-                                                    "(1 KB = MicronSDR's; RX1 at 1536 kHz is ~9.5 MB/s)"));
-        m_rx1EchoBox = new QCheckBox(QStringLiteral("Echo"));
-        m_rx1EchoBox->setChecked(st.value(QStringLiteral("MicronWbRx1Echo"), true).toBool());
-        m_rx1EchoBox->setToolTip(QStringLiteral(
-            "Wait for the device to report the new RX1 frequency / rate (UCP 22-25, 40) "
-            "before counting the samples"));
-        rrow->addWidget(m_rx1EchoBox);
-        m_rx1InvertBox = new QCheckBox(QStringLiteral("Reverse"));
-        m_rx1InvertBox->setChecked(st.value(QStringLiteral("MicronWbRx1Invert"), false).toBool());
-        m_rx1InvertBox->setToolTip(QStringLiteral("The spectrum of each part reversed (if RX1 comes mirrored)"));
-        rrow->addWidget(m_rx1InvertBox);
+        // Build 940 (operator, 1.12: "much better now; fix the settings as
+        // constants"): RX1's fields are gone -- see kMicronRx1* above.
         row->addWidget(m_micronBox);
         m_micronBox->setVisible(false);
     }
@@ -539,7 +512,7 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
     m_bypassBtn = new QCheckBox(QStringLiteral("BPF Bypass"));
     m_bypassBtn->setToolTip(QStringLiteral(
         "Bypass the receive band-pass filters of the ADC shown (off when the window closes)"));
-    addLabel(QStringLiteral("Average:"));
+    m_avgLabel = addLabel(QStringLiteral("Average:"));
     m_avgSpin = new QSpinBox;
     m_avgSpin->setRange(1, 50);
     m_avgSpin->setValue(st.value(QStringLiteral("AnanWbAverage"), 8).toInt());
@@ -640,13 +613,9 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
         if (m_micron && m_enabled)
             pushEnable(true);
     };
-    for (QComboBox* c : {m_periodCombo, m_rx1RateCombo, m_rx1FftCombo, m_rx1UsbCombo})
-        connect(c, QOverload<int>::of(&QComboBox::currentIndexChanged), this, sweepChanged);
-    for (QSpinBox* sp : {m_skipSpin, m_settleSpin, m_framesSpin, m_cutSpin,
-                         m_rx1SettleSpin, m_rx1AvgSpin, m_rx1CutSpin})
+    connect(m_periodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, sweepChanged);
+    for (QSpinBox* sp : {m_skipSpin, m_settleSpin, m_framesSpin, m_cutSpin})
         connect(sp, QOverload<int>::of(&QSpinBox::valueChanged), this, sweepChanged);
-    for (QCheckBox* b : {m_rx1EchoBox, m_rx1InvertBox})
-        connect(b, &QCheckBox::toggled, this, sweepChanged);
     // Build 938: a new source stops the other one and starts this one.
     connect(m_sourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
         saveSettings();
@@ -725,14 +694,6 @@ void WidebandMonitorDialog::saveSettings()
         st.setValue(QStringLiteral("MicronWbCutPct"), m_cutSpin->value());
         st.setValue(QStringLiteral("MicronWbFeedPan"), m_panFeedBox->isChecked());
         st.setValue(QStringLiteral("MicronWbSource"), m_sourceCombo->currentData().toInt());
-        st.setValue(QStringLiteral("MicronWbRx1Rate"), m_rx1RateCombo->currentData().toInt());
-        st.setValue(QStringLiteral("MicronWbRx1Fft"), m_rx1FftCombo->currentData().toInt());
-        st.setValue(QStringLiteral("MicronWbRx1Settle"), m_rx1SettleSpin->value());
-        st.setValue(QStringLiteral("MicronWbRx1Avg"), m_rx1AvgSpin->value());
-        st.setValue(QStringLiteral("MicronWbRx1CutPct"), m_rx1CutSpin->value());
-        st.setValue(QStringLiteral("MicronWbRx1Usb"), m_rx1UsbCombo->currentData().toInt());
-        st.setValue(QStringLiteral("MicronWbRx1Echo"), m_rx1EchoBox->isChecked());
-        st.setValue(QStringLiteral("MicronWbRx1Invert"), m_rx1InvertBox->isChecked());
     }
     st.save();
 }
@@ -828,7 +789,11 @@ void WidebandMonitorDialog::applySourceUi()
     // Build 938: the fields of the source chosen.
     const bool rx1 = m_sourceCombo->currentData().toInt() == 1;
     m_bs0Box->setVisible(m_micron && !rx1);
-    m_rx1Box->setVisible(m_micron && rx1);
+    // Build 940: RX1 has no fields (constants); the window's Average is a
+    // constant on the Micron too.
+    (void)rx1;
+    m_avgLabel->setVisible(!m_micron);
+    m_avgSpin->setVisible(!m_micron);
 }
 
 void WidebandMonitorDialog::onMicronSegment(const QList<float>& dbfs, double firstBinHz, double binHz,
@@ -838,11 +803,26 @@ void WidebandMonitorDialog::onMicronSegment(const QList<float>& dbfs, double fir
         return;
     const std::size_t total = std::size_t(std::lround(kMicronNyquistHz / binHz)) + 1;
     if (m_mPow.size() != total) {
-        m_mPow.assign(total, -1.0f);
-        m_mDb.assign(total, -200.0f);
+        // Build 940: a new bin size (the FFT follows the zoom): what is there
+        // is carried over to the new grid (the nearest old bin), not dropped.
+        std::vector<float> pow(total, -1.0f);
+        std::vector<float> db(total, -200.0f);
+        if (!m_mPow.empty() && m_mBinHz > 0.0) {
+            const std::size_t oldN = m_mPow.size();
+            for (std::size_t k = 0; k < total; ++k) {
+                const long long o = std::llround(static_cast<double>(k) * binHz / m_mBinHz);
+                if (o >= 0 && o < static_cast<long long>(oldN)) {
+                    pow[k] = m_mPow[std::size_t(o)];
+                    db[k] = m_mDb[std::size_t(o)];
+                }
+            }
+        }
+        m_mPow.swap(pow);
+        m_mDb.swap(db);
     }
-    // The window's Average: exponential, in power, per bin.
-    const float alpha = 1.0f / float(std::max(1, m_avgSpin->value()));
+    m_mBinHz = binHz;
+    // The window's Average: exponential, in power, per bin (build 940: 2).
+    const float alpha = 1.0f / float(kMicronAverage);
     const long long idx0 = std::llround(firstBinHz / binHz);
     for (int k = 0; k < dbfs.size(); ++k) {
         const long long idx = idx0 + k;
@@ -869,15 +849,15 @@ void WidebandMonitorDialog::pushEnable(bool on)
         // Build 938: one source at a time -- RX1 (the second receiver) or the
         // band scope sweep; the other one off.
         const bool rx1 = m_sourceCombo->currentData().toInt() == 1;
-        const int flags = (m_rx1EchoBox->isChecked() ? 1 : 0) | (m_rx1InvertBox->isChecked() ? 2 : 0);
+        // Build 940: the operator's settings as constants, the FFT size from
+        // the range shown.
         QMetaObject::invokeMethod(m_transport.data(), "setMicronWbRx1", Qt::QueuedConnection,
                                   Q_ARG(bool, on && rx1), Q_ARG(double, m_view->viewLoHz()),
-                                  Q_ARG(double, m_view->viewHiHz()),
-                                  Q_ARG(int, m_rx1RateCombo->currentData().toInt()),
-                                  Q_ARG(int, m_rx1FftCombo->currentData().toInt()),
-                                  Q_ARG(int, m_rx1SettleSpin->value()), Q_ARG(int, m_rx1AvgSpin->value()),
-                                  Q_ARG(int, m_rx1CutSpin->value()),
-                                  Q_ARG(int, m_rx1UsbCombo->currentData().toInt()), Q_ARG(int, flags));
+                                  Q_ARG(double, m_view->viewHiHz()), Q_ARG(int, kMicronRx1Rate),
+                                  Q_ARG(int, micronRx1FftFor(m_view->viewHiHz() - m_view->viewLoHz())),
+                                  Q_ARG(int, kMicronRx1Settle), Q_ARG(int, kMicronRx1Ffts),
+                                  Q_ARG(int, kMicronRx1CutPct), Q_ARG(int, kMicronRx1UsbBytes),
+                                  Q_ARG(int, kMicronRx1Flags));
         // Build 934: the band scope sweep over the part shown.
         QMetaObject::invokeMethod(m_transport.data(), "setMicronSweepPanFeed", Qt::QueuedConnection,
                                   Q_ARG(bool, m_panFeedBox->isChecked()));   // build 936

@@ -389,10 +389,9 @@ void MicronTransport::setMicronWbRx1(bool on, double loHz, double hiHz, int rate
         return;
     }
     m_rx1Rate = std::clamp(rate, 0, MicronUsb::BS0_RATES - 1);
-    int n = 1024;
-    while (n < fftSize && n < 65536)
-        n <<= 1;
-    m_rx1Fft = n;
+    // Build 940: any size on 64-sample steps (the window follows the zoom
+    // smoothly), not only powers of two.
+    m_rx1Fft = std::clamp((fftSize + 32) / 64 * 64, 256, 65536);
     m_rx1Settle = std::clamp(settle, 0, 1 << 20);
     m_rx1Avg = std::clamp(avg, 1, 64);
     m_rx1WaitEcho = (flags & 1) != 0;
@@ -500,7 +499,7 @@ void MicronTransport::onRx1Captured()
         fftw_execute(static_cast<fftw_plan>(m_fftPlan));
         // Bin j of the part (0 = lowest frequency): FFT bin j - n/2 (mod n).
         for (int j = 0; j < n; ++j) {
-            const int f = (j + n / 2) & (n - 1);
+            const int f = (j + n / 2) % n;   // build 940: n need not be a power of two
             const double re = out[f][0], im = out[f][1];
             m_rx1Pow[static_cast<std::size_t>(j)] += re * re + im * im;
         }

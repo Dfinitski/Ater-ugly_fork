@@ -122,15 +122,8 @@ private:
     // Build 938: the source (RX1 / BS0) and RX1's fields.
     QComboBox* m_sourceCombo = nullptr;
     QWidget* m_bs0Box = nullptr;
-    QWidget* m_rx1Box = nullptr;
-    QComboBox* m_rx1RateCombo = nullptr;
-    QComboBox* m_rx1FftCombo = nullptr;
-    QSpinBox* m_rx1SettleSpin = nullptr;
-    QSpinBox* m_rx1AvgSpin = nullptr;
-    QSpinBox* m_rx1CutSpin = nullptr;
-    QComboBox* m_rx1UsbCombo = nullptr;
-    QCheckBox* m_rx1EchoBox = nullptr;
-    QCheckBox* m_rx1InvertBox = nullptr;
+    QLabel* m_avgLabel = nullptr;         // build 940: hidden on the Micron
+    double m_mBinHz = 0.0;                // build 940: the grid of m_mPow / m_mDb
     QMetaObject::Connection m_rx1StatsConn;
     std::vector<float> m_mPow;            // the range, power per 375 Hz bin (-1: none yet)
     std::vector<float> m_mDb;
