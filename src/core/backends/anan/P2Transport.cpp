@@ -3965,6 +3965,47 @@ void P2Transport::sendP1Ep2()
             << " dB: 0x1C C3=" << hx(at[3]) << ", 0x14 C4=" << hx(p[4]) << ", 0x16 C1=" << hx(a1[1]);
     }
     auto pkt = hl2::ep2Packet(m_p1Seq++, a, b);
+    // Build 923: the speaker audio goes in after the transmit I/Q below, so
+    // that the host CW's sidetone can be made from this very packet's keying.
+    std::array<float, hl2::kTxSamplesPerPacket> cwEnv48{};
+    bool cwSidetone = false;
+    // Transmit I/Q: 504 samples of the 192 ksps TX path (tone, CW, RF Delay,
+    // rise and priming as on Protocol 2), decimated to the 126 of this packet.
+    {
+        std::lock_guard<std::mutex> lock(m_txMutex);
+        if (st.mox) {
+            constexpr int kIn = hl2::kTxSamplesPerPacket * P1TxDecimator::kFactor;   // 504
+            std::array<std::complex<float>, kIn> buf;
+            std::array<std::complex<float>, hl2::kTxSamplesPerPacket> iq48;
+            fillTxPacket(buf.data(), kIn);
+            // Build 923 (operator, 30.11: the sidetone of the macros in the
+            // radio, for the Red Pitaya and the Hermes-Lite 2): where the PC
+            // makes the CW carrier, the carrier's shaped envelope (the real
+            // part, 0..1, before any drive scaling) of every 48 kHz sample of
+            // this packet -- the sidetone below follows it on the radio's
+            // own clock, element for element with the RF.
+            if (m_cwMode && m_toneAmp <= 0.0
+                && (st.hermesLite || m_redPitaya.load(std::memory_order_relaxed))) {
+                cwSidetone = true;
+                for (int k = 0; k < hl2::kTxSamplesPerPacket; ++k)
+                    cwEnv48[static_cast<std::size_t>(k)] = std::clamp(
+                        buf[static_cast<std::size_t>(k * P1TxDecimator::kFactor)].real(), 0.0f, 1.0f);
+            }
+            accountTxSamples(buf.data(), kIn);
+            m_p1TxDec.process(buf.data(), kIn, iq48.data());
+            limitTxDrive(iq48.data(), static_cast<int>(iq48.size()));   // build 348
+            // Build 725: a Hermes-Lite 2's fine drive (hl2DriveSplit).
+            if (st.hermesLite) {
+                const float k = static_cast<float>(
+                    hl2DriveSplit(cwDemoActive() ? 0 : m_drive).iqScale);
+                for (auto& v : iq48)
+                    v *= k;
+            }
+            hl2::ep2WriteTxIq(pkt, std::span<const std::complex<float>>(iq48.data(), iq48.size()));
+            ++m_txPacketsSent;
+            m_ducSentTotal.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
     // Speaker audio, 126 stereo frames, if the mixer has produced them.
     std::array<std::int16_t, 2 * hl2::kTxSamplesPerPacket> audio{};
     bool have = false;
@@ -3981,35 +4022,37 @@ void P2Transport::sendP1Ep2()
             have = true;
         }
     }
+    // Build 923: the host CW's sidetone into the radio's own audio (its
+    // codec's headphones / speaker), in the packet that carries the keyed
+    // I/Q: the CW applet's sidetone level and frequency (the radio keyer's
+    // settings), mixed with the receiver audio, or alone when there is none.
+    // Level 255 = -6 dBFS.
+    if (cwSidetone && m_cwKeyer.sidetoneLevel > 0) {
+        const double amp = 16383.0 * std::clamp(m_cwKeyer.sidetoneLevel, 0, 255) / 255.0;
+        const double step = 2.0 * std::numbers::pi * std::clamp(m_cwKeyer.sidetoneHz, 100, 3000) / 48000.0;
+        bool any = false;
+        for (int k = 0; k < hl2::kTxSamplesPerPacket; ++k) {
+            const float e = cwEnv48[static_cast<std::size_t>(k)];
+            if (e > 0.0f) {
+                any = true;
+                const int v = static_cast<int>(std::lround(amp * e * std::sin(m_p1StPhase)));
+                for (int c = 0; c < 2; ++c) {
+                    auto& smp = audio[static_cast<std::size_t>(2 * k + c)];
+                    smp = static_cast<std::int16_t>(std::clamp(int(smp) + v, -32768, 32767));
+                }
+            }
+            m_p1StPhase += step;
+            if (m_p1StPhase > 2.0 * std::numbers::pi)
+                m_p1StPhase -= 2.0 * std::numbers::pi;
+        }
+        if (any)
+            have = true;
+    }
     // Build 726: not into a Hermes-Lite 2 without a codec board (the slot is
     // not audio there).
     if (have && (!st.hermesLite || m_hl2Codec)) {
         hl2::ep2WriteTxAudio(pkt, std::span<const std::int16_t>(audio.data(), audio.size()));
         m_diagSpkPkts.fetch_add(1, std::memory_order_relaxed);
-    }
-    // Transmit I/Q: 504 samples of the 192 ksps TX path (tone, CW, RF Delay,
-    // rise and priming as on Protocol 2), decimated to the 126 of this packet.
-    {
-        std::lock_guard<std::mutex> lock(m_txMutex);
-        if (st.mox) {
-            constexpr int kIn = hl2::kTxSamplesPerPacket * P1TxDecimator::kFactor;   // 504
-            std::array<std::complex<float>, kIn> buf;
-            std::array<std::complex<float>, hl2::kTxSamplesPerPacket> iq48;
-            fillTxPacket(buf.data(), kIn);
-            accountTxSamples(buf.data(), kIn);
-            m_p1TxDec.process(buf.data(), kIn, iq48.data());
-            limitTxDrive(iq48.data(), static_cast<int>(iq48.size()));   // build 348
-            // Build 725: a Hermes-Lite 2's fine drive (hl2DriveSplit).
-            if (st.hermesLite) {
-                const float k = static_cast<float>(
-                    hl2DriveSplit(cwDemoActive() ? 0 : m_drive).iqScale);
-                for (auto& v : iq48)
-                    v *= k;
-            }
-            hl2::ep2WriteTxIq(pkt, std::span<const std::complex<float>>(iq48.data(), iq48.size()));
-            ++m_txPacketsSent;
-            m_ducSentTotal.fetch_add(1, std::memory_order_relaxed);
-        }
     }
     // Build 850 (Thetis networkproto1.c, cw_enable): with the radio's keyer
     // on, the I/Q words carry the PC's key lines -- on receive too, so a

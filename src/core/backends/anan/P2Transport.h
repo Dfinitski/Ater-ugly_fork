@@ -437,6 +437,7 @@ private:
     quint64 m_p1AudioAcc = 0;                // EP2 pacing: rounds x 48000
     int m_p1StartTries = 0;
     P1TxDecimator m_p1TxDec;                 // 192 -> 48 ksps TX I/Q (m_txMutex)
+    double m_p1StPhase = 0.0;                // build 923: the host CW sidetone's phase (sendP1Ep2)
     P1PsResampler m_p1PsRx, m_p1PsTx;        // PS feedback / TX reference -> 192 ksps (I/O thread)
     bool m_cwBandInhibit = false;            // build 224: keyer off outside the amateur bands
     [[nodiscard]] CwKeyerOptions effectiveCwKeyer() const
