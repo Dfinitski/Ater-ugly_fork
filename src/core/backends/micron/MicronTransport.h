@@ -68,6 +68,27 @@ public:
     Q_INVOKABLE void setMicronRx0Hz(std::uint32_t hz);
     Q_INVOKABLE void setMicronScope(std::uint32_t centerHz, int rate);
 
+    // Build 934 (operator, 30.11: the WB window on the Micron). There is no
+    // stream of the whole range: the band scope is retuned at 1536 kHz from
+    // one part of [loHz, hiHz] to the next and the parts come back on
+    // micronWbSegment, to be put together by the window. While the sweep runs
+    // the band scope frames do not go to the panadapter (it stands still) and
+    // the panadapter's band scope requests are kept for the end; RX0 (the
+    // sound) is not touched. The timings are the operator's fields:
+    //   periodCode  UCP 41 during the sweep (0 = 100, 1 = 50, 2 = 25 ms)
+    //   skipFrames  complete frames dropped after the device takes a new
+    //               centre (MicronUsb::setBs0SkipOnChange)
+    //   settleMs    and frames that came sooner than this after the retune
+    //   avgFrames   frames averaged (power) for one part
+    //   cutPct      each part's edges left out, % of 1536 kHz per side
+    // I/O thread (queued from the window).
+    Q_INVOKABLE void setMicronSweep(bool on, double loHz, double hiHz, int periodCode,
+                                    int skipFrames, int settleMs, int avgFrames, int cutPct);
+    // The WB window's calls by name: on the Micron the BPF bypass is UCP 38
+    // (any mask but 0 = on); the ANAN's wideband stream does not exist there.
+    Q_INVOKABLE void setWbBypass(int adcMask);
+    Q_INVOKABLE void setWideband(int adcMask, int updateMs);
+
     [[nodiscard]] std::uint32_t heldReceiverMask() const noexcept override;
     QList<Discovered> discover(int timeoutMs = 2000,
                                const QHostAddress& broadcast = QHostAddress::Broadcast,
@@ -115,12 +136,19 @@ signals:
     // scale), its centre (device Hz, the 2048-bin and mirror offsets applied)
     // and width, its rate code.
     void micronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate);
+    // Build 934: one part of the WB sweep -- dBFS per 375 Hz bin (true dBFS,
+    // protocol 3.2), the first bin's frequency, the bin width; sweepEnd: the
+    // last part of the range (the next one starts it again).
+    void micronWbSegment(const QList<float>& dbfs, double firstBinHz, double binHz, bool sweepEnd);
 
 private:
     void drainRx0();
     void drainScope();                       // I/O thread, one per rx0Data()
     void onUsbLinkState(bool up, const QString& info);
     void publishCounters();
+    void sweepTune();                        // build 934: the band scope to the current part
+    // One band scope frame during the sweep (centre as the device took it).
+    void sweepFrame(const std::vector<float>& db, qint64 centerHz, int rate, qint64 timeMs);
 
     MicronUsb* m_usb{nullptr};
     std::atomic<bool> m_micron{false};
@@ -132,6 +160,22 @@ private:
     QElapsedTimer m_counterClock;          // the link readouts, once a second
     std::vector<float> m_i, m_q;
     std::vector<std::vector<std::complex<float>>> m_blocks;
+
+    // Build 934: the WB sweep.
+    struct SweepPart {
+        double lo{0.0}, hi{0.0};             // the part's useful band, Hz
+        qint64 centerHz{0};                  // the band scope's centre for it
+    };
+    bool m_sweepOn{false};
+    std::vector<SweepPart> m_sweepParts;
+    std::size_t m_sweepIdx{0};
+    int m_sweepPeriod{2};
+    int m_sweepSkip{1};
+    int m_sweepSettleMs{0};
+    int m_sweepAvg{1};
+    qint64 m_sweepTunedMs{0};
+    int m_sweepGot{0};
+    std::vector<double> m_sweepAcc;          // power, 4096 bins
 };
 
 } // namespace AetherSDR::micron

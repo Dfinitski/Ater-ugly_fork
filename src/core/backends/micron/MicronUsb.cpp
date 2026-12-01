@@ -467,6 +467,8 @@ void MicronUsb::sendUcp()
             m_ctrl[UCP_ATT] = static_cast<unsigned char>(std::clamp(m_attDb, 0, 31));
             m_ctrl[UCP_LNA] = m_lnaOn ? 1 : 0;
         }
+        if (m_bpfBypassSet)   // build 934
+            m_ctrl[UCP_BPF_BYPASS] = m_bpfBypass ? 1 : 0;
         std::memcpy(pkt, m_ctrl, sizeof(pkt));
     }
     usbWrite(pkt, sizeof(pkt));
@@ -530,6 +532,20 @@ void MicronUsb::setBs0(qint64 centerHz, int rate)
         m_bs0MirrorReq = centerHz < 0;
         m_bs0Rate = rate;
     }
+    if (m_hDev)
+        sendUcp();
+}
+
+void MicronUsb::setBpfBypass(bool on)
+{
+    {
+        QMutexLocker lock(&m_ctrlMutex);
+        if (m_bpfBypassSet && m_bpfBypass == on)
+            return;
+        m_bpfBypass = on;
+        m_bpfBypassSet = true;
+    }
+    qCInfo(lcHl2) << "MicronUsb: BPF bypass" << (on ? "on" : "off");
     if (m_hDev)
         sendUcp();
 }
@@ -835,7 +851,8 @@ void MicronUsb::onUcp(const unsigned char* p)
         m_echoBs0Freq = f;
         m_echoBs0Rate = r;
         m_bs0Mask = 0;            // the frame being assembled dropped
-        m_bs0SkipFrames = 1;      // and the next complete one: maybe of the old settings
+        m_bs0SkipFrames = m_bs0SkipOnChange.load();   // and the next complete one(s): maybe of
+                                                      // the old settings (build 934: settable)
     }
     // The attenuator / LNA the device uses: after a change the same -- the
     // frame being assembled and the next one may be (partly) of the old level.

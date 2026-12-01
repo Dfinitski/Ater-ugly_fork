@@ -103,6 +103,14 @@ public:
     // slower: 48 kHz ~92 ms, 96 kHz >= 50 ms, 192 kHz >= 28 ms).
     void setBs0Period(int code);
     static int bs0PeriodMs(int code) { return code <= 0 ? 100 : (code == 1 ? 50 : 25); }
+    // Build 934: the complete frames dropped after the device reports a new
+    // band scope centre / rate (they may hold the old settings); 1 as in
+    // MicronSDR, 0..8 (the WB window's sweep sets it). Any thread.
+    void setBs0SkipOnChange(int frames) { m_bs0SkipOnChange.store(frames < 0 ? 0 : (frames > 8 ? 8 : frames)); }
+    // Build 934: UCP 38, the receive band-pass filters bypassed (the WB
+    // window's BPF Bypass). Until the first call the device's default stays.
+    // Any thread.
+    void setBpfBypass(bool on);
     static int bs0SpanHz(int rate) { return 48000 << rate; }
     // The bins are in the FPGA scale: the noise floor at the same place at
     // every rate. True dBFS = value + bs0HonestOffsetDb(rate) (protocol: +3 * rate).
@@ -224,6 +232,9 @@ private:
     bool m_bs0MirrorReq{false};   // requested centre < 0
     int m_bs0Rate{3};
     int m_bs0Period{0};
+    bool m_bpfBypass{false};      // build 934: UCP 38
+    bool m_bpfBypassSet{false};   // false: the device's default stays
+    std::atomic<int> m_bs0SkipOnChange{1};   // build 934
     QString m_devInfo;            // "<description>   S/N <serial>"
     QString m_fw;                 // the firmware from the first UCP
 

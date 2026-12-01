@@ -33,6 +33,12 @@ public:
     explicit WidebandView(QWidget* parent = nullptr);
     // dB per bin, DC .. Nyquist; binHz = Nyquist / (bins - 1).
     void setFrame(const std::vector<float>& db, double binHz);
+    // MicronSDR branch, build 934: the trace without (addRow false) or with a
+    // waterfall row; the range DC .. nyquistHz (the view back to all of it).
+    void setTrace(const std::vector<float>& db, double binHz, bool addRow);
+    void setNyquistHz(double hz);
+    double viewLoHz() const { return m_viewLo; }
+    double viewHiHz() const { return m_viewHi; }
     void setLevels(float topDb, float bottomDb);
     void setMarkerHz(double hz);
     void clearWaterfall();
@@ -40,6 +46,7 @@ public:
 signals:
     void hoverInfo(const QString& text);
     void tuneRequested(double hz);
+    void viewChanged();   // build 934: a zoom step, the end of a drag
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -64,6 +71,7 @@ private:
     double m_binHz = 0.0;
     double m_viewLo = 0.0;
     double m_viewHi = 61.44e6;
+    double m_nyq = 61.44e6;   // build 934: 38.4 MHz on the Micron
     float m_top = -20.0f;
     float m_bottom = -130.0f;
     double m_markerHz = 0.0;
@@ -89,11 +97,28 @@ private:
     void pushEnable(bool on);
     void pushBypass();   // build 683
     void onFrame(int adc, const QVector<float>& samples);
+    // MicronSDR branch, build 934 (operator, 30.11): on the Micron the window
+    // is put together from band scope parts (MicronTransport::setMicronSweep).
+    void applyMicronUi(bool micron);
+    void onMicronSegment(const QList<float>& dbfs, double firstBinHz, double binHz, bool sweepEnd);
     void saveSettings();
 
     RadioModel* m_model = nullptr;
     QPointer<QObject> m_transport;
     QMetaObject::Connection m_frameConn;
+    QMetaObject::Connection m_segConn;   // build 934
+    bool m_micron = false;
+    QLabel* m_adcLabel = nullptr;
+    QLabel* m_rateLabel = nullptr;
+    QWidget* m_micronBox = nullptr;       // the sweep's timing fields
+    QComboBox* m_periodCombo = nullptr;
+    QSpinBox* m_skipSpin = nullptr;
+    QSpinBox* m_settleSpin = nullptr;
+    QSpinBox* m_framesSpin = nullptr;
+    QSpinBox* m_cutSpin = nullptr;
+    std::vector<float> m_mPow;            // the range, power per 375 Hz bin (-1: none yet)
+    std::vector<float> m_mDb;
+    int m_mSegments = 0;
     WidebandView* m_view = nullptr;
     QComboBox* m_adcCombo = nullptr;
     QComboBox* m_rateCombo = nullptr;
