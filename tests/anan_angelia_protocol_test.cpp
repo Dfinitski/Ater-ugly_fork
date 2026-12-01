@@ -284,7 +284,7 @@ int main()
         k.sidetoneLevel = 128; k.sidetoneHz = 700; k.speedWpm = 25; k.weight = 50; k.hangMs = 300;
         const auto ts = buildTransmitSpecific(7, true, k);
         check(ts[5] == (0x02 | 0x04 | 0x08 | 0x10 | 0x20 | 0x80), "keyer mode byte (iambic B, swap, sidetone, break-in)");
-        check(ts[6] == 128 && ts[7] == 0x02 && ts[8] == 0xBC, "sidetone level / 700 Hz");
+        check(ts[6] == 64 && ts[7] == 0x02 && ts[8] == 0xBC, "sidetone level (halved to 0..127, build 941) / 700 Hz");
         check(ts[9] == 25 && ts[10] == 50 && ts[11] == 0x01 && ts[12] == 0x2C, "speed, weight, 300 ms hang");
         check(ts[13] == 25 && ts[17] == 7 && ts[50] == 0x02, "RF delay, edge, mic boost");
         {

@@ -340,7 +340,14 @@ std::array<std::uint8_t, 60> buildTransmitSpecific(std::uint32_t seq, bool micBo
     if (cw.enabled) {
         const int st = std::clamp(cw.sidetoneHz, 100, 3000);
         const int hang = std::clamp(cw.hangMs, 0, 0xFFFF);
-        pkt[6] = static_cast<std::uint8_t>(std::clamp(cw.sidetoneLevel, 0, 255));
+        // ANAN fork build 941 (operator, 1.12, from the users: "the CW
+        // monitor level for the radio's codec rises from 0 to 50 % and falls
+        // back to nothing from 50 to 100 %"). OUR ERROR: the slider's 0..255
+        // went into byte 6 as it is, but the firmware takes the sidetone level
+        // as 0..127 (Thetis sends 0..127 here, as Protocol 1 does -- there we
+        // halve it, P2Transport::p1State): 128..255 read as a negative
+        // amplitude falling back to 0. Halved here too.
+        pkt[6] = static_cast<std::uint8_t>(std::clamp(cw.sidetoneLevel, 0, 255) / 2);
         pkt[7] = static_cast<std::uint8_t>((st >> 8) & 0xFF);
         pkt[8] = static_cast<std::uint8_t>(st & 0xFF);
         pkt[9] = static_cast<std::uint8_t>(std::clamp(cw.speedWpm, 1, 99));
