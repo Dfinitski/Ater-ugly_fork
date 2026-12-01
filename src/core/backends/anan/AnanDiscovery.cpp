@@ -7,6 +7,7 @@
 #include "core/backends/anan/P1Protocol.h"
 #include "core/backends/anan/AnanRoute.h"
 #include "core/backends/hl2/MetisProtocol.h"
+#include "core/backends/micron/MicronUsb.h"   // MicronSDR branch, build 921
 
 #include <QJsonObject>
 #include <QNetworkDatagram>
@@ -318,6 +319,8 @@ void AnanDiscovery::sweepNow()
     if (!isRunning()) {
         return;
     }
+    // MicronSDR branch, build 921: the USB device first (no socket needed).
+    probeMicronUsb();
     // One socket for the session: a wildcard bind does not depend on which
     // interfaces are up, so it is made once, when there is none.
     if (!m_socket && !openSocket()) {
@@ -447,22 +450,48 @@ void AnanDiscovery::onReadyRead()
         info.status   = reply->streaming ? QStringLiteral("In_Use")
                                          : QStringLiteral("Available");
 
-        auto it = m_seen.find(info.serial);
-        if (it == m_seen.end()) {
-            m_seen.insert(info.serial, Seen{info, 0});
-            emit radioDiscovered(info);
-        } else {
-            it.value().missedSweeps = 0;
-            // Only re-emit when something the picker displays actually changed.
-            const RadioInfo& prev = it.value().info;
-            const bool changed = prev.address != info.address
-                              || prev.status  != info.status
-                              || prev.version != info.version;
-            it.value().info = info;
-            if (changed)
-                emit radioUpdated(info);
-        }
-        emit radioSeen(info);
+        noteSeen(info);
+    }
+}
+
+void AnanDiscovery::noteSeen(const RadioInfo& info)
+{
+    auto it = m_seen.find(info.serial);
+    if (it == m_seen.end()) {
+        m_seen.insert(info.serial, Seen{info, 0});
+        emit radioDiscovered(info);
+    } else {
+        it.value().missedSweeps = 0;
+        // Only re-emit when something the picker displays actually changed.
+        const RadioInfo& prev = it.value().info;
+        const bool changed = prev.address != info.address
+                          || prev.status  != info.status
+                          || prev.version != info.version;
+        it.value().info = info;
+        if (changed)
+            emit radioUpdated(info);
+    }
+    emit radioSeen(info);
+}
+
+void AnanDiscovery::probeMicronUsb()
+{
+    for (const micron::MicronUsb::Present& p : micron::MicronUsb::probe()) {
+        RadioInfo info;
+        info.family = QStringLiteral("anan");
+        // No network address: the loopback stands in, so the connect path's
+        // address check passes; Hl2Backend knows the device by its serial.
+        info.address = QHostAddress(QHostAddress::LocalHost);
+        info.port = 0;
+        info.model = QStringLiteral("Micron-TRX");
+        info.name = QStringLiteral("Micron-TRX (USB)");
+        info.serial = QStringLiteral("MICRON-") + (p.serial.isEmpty() ? QStringLiteral("0") : p.serial);
+        info.nickname = effectiveNickname(QStringLiteral("anan"), info.serial, info.model);
+        info.versionLabel = QStringLiteral("USB");
+        // Open in another program (MicronSDR): present but taken.
+        info.inUse = p.opened;
+        info.status = p.opened ? QStringLiteral("In_Use") : QStringLiteral("Available");
+        noteSeen(info);
     }
 }
 

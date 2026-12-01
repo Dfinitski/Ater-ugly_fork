@@ -279,6 +279,55 @@ QString MicronUsb::deviceText() const
     return QString(m_devInfo + QStringLiteral("   F/W ") + m_fw);
 }
 
+QList<MicronUsb::Present> MicronUsb::probe()
+{
+    // FT_CreateDeviceInfoList / FT_GetDeviceInfoDetail: the device list of
+    // the driver, no handle opened (an open device is listed with flag bit 0).
+    typedef FT_STATUS (MICRON_FTCALL* tCreateList)(quint32*);
+    typedef FT_STATUS (MICRON_FTCALL* tGetDetail)(quint32, quint32*, quint32*, quint32*, quint32*,
+                                                  char*, char*, FT_HANDLE*);
+    static QMutex mutex;
+    static QLibrary lib;
+    static bool tried = false;
+    static tCreateList createList = nullptr;
+    static tGetDetail getDetail = nullptr;
+    QMutexLocker lock(&mutex);
+    if (!tried) {
+        tried = true;
+        lib.setFileName(QStringLiteral("ftd2xx"));
+        if (lib.load()) {
+            createList = reinterpret_cast<tCreateList>(lib.resolve("FT_CreateDeviceInfoList"));
+            getDetail = reinterpret_cast<tGetDetail>(lib.resolve("FT_GetDeviceInfoDetail"));
+        }
+        if (!createList || !getDetail)
+            qCInfo(lcHl2) << "MicronUsb: FTDI D2XX driver (ftd2xx) not available -"
+                          << "Micron-TRX is not looked for";
+    }
+    QList<Present> out;
+    if (!createList || !getDetail)
+        return out;
+    quint32 n = 0;
+    if (createList(&n) != FT_OK)
+        return out;
+    for (quint32 i = 0; i < n && i < 32; ++i) {
+        quint32 flags = 0, type = 0, id = 0, loc = 0;
+        char serial[16] = { 0 };
+        char descr[64] = { 0 };
+        FT_HANDLE h = nullptr;
+        if (getDetail(i, &flags, &type, &id, &loc, serial, descr, &h) != FT_OK)
+            continue;
+        serial[sizeof(serial) - 1] = 0;
+        descr[sizeof(descr) - 1] = 0;
+        if (std::strcmp(descr, kDeviceDescription) != 0)
+            continue;
+        Present p;
+        p.serial = QString::fromLatin1(serial);
+        p.opened = (flags & 1u) != 0;
+        out.append(p);
+    }
+    return out;
+}
+
 bool MicronUsb::open(QString* info)
 {
     if (m_hDev) {
@@ -287,6 +336,7 @@ bool MicronUsb::open(QString* info)
         m_rx0Ring.skip(m_rx0Ring.available());
         resetResampler();
         m_seqReset = true;
+        m_rx0Notified = false;
         m_streaming = true;
         sendScp(true);
         sendUcp();
@@ -332,6 +382,10 @@ bool MicronUsb::open(QString* info)
     m_stUnderruns = 0;
     m_stDropped = 0;
     m_stClip = 0;
+    m_rx0Notified = false;
+    m_rx0PacketsTotal = 0;
+    m_rxBytesTotal = 0;
+    m_seqLostTotal = 0;
     {
         QMutexLocker lock(&m_ftMutex);
         m_hDev = h;
@@ -564,8 +618,9 @@ void MicronUsb::run()
                     m_stMaxGapUs = t - prev;   // the longest pause between two reads (the log)
                 m_lastArrivalUs = t;
             }
-            if (m_rx0Ring.available() != before)
-                emit rx0Data();
+            m_rxBytesTotal += got;
+            if (m_rx0Ring.available() != before && !m_rx0Notified.exchange(true))
+                emit rx0Data();   // build 921: once until the consumer's ackRx0Data()
             linkTimer.restart();
         }
         if (!m_streaming)
@@ -643,13 +698,16 @@ void MicronUsb::onRx0(const unsigned char* p)
     const int seq = p[11];
     if (m_seqReset.exchange(false))
         m_lastSeq = -1;
-    if (m_lastSeq >= 0 && seq != ((m_lastSeq + 1) & 0xFF))
+    if (m_lastSeq >= 0 && seq != ((m_lastSeq + 1) & 0xFF)) {
         ++m_stSeqLost;
+        ++m_seqLostTotal;
+    }
     m_lastSeq = seq;
     m_adcClip = (p[12] != 0);     // CLIP as it is (the FPGA makes its timing)
     if (p[12])
         ++m_stClip;
     ++m_stRx0Packets;
+    ++m_rx0PacketsTotal;
     m_totalIn += kRxSamplesPerPacket;   // counted even with the ring full: the rate measurement
 
     if (m_rx0Ring.freeSpace() < static_cast<unsigned>(kRxSamplesPerPacket)) {

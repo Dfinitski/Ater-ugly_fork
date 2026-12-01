@@ -162,6 +162,13 @@ private:
     // Binds the wildcard socket and wires it; false, with the failure
     // reported, when the bind fails.
     bool openSocket();
+    // MicronSDR branch, build 921: the Micron-TRX on USB (FTDI device list,
+    // not opened), listed with the ANANs: family "anan", serial
+    // "MICRON-<FTDI serial>". Every sweep, before the network probe.
+    void probeMicronUsb();
+    // A listed radio seen in this sweep (the picker bookkeeping of
+    // onReadyRead(), shared with the USB probe).
+    void noteSeen(const RadioInfo& info);
 
     // Radios not seen for this many consecutive sweeps are reported lost.
     // Absorbs one dropped reply on a busy LAN without flapping the picker.

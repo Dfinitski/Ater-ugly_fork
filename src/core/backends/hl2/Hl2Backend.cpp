@@ -35,6 +35,7 @@
 #include "core/backends/anan/AnanUiState.h"
 #include "core/backends/anan/AnanXvtr.h"
 #include "core/backends/anan/AnanFreqCalMeasure.h"
+#include "core/backends/micron/MicronTransport.h"   // MicronSDR branch, build 921
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -376,6 +377,9 @@ QByteArray floatBytes(const std::vector<float>& v)
 
 std::span<const int> Hl2Backend::iqRates() const noexcept
 {
+    // MicronSDR branch, build 921: the Micron-TRX's receiver is 48 kHz only.
+    if (m_micron.load(std::memory_order_relaxed))
+        return std::span<const int>(kAnanIqSampleRatesHz, 1);
     // Protocol 1 firmware (build 194): the DDCs stop at 384 ksps.
     if (m_ananP1.load(std::memory_order_relaxed))
         return std::span<const int>(kAnanIqSampleRatesHz, 4);
@@ -801,7 +805,10 @@ Hl2Backend::Hl2Backend(QObject* parent)
     // destroyed explicitly in the destructor after the thread is joined.
     // ANAN-100D port: openHPSDR Protocol 2 (the HL2's Protocol 1 client was
     // removed with HL2 support).
-    m_metis = new anan::P2Transport(nullptr);
+    // MicronSDR branch, build 921: a P2Transport that also runs the
+    // Micron-TRX on USB when its Micron mode is set at connect; without it
+    // every call is P2Transport's (micron/MicronTransport.h).
+    m_metis = new micron::MicronTransport(nullptr);
     m_ananAdcTimer = new QTimer(this);
     m_ananAdcTimer->setInterval(300);
     connect(m_ananAdcTimer, &QTimer::timeout, this, [this] {
@@ -2326,6 +2333,8 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
 
 int Hl2Backend::receiverCeiling() const
 {
+    if (m_micron.load(std::memory_order_relaxed))
+        return 1;   // MicronSDR branch, build 921: one receiver (RX0) for now
     // Two independent limits and the smaller wins. Neither may be assumed: the
     // shipping gateware reports 4 at discovery byte 0x13 and the skimmer builds
     // report 9-12, while the link budget depends on the span the operator is
@@ -4541,6 +4550,16 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
 
 void Hl2Backend::connectRadio(const RadioConnectRequest& request)
 {
+    // MicronSDR branch, build 921: a Micron-TRX on USB (AnanDiscovery lists it
+    // with the serial "MICRON-<FTDI serial>"). The transport runs it in its
+    // Micron mode; the session is one receiver at 48 kHz.
+    {
+        const bool micron = request.serial.startsWith(QLatin1String("MICRON-"));
+        m_micron.store(micron, std::memory_order_relaxed);
+        static_cast<micron::MicronTransport*>(m_metis)->setMicronMode(micron);
+        if (micron)
+            qCInfo(lcHl2) << "Micron-TRX: connecting over USB, serial" << request.serial;
+    }
     const QHostAddress host(request.host);
     // Build 194: a radio the discovery sweep found with Protocol 1 firmware
     // (its rates stop at 384 ksps; the transport picks the protocol itself).
@@ -4559,7 +4578,9 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
     // later stalls. Discovering the target at the moment of failure would mean
     // the one path meant to survive a broken stream depends on the machinery
     // that just broke.
-    setTelemetryPollTarget(host, /*heldByOther=*/false);
+    // MicronSDR branch: no network poll for a USB device.
+    setTelemetryPollTarget(m_micron.load(std::memory_order_relaxed) ? QHostAddress() : host,
+                           /*heldByOther=*/false);
 
     // A connect while the previous chains are still opening cannot be served
     // inline (buildReceivers() would destroy chains being opened, and
@@ -4657,6 +4678,10 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
     // Optional overrides from the namespaced params.
     if (request.params.contains(QStringLiteral("sampleRateHz")))
         m_sampleRateHz = request.params.value(QStringLiteral("sampleRateHz")).toInt();
+    // MicronSDR branch, build 921: RX0 is 48 kHz whatever was remembered
+    // (the restored state is validated before the connect knows the device).
+    if (m_micron.load(std::memory_order_relaxed))
+        m_sampleRateHz = 48000;
     if (request.params.contains(QStringLiteral("lnaGainDb")))
         m_lnaGainDb = request.params.value(QStringLiteral("lnaGainDb")).toInt();
     // m_dbRef is synced to the final m_lnaGainDb unconditionally at the seed
@@ -4768,6 +4793,8 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
     mp.lnaGainDb = lnaEffectiveDb();
     mp.numRx = rateLimited;
     m_boardMaxRx = request.params.value(QStringLiteral("boardMaxRx")).toInt();
+    if (m_micron.load(std::memory_order_relaxed))
+        m_boardMaxRx = 1;   // MicronSDR branch, build 921: RX0 only
     if (m_boardMaxRx <= 0) {
         // ASK THE RADIO. Connecting by IP skips the broadcast sweep, so nothing
         // has read discovery byte 0x13 and the board's receiver count is
@@ -5300,6 +5327,16 @@ void Hl2Backend::finishDspSetup(const DspSetupResult& result)
     }, Qt::BlockingQueuedConnection);
     if (!started) {
         tearDownReceivers();   // do not leave WDSP channels open on a failed connect
+        // MicronSDR branch, build 921: the USB open's own reason.
+        if (m_micron.load(std::memory_order_relaxed)) {
+            QString why;
+            QMetaObject::invokeMethod(m_metis, [this, &why] {
+                why = static_cast<micron::MicronTransport*>(m_metis)->lastError();
+            }, Qt::BlockingQueuedConnection);
+            emit connectionError(QStringLiteral("Micron-TRX: %1").arg(why));
+            emit dspSetupFinished();
+            return;
+        }
         emit connectionError(QStringLiteral("ANAN: could not open the UDP socket"));
         emit dspSetupFinished();
         return;

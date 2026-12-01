@@ -1,0 +1,117 @@
+#pragma once
+
+// MicronSDR branch, build 921 (element 2: the connection, one receiver with
+// the sound through the sound card).
+//
+// Hl2Backend runs every radio through one transport object, built once in its
+// constructor (anan::P2Transport, openHPSDR Protocol 2), and in places reaches
+// past the MetisClient interface into P2Transport itself. So the Micron-TRX
+// does not get a transport of its own beside it: this class IS a P2Transport
+// (every one of those places stays valid) and, while the Micron mode is set
+// (setMicronMode(), at connect), takes the MetisClient calls itself and runs
+// the device through MicronUsb. Without the Micron mode every call goes to
+// P2Transport unchanged -- the ANAN is not touched.
+//
+// The Micron mode (operator, 30.11: the sound "as on the ANAN"):
+//   start()           MicronUsb::open(): RX0 at 48 kHz, its band scope;
+//   RX0 samples       MicronUsb's reader thread fills its ring and posts one
+//                     rx0Data(); here, on the transport's (I/O) thread, the
+//                     ring is drained into one block per post and emitted as
+//                     iqBlocksReady -- the ANAN's receiver chain, the audio
+//                     mixer and AudioEngine take it from there as they take
+//                     the ANAN's;
+//   the wire's sign   the HPSDR wire puts signals above the NCO at negative
+//                     frequency (Hl2RxDsp::processIqBlock); the Micron sends
+//                     I + jQ upright (MicronSDR's receiver takes it as it is),
+//                     so the block is conjugated here;
+//   setRxFrequencyHz  RX0 (receiver 1; the panadapter's centre, as the ANAN's
+//                     DDC) -- the band scope centre follows it for now;
+//   setLnaGainDb      the attenuator, UCP 34 (P2Transport's mapping:
+//                     RF gain = -attenuation, 0..31 dB);
+//   the rest          not done yet (one receiver, no TX): ignored.
+
+#include "core/backends/anan/P2Transport.h"
+
+#include <QElapsedTimer>
+#include <QString>
+
+#include <atomic>
+#include <complex>
+#include <vector>
+
+namespace AetherSDR::micron {
+
+class MicronUsb;
+
+class MicronTransport : public anan::P2Transport {
+    Q_OBJECT
+
+public:
+    explicit MicronTransport(QObject* parent = nullptr);
+    ~MicronTransport() override;
+
+    // Set at connect, before start() (any thread). false: the ANAN.
+    void setMicronMode(bool on) noexcept { m_micron.store(on, std::memory_order_release); }
+    [[nodiscard]] bool micronMode() const noexcept { return m_micron.load(std::memory_order_acquire); }
+    // Why the last start() failed in the Micron mode (I/O thread, read after
+    // the blocking start()).
+    [[nodiscard]] QString lastError() const { return m_lastError; }
+
+    [[nodiscard]] std::uint32_t heldReceiverMask() const noexcept override;
+    QList<Discovered> discover(int timeoutMs = 2000,
+                               const QHostAddress& broadcast = QHostAddress::Broadcast,
+                               quint16 port = anan::kRadioPort) override;
+
+    bool start(const hl2::MetisClient::Params& params) override;
+    void stop() override;
+
+    void setRxFrequencyHz(std::uint32_t hz) override;
+    void setRxFrequencyHz(int rxIndex, std::uint32_t hz) override;
+    void setSampleRate(hl2::SampleRate rate) override;
+    void setReceiverCount(int count) override;
+    void setLnaGainDb(int db) override;
+    void setBandFilter(int ocFilterByte) override;
+    void setDitherRandomBits(bool dither, bool random) override;
+    void setLocalCodec(bool present) override;
+    void submitSpeakerAudio(const QByteArray& interleavedInt16) override;
+    void clearSpeakerAudio() override;
+    void setCl1RefClock(bool externalRef) override;
+    void setAtuTuneRequest(bool request) override;
+    void setIoBoardTxFrequencyHz(quint64 hz) override;
+    void requestPipelineReset() override;
+    bool requestRegister(int addr, quint32 data, bool subsystemRead = false) override;
+    void requestIoBoardStatus() override;
+    void setBandscopeEnabled(bool on) override;
+    void requestBandscopeFrame() override;
+
+    void setMox(bool keyed, const TxCoordinator::Operation& operation) override;
+    void setCwMox(bool keyed, const TxCoordinator::Operation& operation) override;
+    void setTxFrequencyHz(std::uint32_t hz) override;
+    void setTxDriveLevel(int level) override;
+    void setCwKeyDown(bool down, const TxCoordinator::Operation& operation) override;
+    void queueHostCwText(const std::vector<std::pair<bool, int>>& units, int wpm, int hangMs,
+                         const TxCoordinator::Operation& operation) override;
+    void abortHostCwText() override;
+    void clearCwKeying() override;
+    void queueTxIq(std::span<const std::complex<float>> iq,
+                   const TxCoordinator::Context& context) override;
+    void flushTxIq() override;
+    void setTxTestTone(double offsetHz, double amplitude,
+                       const TxCoordinator::Operation& operation) override;
+
+private:
+    void drainRx0();                       // I/O thread, one per rx0Data()
+    void onUsbLinkState(bool up, const QString& info);
+    void publishCounters();
+
+    MicronUsb* m_usb{nullptr};
+    std::atomic<bool> m_micron{false};
+    bool m_up{false};                      // linkUp emitted for this session
+    QString m_lastError;
+    std::uint32_t m_rx0Hz{0};
+    QElapsedTimer m_counterClock;          // the link readouts, once a second
+    std::vector<float> m_i, m_q;
+    std::vector<std::vector<std::complex<float>>> m_blocks;
+};
+
+} // namespace AetherSDR::micron

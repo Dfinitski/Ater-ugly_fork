@@ -42,6 +42,7 @@
 
 #include <QElapsedTimer>
 #include <QLibrary>
+#include <QList>
 #include <QMutex>
 #include <QString>
 #include <QThread>
@@ -83,6 +84,16 @@ public:
     }
     bool adcClipNow() const { return m_adcClip && m_running; }   // CLIP byte of the last RX0
     QString deviceText() const;   // "<description>   S/N <serial>   F/W <version>"
+
+    // Build 921: the Micron-TRX devices present, without opening them (D2XX
+    // device list): the serial of each FTDI device described "SDR-Micron", and
+    // whether another program has it open. Empty when ftd2xx is missing. Any
+    // thread; the library is loaded once and kept.
+    struct Present {
+        QString serial;
+        bool opened{false};
+    };
+    static QList<Present> probe();
 
     // ---------- band scope (BS0) ----------
     // Rate codes: 0 = 48, 1 = 96, 2 = 192, 3 = 384, 4 = 768, 5 = 1536 kHz.
@@ -134,6 +145,13 @@ public:
     int rxMargin() const { return m_rxMarginSmp.load(); }
     int rxFillSamples() const { return m_stFill.load(); }
     unsigned rxUnderrunsTotal() const { return m_stUnderrunsTotal.load(); }
+    // Build 921: rx0Data() is emitted once until the consumer calls this (one
+    // queued event per drain, not one per USB read). Call it BEFORE popRx0().
+    void ackRx0Data() { m_rx0Notified.store(false, std::memory_order_release); }
+    // Build 921: cumulative counters since open() (the link readouts).
+    quint64 rx0PacketsTotal() const { return m_rx0PacketsTotal.load(); }
+    quint64 rxBytesTotal() const { return m_rxBytesTotal.load(); }
+    quint64 seqLostTotal() const { return m_seqLostTotal.load(); }
 
 signals:
     void deviceInfo(QString text);          // after the first UCP (the firmware)
@@ -279,6 +297,8 @@ private:
     std::atomic<float> m_stAcqPpm{0.0f};
     std::atomic<bool> m_stAcqNew{false};
     std::atomic<qint64> m_stMaxGapUs{0};
+    std::atomic<bool> m_rx0Notified{false};
+    std::atomic<quint64> m_rx0PacketsTotal{0}, m_rxBytesTotal{0}, m_seqLostTotal{0};
 };
 
 } // namespace AetherSDR::micron

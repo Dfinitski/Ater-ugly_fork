@@ -950,6 +950,10 @@ private:
     // Build 194: the radio runs Protocol 1 firmware (rates stop at 384 ksps).
     // Set at connect from the discovery sweep and at linkUp from the transport.
     std::atomic<bool> m_ananP1{false};
+    // MicronSDR branch, build 921: the session is a Micron-TRX on USB (the
+    // transport's Micron mode, micron/MicronTransport.h): RX0 at 48 kHz only,
+    // one receiver. Set at connect from the radio's serial ("MICRON-...").
+    std::atomic<bool> m_micron{false};
     // PA Level Calibration (ANAN Hardware page): see applyDrive().
     int ananPaCalPercent() const;
 public:
