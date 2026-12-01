@@ -421,87 +421,11 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
         m_rateCombo->setCurrentIndex(i >= 0 ? i : 1);
     }
     row->addWidget(m_rateCombo);
-    // MicronSDR branch, build 934 (operator, 30.11: "if you are not sure of
-    // some timings, make fields, I will find the best values"): the sweep's
-    // timings, shown on the Micron only (the ADC and Update fields are not).
-    {
-        m_micronBox = new QWidget;
-        auto* mrow0 = new QHBoxLayout(m_micronBox);
-        mrow0->setContentsMargins(0, 0, 0, 0);
-        mrow0->setSpacing(6);
-        // Build 938 (operator, 1.12: "leave the main receiver alone; WB from
-        // the second receiver at 1536 kHz, our own FFT"): the source -- RX1
-        // (the panadapter goes on as it is) or the band scope sweep (934).
-        mrow0->addWidget(new QLabel(QStringLiteral("Source:")));
-        m_sourceCombo = new QComboBox;
-        m_sourceCombo->addItem(QStringLiteral("RX1"), 1);
-        m_sourceCombo->addItem(QStringLiteral("BS0"), 0);
-        {
-            const int i = m_sourceCombo->findData(st.value(QStringLiteral("MicronWbSource"), 1).toInt());
-            m_sourceCombo->setCurrentIndex(i >= 0 ? i : 0);
-        }
-        m_sourceCombo->setToolTip(QStringLiteral(
-            "RX1: the second receiver swept, our FFT (the panadapter is not touched). "
-            "BS0: the band scope swept (the panadapter stands still)"));
-        mrow0->addWidget(m_sourceCombo);
-        // The band scope sweep's fields (build 934).
-        m_bs0Box = new QWidget;
-        auto* mrow = new QHBoxLayout(m_bs0Box);
-        mrow->setContentsMargins(0, 0, 0, 0);
-        mrow->setSpacing(6);
-        mrow0->addWidget(m_bs0Box);
-        auto mlabel = [mrow](const QString& t) { mrow->addWidget(new QLabel(t)); };
-        mlabel(QStringLiteral("Period:"));
-        m_periodCombo = new QComboBox;
-        m_periodCombo->addItem(QStringLiteral("25 ms"), 2);
-        m_periodCombo->addItem(QStringLiteral("50 ms"), 1);
-        m_periodCombo->addItem(QStringLiteral("100 ms"), 0);
-        {
-            const int i = m_periodCombo->findData(st.value(QStringLiteral("MicronWbPeriod"), 2).toInt());
-            m_periodCombo->setCurrentIndex(i >= 0 ? i : 0);
-        }
-        m_periodCombo->setToolTip(QStringLiteral(
-            "Band scope frame period during the sweep (UCP 41)"));
-        mrow->addWidget(m_periodCombo);
-        auto spin = [&st](QHBoxLayout* lay, const QString& key, int lo, int hi, int def,
-                          const QString& suffix, const QString& tip) {
-            auto* sp = new QSpinBox;
-            sp->setRange(lo, hi);
-            sp->setValue(std::clamp(st.value(key, def).toInt(), lo, hi));
-            if (!suffix.isEmpty())
-                sp->setSuffix(suffix);
-            sp->setToolTip(tip);
-            lay->addWidget(sp);
-            return sp;
-        };
-        mlabel(QStringLiteral("Skip:"));
-        m_skipSpin = spin(mrow, QStringLiteral("MicronWbSkip"), 0, 8, 1, QString(),
-                          QStringLiteral("Complete frames dropped after the device takes a new "
-                                         "band scope frequency (they may hold the old one)"));
-        mlabel(QStringLiteral("Settle:"));
-        m_settleSpin = spin(mrow, QStringLiteral("MicronWbSettleMs"), 0, 2000, 0, QStringLiteral(" ms"),
-                            QStringLiteral("Frames arriving sooner than this after the retune "
-                                           "are not used either"));
-        mlabel(QStringLiteral("Frames:"));
-        m_framesSpin = spin(mrow, QStringLiteral("MicronWbFrames"), 1, 20, 2, QString(),
-                            QStringLiteral("Frames averaged (power) for one 1536 kHz part"));
-        mlabel(QStringLiteral("Edge cut:"));
-        m_cutSpin = spin(mrow, QStringLiteral("MicronWbCutPct"), 0, 40, 10, QStringLiteral(" %"),
-                         QStringLiteral("Each part's edges left out, % of 1536 kHz per side "
-                                        "(the parts then overlap)"));
-        // Build 936: the sweep's frame holding the panadapter's band to the
-        // panadapter (build 935) -- on / off, to compare the sweep's speed.
-        m_panFeedBox = new QCheckBox(QStringLiteral("Pan"));
-        m_panFeedBox->setChecked(st.value(QStringLiteral("MicronWbFeedPan"), true).toBool());
-        m_panFeedBox->setToolTip(QStringLiteral(
-            "The part holding the panadapter's band also draws the panadapter and "
-            "the waterfall (once a sweep)"));
-        mrow->addWidget(m_panFeedBox);
-        // Build 940 (operator, 1.12: "much better now; fix the settings as
-        // constants"): RX1's fields are gone -- see kMicronRx1* above.
-        row->addWidget(m_micronBox);
-        m_micronBox->setVisible(false);
-    }
+    // MicronSDR branch: on the Micron the ADC and Update fields are hidden
+    // (applyMicronUi). Build 942 (operator, 1.12: "WB works perfectly; remove
+    // the choice of the source, RX1 it is"): no fields of the Micron's own --
+    // RX1 with the constants kMicronRx1* (build 940); the band scope sweep
+    // (builds 934-936) and its fields are gone from the window.
     // ANAN fork build 683 (operator, 24.11): "BPF Bypass" -- the receive
     // filter bank of the ADC shown bypassed while on, so the whole range
     // comes through. Off whenever the window opens or closes; not stored.
@@ -606,29 +530,8 @@ WidebandMonitorDialog::WidebandMonitorDialog(RadioModel* model, QWidget* parent)
             [this] { pushBypass(); });
     connect(m_rateCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, streamChanged);
 
-    // Build 934: the sweep's fields and the view (the sweep covers what is
-    // shown) restart the sweep with the new values.
-    auto sweepChanged = [this] {
-        saveSettings();
-        if (m_micron && m_enabled)
-            pushEnable(true);
-    };
-    connect(m_periodCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, sweepChanged);
-    for (QSpinBox* sp : {m_skipSpin, m_settleSpin, m_framesSpin, m_cutSpin})
-        connect(sp, QOverload<int>::of(&QSpinBox::valueChanged), this, sweepChanged);
-    // Build 938: a new source stops the other one and starts this one.
-    connect(m_sourceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this] {
-        saveSettings();
-        applySourceUi();
-        if (m_micron && m_enabled)
-            pushEnable(true);
-    });
-    connect(m_panFeedBox, &QCheckBox::toggled, this, [this](bool on) {
-        saveSettings();
-        if (m_micron && m_transport)
-            QMetaObject::invokeMethod(m_transport.data(), "setMicronSweepPanFeed",
-                                      Qt::QueuedConnection, Q_ARG(bool, on));
-    });
+    // Build 934: the view (the sweep covers what is shown) restarts the
+    // sweep with the new range (build 940: and the FFT size).
     connect(m_view, &WidebandView::viewChanged, this, [this] {
         if (m_micron && m_enabled)
             pushEnable(true);
@@ -686,15 +589,6 @@ void WidebandMonitorDialog::saveSettings()
     st.setValue(QStringLiteral("AnanWbAverage"), m_avgSpin->value());
     st.setValue(QStringLiteral("AnanWbTopDb"), m_topSpin->value());
     st.setValue(QStringLiteral("AnanWbBottomDb"), m_bottomSpin->value());
-    if (m_periodCombo) {   // build 934
-        st.setValue(QStringLiteral("MicronWbPeriod"), m_periodCombo->currentData().toInt());
-        st.setValue(QStringLiteral("MicronWbSkip"), m_skipSpin->value());
-        st.setValue(QStringLiteral("MicronWbSettleMs"), m_settleSpin->value());
-        st.setValue(QStringLiteral("MicronWbFrames"), m_framesSpin->value());
-        st.setValue(QStringLiteral("MicronWbCutPct"), m_cutSpin->value());
-        st.setValue(QStringLiteral("MicronWbFeedPan"), m_panFeedBox->isChecked());
-        st.setValue(QStringLiteral("MicronWbSource"), m_sourceCombo->currentData().toInt());
-    }
     st.save();
 }
 
@@ -713,12 +607,10 @@ void WidebandMonitorDialog::attachTransport()
         return;
     QObject::disconnect(m_frameConn);
     QObject::disconnect(m_segConn);
-    QObject::disconnect(m_statsConn);
     QObject::disconnect(m_rx1StatsConn);
     m_rx1StatsConn = {};
     m_frameConn = {};
     m_segConn = {};
-    m_statsConn = {};
     m_transport = t;
     applyMicronUi(micron);
     if (!t) {
@@ -726,13 +618,12 @@ void WidebandMonitorDialog::attachTransport()
         qInfo() << "Wideband Monitor: no ANAN P2 transport (radio not connected?)";
         return;
     }
-    qInfo() << "Wideband Monitor: attached to the" << (micron ? "Micron-TRX (band scope sweep)" : "ANAN P2 transport");
+    qInfo() << "Wideband Monitor: attached to the" << (micron ? "Micron-TRX (RX1 sweep)" : "ANAN P2 transport");
     m_frameConn = connect(static_cast<anan::P2Transport*>(t), &anan::P2Transport::widebandFrame,
                           this, &WidebandMonitorDialog::onFrame, Qt::QueuedConnection);
     if (mt) {
         m_segConn = connect(mt, &micron::MicronTransport::micronWbSegment,
                             this, &WidebandMonitorDialog::onMicronSegment, Qt::QueuedConnection);
-        // Build 936: every pass's time in the status line.
         // Build 938: the RX1 pass in the status line.
         m_rx1StatsConn = connect(mt, &micron::MicronTransport::micronWbRx1Stats, this,
             [this](int parts, int ms, int lost, int timeouts) {
@@ -742,16 +633,6 @@ void WidebandMonitorDialog::attachTransport()
                     "RX1 sweep: %1 parts in %2 ms (%3 ms per part); RX1 packets lost: %4; "
                     "parts taken again (no capture in 500 ms): %5")
                     .arg(parts).arg(ms).arg(parts > 0 ? ms / parts : 0).arg(lost).arg(timeouts));
-            }, Qt::QueuedConnection);
-        m_statsConn = connect(mt, &micron::MicronTransport::micronWbSweepStats, this,
-            [this](int parts, int ms, int stale, int early, int restarts) {
-                if (!m_micron || !m_enabled)
-                    return;
-                m_status->setText(QStringLiteral(
-                    "Sweep: %1 parts in %2 ms (%3 ms per part); frames left out: %4 of other "
-                    "settings, %5 too early; started again: %6")
-                    .arg(parts).arg(ms).arg(parts > 0 ? ms / parts : 0)
-                    .arg(stale).arg(early).arg(restarts));
             }, Qt::QueuedConnection);
     }
 }
@@ -764,8 +645,9 @@ void WidebandMonitorDialog::applyMicronUi(bool micron)
     m_adcCombo->setVisible(!micron);
     m_rateLabel->setVisible(!micron);
     m_rateCombo->setVisible(!micron);
-    m_micronBox->setVisible(micron);
-    applySourceUi();
+    // Build 940: the window's Average is a constant on the Micron.
+    m_avgLabel->setVisible(!micron);
+    m_avgSpin->setVisible(!micron);
     m_bypassBtn->setToolTip(micron
         ? QStringLiteral("Bypass the receive band-pass filters (UCP 38; off when the window closes)")
         : QStringLiteral("Bypass the receive band-pass filters of the ADC shown (off when the window closes)"));
@@ -777,23 +659,11 @@ void WidebandMonitorDialog::applyMicronUi(bool micron)
         m_avgPower.clear();
     }
     m_status->setText(micron
-        ? QStringLiteral("Band scope sweep, 0 - 38.4 MHz in parts of 1536 kHz, 375 Hz bins (dBFS per bin); "
-                         "the part shown is swept, the panadapter stands still. Wheel: zoom, drag (left or "
+        ? QStringLiteral("RX1 sweep, 0 - 38.4 MHz in parts of 768 kHz (dBFS per bin; the FFT follows the "
+                         "zoom); the part shown is swept, the panadapter goes on. Wheel: zoom, drag (left or "
                          "right button): pan, double-click: tune the active receiver.")
         : QStringLiteral("Raw ADC spectrum, 0 - 61.44 MHz, 7.5 kHz bins (dBFS per bin). Wheel: zoom, "
                          "drag (left or right button): pan, double-click: tune the active receiver."));
-}
-
-void WidebandMonitorDialog::applySourceUi()
-{
-    // Build 938: the fields of the source chosen.
-    const bool rx1 = m_sourceCombo->currentData().toInt() == 1;
-    m_bs0Box->setVisible(m_micron && !rx1);
-    // Build 940: RX1 has no fields (constants); the window's Average is a
-    // constant on the Micron too.
-    (void)rx1;
-    m_avgLabel->setVisible(!m_micron);
-    m_avgSpin->setVisible(!m_micron);
 }
 
 void WidebandMonitorDialog::onMicronSegment(const QList<float>& dbfs, double firstBinHz, double binHz,
@@ -846,27 +716,16 @@ void WidebandMonitorDialog::pushEnable(bool on)
     if (!m_transport)
         return;
     if (m_micron) {
-        // Build 938: one source at a time -- RX1 (the second receiver) or the
-        // band scope sweep; the other one off.
-        const bool rx1 = m_sourceCombo->currentData().toInt() == 1;
-        // Build 940: the operator's settings as constants, the FFT size from
-        // the range shown.
+        // Build 938: RX1 (the second receiver); build 940: the operator's
+        // settings as constants, the FFT size from the range shown; build
+        // 942: RX1 only (no source choice).
         QMetaObject::invokeMethod(m_transport.data(), "setMicronWbRx1", Qt::QueuedConnection,
-                                  Q_ARG(bool, on && rx1), Q_ARG(double, m_view->viewLoHz()),
+                                  Q_ARG(bool, on), Q_ARG(double, m_view->viewLoHz()),
                                   Q_ARG(double, m_view->viewHiHz()), Q_ARG(int, kMicronRx1Rate),
                                   Q_ARG(int, micronRx1FftFor(m_view->viewHiHz() - m_view->viewLoHz())),
                                   Q_ARG(int, kMicronRx1Settle), Q_ARG(int, kMicronRx1Ffts),
                                   Q_ARG(int, kMicronRx1CutPct), Q_ARG(int, kMicronRx1UsbBytes),
                                   Q_ARG(int, kMicronRx1Flags));
-        // Build 934: the band scope sweep over the part shown.
-        QMetaObject::invokeMethod(m_transport.data(), "setMicronSweepPanFeed", Qt::QueuedConnection,
-                                  Q_ARG(bool, m_panFeedBox->isChecked()));   // build 936
-        QMetaObject::invokeMethod(m_transport.data(), "setMicronSweep", Qt::QueuedConnection,
-                                  Q_ARG(bool, on && !rx1), Q_ARG(double, m_view->viewLoHz()),
-                                  Q_ARG(double, m_view->viewHiHz()),
-                                  Q_ARG(int, m_periodCombo->currentData().toInt()),
-                                  Q_ARG(int, m_skipSpin->value()), Q_ARG(int, m_settleSpin->value()),
-                                  Q_ARG(int, m_framesSpin->value()), Q_ARG(int, m_cutSpin->value()));
         return;
     }
     const int mask = on ? (1 << m_adcCombo->currentData().toInt()) : 0;

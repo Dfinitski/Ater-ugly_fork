@@ -100,7 +100,6 @@ private:
     // MicronSDR branch, build 934 (operator, 30.11): on the Micron the window
     // is put together from band scope parts (MicronTransport::setMicronSweep).
     void applyMicronUi(bool micron);
-    void applySourceUi();   // build 938
     void onMicronSegment(const QList<float>& dbfs, double firstBinHz, double binHz, bool sweepEnd);
     void saveSettings();
 
@@ -111,17 +110,6 @@ private:
     bool m_micron = false;
     QLabel* m_adcLabel = nullptr;
     QLabel* m_rateLabel = nullptr;
-    QWidget* m_micronBox = nullptr;       // the sweep's timing fields
-    QComboBox* m_periodCombo = nullptr;
-    QSpinBox* m_skipSpin = nullptr;
-    QSpinBox* m_settleSpin = nullptr;
-    QSpinBox* m_framesSpin = nullptr;
-    QSpinBox* m_cutSpin = nullptr;
-    QCheckBox* m_panFeedBox = nullptr;   // build 936
-    QMetaObject::Connection m_statsConn;
-    // Build 938: the source (RX1 / BS0) and RX1's fields.
-    QComboBox* m_sourceCombo = nullptr;
-    QWidget* m_bs0Box = nullptr;
     QLabel* m_avgLabel = nullptr;         // build 940: hidden on the Micron
     double m_mBinHz = 0.0;                // build 940: the grid of m_mPow / m_mDb
     QMetaObject::Connection m_rx1StatsConn;
