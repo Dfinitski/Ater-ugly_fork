@@ -2559,7 +2559,8 @@ private:
     // click goes to the band scope label; the buttons can go too"). On a
     // Micron session the group is one button: the zoom button's place and
     // clicks (ZTB), the band scope's width as its text; the rate label and
-    // the rate buttons are hidden.
+    // the rate buttons are hidden. Build 933 (operator: "no -- the width of
+    // the window shown"): the text is the view's width (m_bandwidthMhz).
     bool m_micronRateGroup{false};
     // ANAN fork build 678 (operator, 24.11: "the zoom button is important now
     // and must not vanish so early -- steps: a flag running onto them first

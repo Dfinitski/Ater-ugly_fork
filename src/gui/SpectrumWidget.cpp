@@ -14278,7 +14278,7 @@ void SpectrumWidget::refreshRateLabel()
     // against the full rate (x1.0 = the whole DDC span).
     const int rateHz = AetherSDR::anan::AnanUiState::instance().sampleRateHz;
     // MicronSDR branch, build 932: on a Micron session the band scope's width
-    // in the zoom button (see m_micronRateGroup).
+    // in the zoom button (see m_micronRateGroup); build 933: the view's width.
     {
         const auto& ui = AetherSDR::anan::AnanUiState::instance();
         const bool micron = m_zoomLabel && ui.micronFullSpan && rateHz > 0 && ui.micronScopeHz > 0;
@@ -14291,10 +14291,10 @@ void SpectrumWidget::refreshRateLabel()
             m_rateUpBtn->setVisible(!micron);
             if (m_zoomLabel) {
                 m_zoomLabel->setText(QString());   // the text is set again below
-                m_zoomLabel->setAccessibleName(micron ? QStringLiteral("Band scope width (click: zoom to band)")
+                m_zoomLabel->setAccessibleName(micron ? QStringLiteral("View width (click: zoom to band)")
                                                       : QStringLiteral("Zoom (click: x1.0)"));
                 m_zoomLabel->setToolTip(micron
-                    ? tr("Band scope width. Left click: the view stored for this receiver's band, "
+                    ? tr("Width of the view shown. Left click: the view stored for this receiver's band, "
                          "or the whole band (ZTB -- zoom to band). Right click: store the current "
                          "view for this band and receiver.")
                     : tr("ZTB -- zoom to band. Left click: the view stored for this "
@@ -14303,7 +14303,12 @@ void SpectrumWidget::refreshRateLabel()
             }
         }
         if (micron) {
-            const QString scopeText = QStringLiteral("%1kHz").arg(ui.micronScopeHz / 1000);
+            // Build 933 (operator, 30.11: "no -- the width of the window shown"):
+            // the view's own width, not the band scope's.
+            const double viewKhz = m_bandwidthMhz * 1000.0;
+            const QString scopeText = viewKhz < 10.0
+                ? QStringLiteral("%1kHz").arg(viewKhz, 0, 'f', 1)
+                : QStringLiteral("%1kHz").arg(std::lround(viewKhz));
             if (m_zoomLabel->text() != scopeText) {
                 m_zoomLabel->setText(scopeText);
                 m_zoomLabel->ensurePolished();
