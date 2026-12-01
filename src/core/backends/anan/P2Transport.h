@@ -921,6 +921,7 @@ private:
     bool m_radioPtt = false;
     // ANAN-100D port: FPGA keyer state.
     CwKeyerOptions m_cwKeyer;
+    std::atomic<bool> m_cwVoiceGate{false};   // build 926: CW -- the modulator's I/Q cut at the DUC
     std::function<void()> m_radioPttPressHook;
     // ANAN-100D port, diagnostics: receiver input level around a radio PTT
     // press (one log line: RX1 IQ peak per 5 ms from -50 to +400 ms, and
