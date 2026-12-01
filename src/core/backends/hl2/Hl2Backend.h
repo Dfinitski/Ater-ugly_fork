@@ -971,6 +971,15 @@ private:
     int m_micronAccN{0};                       // (the frames come at 25 ms, the pan's rate is lower)
     double m_micronAccCenterHz{0.0};
     int m_micronAccRate{-1};
+    // Build 928: the operator's FFT AVG on the band scope bins (as Hl2Spectrum:
+    // alpha = 1 - exp(-dt / tau), power or, with the weighted average, dB);
+    // the waterfall keeps the frame before it. A move of the band scope's
+    // centre shifts the average by whole bins; a new rate starts it afresh.
+    std::vector<double> m_micronAvg;
+    double m_micronAvgCenterHz{0.0};
+    int m_micronAvgRate{-1};
+    bool m_micronAvgLog{false};
+    qint64 m_micronAvgMs{0};
     // PA Level Calibration (ANAN Hardware page): see applyDrive().
     int ananPaCalPercent() const;
 public:
