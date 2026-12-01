@@ -4578,6 +4578,8 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         m_micron.store(micron, std::memory_order_relaxed);
         static_cast<micron::MicronTransport*>(m_metis)->setMicronMode(micron);
         anan::AnanUiState::instance().micronFullSpan = micron;   // build 929: no edge crop
+        anan::AnanUiState::instance().micronScopeHz =                // build 932
+            micron ? micron::MicronUsb::bs0SpanHz(3) : 0;
         // Build 925: the band scope starts at 384 kHz (MicronSDR), its view
         // logic from scratch.
         m_micronScopeRate = 3;
@@ -7142,6 +7144,8 @@ void Hl2Backend::micronFitScope(int ddc, Receiver& r, double viewHz)
                       << std::lround(viewHz) << "Hz";
         m_micronScopeRate = rate;
     }
+    // Build 932: the panadapter's corner shows the band scope's width.
+    anan::AnanUiState::instance().micronScopeHz = micron::MicronUsb::bs0SpanHz(rate);
     const double full = span(rate) * anan::usableSpanFraction();
     r.zoomViewHz = viewHz >= full * 0.999 ? 0.0 : viewHz;
     // The view must lie inside the band scope (setPanBandwidth's reach): if

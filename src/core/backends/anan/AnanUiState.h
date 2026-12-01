@@ -301,6 +301,10 @@ public:
     // panadapter's Auto Floor / measured floor take it instead of the trace.
     float micronFloorDbm[2] = {-1000.0f, -1000.0f};
     qint64 micronFloorAtMs[2] = {0, 0};
+    // Build 932, written by the backend: the Micron band scope's width now
+    // (Hz, 48000 .. 1536000; 0 = no Micron session). The panadapter's corner
+    // shows it in place of the rate and the zoom (operator, 30.11).
+    int micronScopeHz = 0;
     QHash<QString, bool> panOwnsAtt;
     // AUTO requested per receiver, persisted ("AnanRx1AutoAtt" /
     // "AnanRx2AutoAtt"). Whether it may RUN is decided by the backend from

@@ -14255,6 +14255,10 @@ int SpectrumWidget::drawWideChip(QPainter& p, int rightX) const
 int SpectrumWidget::rateGroupWidth() const
 {
     // Build 570: hidden under a flag, the group keeps its place.
+    if (m_micronRateGroup && m_zoomLabel) {
+        // Build 932: the band scope button alone.
+        return (m_zoomLabel->isVisible() || m_rateGroupCovered) ? m_zoomLabel->width() + 8 : 0;
+    }
     if (!m_rateLabel || (!m_rateLabel->isVisible() && !m_rateGroupCovered))
         return 0;
     // Build 678: the one-line width in every stage -- what is drawn to the
@@ -14273,6 +14277,51 @@ void SpectrumWidget::refreshRateLabel()
     // zooming; the zoom shows to its left as "Zoom xN.N" -- the magnification
     // against the full rate (x1.0 = the whole DDC span).
     const int rateHz = AetherSDR::anan::AnanUiState::instance().sampleRateHz;
+    // MicronSDR branch, build 932: on a Micron session the band scope's width
+    // in the zoom button (see m_micronRateGroup).
+    {
+        const auto& ui = AetherSDR::anan::AnanUiState::instance();
+        const bool micron = m_zoomLabel && ui.micronFullSpan && rateHz > 0 && ui.micronScopeHz > 0;
+        if (micron != m_micronRateGroup) {
+            m_micronRateGroup = micron;
+            m_rateStage = -1;   // decided again for the new arrangement
+            m_rateGroupCovered = false;
+            m_rateDownBtn->setVisible(!micron);
+            m_rateLabel->setVisible(!micron);
+            m_rateUpBtn->setVisible(!micron);
+            if (m_zoomLabel) {
+                m_zoomLabel->setText(QString());   // the text is set again below
+                m_zoomLabel->setAccessibleName(micron ? QStringLiteral("Band scope width (click: zoom to band)")
+                                                      : QStringLiteral("Zoom (click: x1.0)"));
+                m_zoomLabel->setToolTip(micron
+                    ? tr("Band scope width. Left click: the view stored for this receiver's band, "
+                         "or the whole band (ZTB -- zoom to band). Right click: store the current "
+                         "view for this band and receiver.")
+                    : tr("ZTB -- zoom to band. Left click: the view stored for this "
+                         "receiver's band, or the whole band (region band edges). "
+                         "Right click: store the current view for this band and receiver."));
+            }
+        }
+        if (micron) {
+            const QString scopeText = QStringLiteral("%1kHz").arg(ui.micronScopeHz / 1000);
+            if (m_zoomLabel->text() != scopeText) {
+                m_zoomLabel->setText(scopeText);
+                m_zoomLabel->ensurePolished();
+                const int w = m_zoomLabel->fontMetrics().horizontalAdvance(scopeText) + 1;
+                if (w != m_zoomLabel->width())
+                    m_zoomLabel->setFixedWidth(w);
+                positionZoomButtons();
+            }
+            m_zoomLabelWanted = true;
+            const bool visible = !m_rateGroupCovered;
+            if (m_zoomLabel->isVisible() != visible) {
+                m_zoomLabel->setVisible(visible);
+                positionZoomButtons();
+            }
+            updateRateGroupCover();
+            return;
+        }
+    }
     const double rateMhz = rateHz > 0 ? rateHz / 1.0e6 : m_bandwidthMhz;
     const int khz = static_cast<int>(std::lround(rateMhz * 1000.0));
     const QString text = QStringLiteral("%1kHz").arg(khz);
@@ -14393,9 +14442,9 @@ void SpectrumWidget::updateRateGroupCover()
     m_rateStage = stage;
     const bool hidden = stage == 2;
     m_rateGroupCovered = hidden;
-    m_rateDownBtn->setVisible(!hidden);
-    m_rateLabel->setVisible(!hidden);
-    m_rateUpBtn->setVisible(!hidden);
+    m_rateDownBtn->setVisible(!hidden && !m_micronRateGroup);   // build 932: not on the Micron
+    m_rateLabel->setVisible(!hidden && !m_micronRateGroup);
+    m_rateUpBtn->setVisible(!hidden && !m_micronRateGroup);
     if (m_zoomLabel)
         m_zoomLabel->setVisible(!hidden && m_zoomLabelWanted);
     placeRateGroup();
@@ -14535,7 +14584,8 @@ void SpectrumWidget::drawZoomCornerBackdrop(QPainter& p, const QRect& stripPlace
     if (zoomCorner() == 0)
         return;
     QRect r;
-    if (m_rateLabel && m_rateLabel->isVisible())
+    if ((m_rateLabel && m_rateLabel->isVisible())
+        || (m_micronRateGroup && m_zoomLabel && m_zoomLabel->isVisible()))   // build 932
         r = rateGroupRowRect();
     if (!stripPlace.isEmpty() && !m_indicatorsCovered)
         r |= stripPlace;
@@ -14554,6 +14604,25 @@ void SpectrumWidget::drawZoomCornerBackdrop(QPainter& p, const QRect& stripPlace
 void SpectrumWidget::rateGroupGeometry(bool twoRows, QRect& zoom, QRect& down,
                                        QRect& label, QRect& up) const
 {
+    // MicronSDR branch, build 932: the band scope button alone, one line, at
+    // the group's right end (the rate parts: empty, hidden).
+    if (m_micronRateGroup && m_zoomLabel) {
+        const QSize zs = m_zoomLabel->size();
+        int x = 0;
+        int y = 4;
+        if (const int corner = zoomCorner(); corner != 0) {
+            const bool zoomButtonsShown = m_zoomSegBtn && !m_zoomSegBtn->isHidden();
+            x = corner == 1 ? (zoomButtonsShown ? 4 + 22 + 2 + 22 + 10 : 4 + 5)
+                            : width() - DBM_STRIP_W - 6 - zs.width();
+            y = height() - 4 - zs.height();
+        } else {
+            x = width() - std::max(DBM_STRIP_W, m_topRightReserve) - 6 - zs.width();
+        }
+        zoom = QRect(QPoint(x, y), zs);
+        down = label = up = QRect();
+        (void)twoRows;
+        return;
+    }
     // Build 870: in a bottom corner of the waterfall, one line always.
     if (const int corner = zoomCorner(); corner != 0) {
         const QSize zs = m_zoomLabel ? m_zoomLabel->size() : QSize(0, 0);

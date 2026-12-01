@@ -2554,6 +2554,13 @@ private:
     // drawn to their left does not slide under the flag.
     bool m_rateGroupCovered{false};
     bool m_zoomLabelWanted{false};
+    // MicronSDR branch, build 932 (operator, 30.11: "show the band scope's
+    // current width; the zoom reading means nothing now -- remove it, but its
+    // click goes to the band scope label; the buttons can go too"). On a
+    // Micron session the group is one button: the zoom button's place and
+    // clicks (ZTB), the band scope's width as its text; the rate label and
+    // the rate buttons are hidden.
+    bool m_micronRateGroup{false};
     // ANAN fork build 678 (operator, 24.11: "the zoom button is important now
     // and must not vanish so early -- steps: a flag running onto them first
     // rearranges them, zoom on the upper line, the rate buttons on the lower;
