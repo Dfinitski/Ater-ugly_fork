@@ -1274,6 +1274,7 @@ void P2Transport::setCwKeyer(const CwKeyerOptions& k)
     const bool demoWas = cwDemoActive();
     m_cwKeyer = k;
     m_rfDelayMs.store(k.rfDelayMs, std::memory_order_relaxed);   // read by the DUC sender
+    m_cwVoiceGate.store(k.enabled, std::memory_order_relaxed);   // build 926: no voice I/Q in CW
     qCInfo(lcAnanP2T).nospace()
         << "ANAN P2 transport: CW keyer " << (k.enabled ? "on" : "off") << " mode " << k.mode
         << " " << k.speedWpm << " WPM weight " << k.weight << " swap " << k.paddleSwap
@@ -3007,6 +3008,20 @@ void P2Transport::fillTxPacketSource(std::complex<float>* out, int n)
             m_txRise = 0;
             return;
         }
+    }
+    // Build 926 (operator, 30.11: a Red Pitaya user -- "the microphone still
+    // goes out, at -26 dB; can you block it properly?"). The last gate before
+    // the DAC: in CW (the transmitting receiver in CW, the keyer's `enabled`)
+    // the modulator's I/Q never goes out, whatever fed the queue -- the
+    // microphone is not turned down, its path is cut. The CW carrier (the
+    // host's, above; the radio keyer's on the ANAN) and TUNE (its own branch,
+    // and the keyer is off under it) are not this path.
+    if (m_cwVoiceGate.load(std::memory_order_relaxed)) {
+        m_txQueue.clear();
+        m_txPrimed = false;
+        std::fill(out, out + n, std::complex<float>{});
+        m_txSamplesOut += static_cast<std::uint64_t>(n);
+        return;
     }
     if (!m_txPrimed && m_txQueue.size() >= static_cast<std::size_t>(m_txPrime.load(std::memory_order_relaxed)))
         m_txPrimed = true;
