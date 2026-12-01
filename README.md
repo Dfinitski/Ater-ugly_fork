@@ -2,9 +2,10 @@
 
 > **This is an unofficial fork of [AetherSDR](https://github.com/aethersdr/AetherSDR) v26.10.4**
 > for the **Apache Labs ANAN** transceivers over **openHPSDR Protocol 2 and Protocol 1** (the
-> protocol is chosen automatically from what the radio answers). It was developed on an
-> ANAN-100D (Odyssey FPGA firmware). It is not affiliated with or supported by the AetherSDR
-> project. Please report problems with this fork here, not upstream.
+> protocol is chosen automatically from what the radio answers), and -- experimental, since
+> build 929 -- the **Micron-TRX (N7DDC) over USB**. It was developed on an ANAN-100D (Odyssey
+> FPGA firmware). It is not affiliated with or supported by the AetherSDR project. Please report
+> problems with this fork here, not upstream.
 
 **What the fork adds**
 
@@ -75,20 +76,27 @@ a radio as "<model> (Protocol 1)"; a radio that answers both protocols is driven
 - Protocol 1 is new and has not been tested on a radio yet: try receive first, then transmit at
   low power, and report what you see.
 
-## Build 897
+### Micron-TRX (USB, experimental)
 
-Full notes: [docs/release-notes-build-897.md](docs/release-notes-build-897.md).
+The Micron-TRX (N7DDC) is listed as "Micron-TRX (USB)" when the FTDI D2XX driver is installed.
+One receiver at 48 kHz with its sound through the sound card; the panorama is the radio's own
+band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the RF Gain slider
+is its attenuator. Transmit, the second receiver, the codec and PureSignal are not there yet.
 
-- **Show 2 Side Panels:** applet panels on both sides of the panadapter (drag applets between
-  them); **Simple Power Button** for the radio's tab; **Show SWR on S-Meter** (coloured by SWR).
-- **Panadapter:** Slice on Bottom, Zoom on Bottom; spot rows **Fill** the spectrum height; a
-  detached flag comes back whole when its applet is closed.
-- **Auto Mute RX B-D on TX / RX A on VFO B-D TX**; many new **MIDI** parameters as in Thetis.
-- **CAT:** auto-information works with AI2 / AI3 (TS-2000 loggers) and reports VFO B; TS-2000
-  and Thetis dialect fixes. **TCI:** volume / balance / squelch / monitor in dB, CW messages in
-  the TCI form with Thetis' text escapes and speed steps.
+## Build 929
 
-Earlier notes: [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Full notes: [docs/release-notes-build-929.md](docs/release-notes-build-929.md).
+
+- **Micron-TRX (N7DDC) over USB, experimental:** receive with sound, the panorama from the
+  radio's band scope with a smooth zoom up to 1.536 MHz.
+- **TCI:** CW as in Thetis (cw_msg with callsign correction, cw_terminal, keyer, stop); macros
+  without voice PTT -- no microphone, only the RF Delay; trx:1 and split_enable; VFO A / B,
+  dds / if, sensors and iq_samplerate as in the specification and Thetis.
+- **Red Pitaya / Hermes-Lite 2 CW:** host carrier on the Red Pitaya, timing on the radio's
+  sample clock, sidetone in the radio's own audio, the microphone cut while a macro is sent.
+- Graphic EQ flat = out of the path; Hide duplicate gauges with the S-meter; Odyssey-3 FW Updater.
+
+Earlier notes: [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
