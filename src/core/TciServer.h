@@ -524,6 +524,9 @@ private:
     QString m_lastRouteError;
     QTimer*           m_meterTimer{nullptr};  // 200ms status broadcast
     QTimer*           m_sensorTimer{nullptr}; // build 913: sensors, per-client intervals
+    // Build 937: the DDC (dds:) watch on an ANAN-family radio -- see
+    // watchAnanDds().
+    QTimer*           m_ddsWatchTimer{nullptr};
     QTimer*           m_daxReleaseTimer{nullptr}; // debounced DAX RX teardown
     // Rate limiter for drive:/tune_drive: (#4161). A power-slider drag steps
     // the value ~40 times a second and each step is a separate radio command,
@@ -583,6 +586,7 @@ private:
     bool m_lastRadioTx { false };
     bool m_lastTuneSent { false };   // tune state as last broadcast (#3327)
     QHash<int, long long> m_lastDdsSent;   // build 911: dds: per trx as last broadcast
+    void watchAnanDds();                  // build 937
     int m_lastGlobalMute{-1};              // build 914: mute: (main) as last broadcast
     QHash<int, int> m_lastAnanNr;          // build 914: rx_nr_enable per slice id (ANAN)
     QHash<int, int> m_lastAnanSplit;       // build 918: split_enable per trx (ANAN)
