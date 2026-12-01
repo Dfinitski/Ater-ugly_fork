@@ -364,7 +364,7 @@ struct CwKeyerOptions {
     bool paddleSwap = false;     // bit 2
     bool strictSpacing = false;  // bit 6: auto letter spacing
     bool breakIn = true;         // bit 7: the radio keys T/R itself (hang time)
-    int sidetoneLevel = 127;     // byte 6, 0..255 (0 = off, bit 4 clear)
+    int sidetoneLevel = 127;     // 0..255 (0 = off, bit 4 clear); byte 6 = half (0..127, build 941)
     int sidetoneHz = 700;        // bytes 7-8
     int speedWpm = 20;           // byte 9
     int weight = 50;             // byte 10 (50 = normal)
