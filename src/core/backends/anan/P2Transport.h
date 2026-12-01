@@ -140,6 +140,9 @@ public:
     // The drive level last commanded (0..255; any thread). PureSignal follows
     // it with the feedback attenuator before the feedback level moves.
     int driveLevel() const { return m_driveAtomic.load(std::memory_order_relaxed); }
+    // Build 927: while the program's CW text (a macro) is sent, no voice I/Q
+    // reaches the DAC (fillTxPacketSource). Any thread.
+    void setMacroVoiceGate(bool on) { m_cwVoiceGate.store(on, std::memory_order_relaxed); }
     void setCwKeyDown(bool down, const TxCoordinator::Operation& operation) override;
     [[nodiscard]] bool radioIgnoresCwLines() const noexcept override
     {
@@ -921,7 +924,7 @@ private:
     bool m_radioPtt = false;
     // ANAN-100D port: FPGA keyer state.
     CwKeyerOptions m_cwKeyer;
-    std::atomic<bool> m_cwVoiceGate{false};   // build 926: CW -- the modulator's I/Q cut at the DUC
+    std::atomic<bool> m_cwVoiceGate{false};   // build 926/927: a macro is sent -- the modulator's I/Q cut at the DUC
     std::function<void()> m_radioPttPressHook;
     // ANAN-100D port, diagnostics: receiver input level around a radio PTT
     // press (one log line: RX1 IQ peak per 5 ms from -50 to +400 ms, and
