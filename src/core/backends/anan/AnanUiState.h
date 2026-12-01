@@ -290,6 +290,10 @@ public:
     // The DDC rate in Hz (0 = not connected / not an ANAN). The pan's
     // bandwidth is the display zoom; the rate label shows this.
     int sampleRateHz = 0;
+    // MicronSDR branch, build 929 (operator, 30.11: "on the Micron the
+    // panorama's edges need no cropping"): the band scope's bins are good to
+    // its edges -- the whole span is the widest view (usableSpanFraction()).
+    bool micronFullSpan = false;
     QHash<QString, bool> panOwnsAtt;
     // AUTO requested per receiver, persisted ("AnanRx1AutoAtt" /
     // "AnanRx2AutoAtt"). Whether it may RUN is decided by the backend from
@@ -392,5 +396,12 @@ public:
                        : QStringLiteral("AnanAutoAttNfTargetDbm");
     }
 };
+
+// Build 929: the part of the rate the widest view takes -- kUsableSpanFraction
+// on the ANAN (its DDC filter's roll-off), all of it on the Micron-TRX.
+inline double usableSpanFraction()
+{
+    return AnanUiState::instance().micronFullSpan ? 1.0 : kUsableSpanFraction;
+}
 
 }  // namespace AetherSDR::anan

@@ -4561,7 +4561,7 @@ void MainWindow::ztbActivate(const QString& panId, bool store)
         if (!(hi > lo) || f < lo || f > hi)
             return;   // not inside the region's band
         const int rateHz = anan::AnanUiState::instance().sampleRateHz;
-        const double fullMhz = rateHz > 0 ? rateHz / 1.0e6 * anan::kUsableSpanFraction
+        const double fullMhz = rateHz > 0 ? rateHz / 1.0e6 * anan::usableSpanFraction()
                                           : m_radioModel.effectivePanBandwidthMhz(panId);
         bw = std::min(hi - lo, fullMhz);
         c = (lo + hi) / 2.0;

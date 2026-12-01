@@ -12779,7 +12779,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
         // ANAN-100D port: the display zoom stays inside the DDC rate.
         const int ananRateHz = AetherSDR::anan::AnanUiState::instance().sampleRateHz;
         const double maxBw = ananRateHz > 0
-            ? std::min(m_maxBwMhz, ananRateHz * AetherSDR::anan::kUsableSpanFraction / 1.0e6)
+            ? std::min(m_maxBwMhz, ananRateHz * AetherSDR::anan::usableSpanFraction() / 1.0e6)
             : m_maxBwMhz;
         const double newBw = std::clamp(m_bwDragStartBw * scale, std::min(m_minBwMhz, maxBw), maxBw);
         // ANAN fork build 366 (operator, 13.11: "with Center Lock on the zoom
@@ -14203,7 +14203,7 @@ void SpectrumWidget::refreshRateLabel()
             // Magnification against the full rate, to a tenth: "Zoom x1.0".
             // x1.0 = the whole usable span (kUsableSpanFraction of the rate, the DDC
             // filter's edges cut off).
-            const double mag = std::max(1.0, rateMhz * AetherSDR::anan::kUsableSpanFraction
+            const double mag = std::max(1.0, rateMhz * AetherSDR::anan::usableSpanFraction()
                                                  / m_bandwidthMhz);
             const QString zoomText = QStringLiteral("Zoom \u00D7%1").arg(mag, 0, 'f', 1);
             if (m_zoomLabel->text() != zoomText) {
