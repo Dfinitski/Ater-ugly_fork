@@ -518,7 +518,16 @@ void TciCwController::afterTxSelected()
         abortAll("not CW", false);
         return;
     }
-    const bool wantPtt = terminalOn(m_active->rx) || m_delayMs > 0;
+    // Build 922 (operator, 30.11: "the microphone goes out together with the
+    // macro, and about a second passes between the transmitter coming up and
+    // the macro starting -- there should be only the RF Delay"). The TCI PTT
+    // held here for cw_macros_delay and the terminal mode was the client's
+    // trx:rx,true -- the voice transmitter, microphone included -- and the
+    // wait for it to be confirmed on the air ran to its 1.5 s timeout. The
+    // program's CW keyer keys the transmitter itself, with the RF Delay
+    // (Radio Setup) before the first element, as the CW applet's own text, so
+    // no PTT is held: cw_macros_delay is kept and answered, not applied.
+    const bool wantPtt = false;
     if (wantPtt && m_pttHeld) {
         m_pttReleaseAtMs = -1.0;
         m_phase = Phase::Sending;   // the transmitter is already up
