@@ -954,6 +954,23 @@ private:
     // transport's Micron mode, micron/MicronTransport.h): RX0 at 48 kHz only,
     // one receiver. Set at connect from the radio's serial ("MICRON-...").
     std::atomic<bool> m_micron{false};
+    // MicronSDR branch, build 925 (element 3: the panorama from the band
+    // scope). In the Micron mode a receiver's "NCO" (Receiver::ncoHz) is the
+    // band scope's centre (BS0) and the pan's captured band is the band
+    // scope's width (panRateHz()), so the pan logic (view, drag, zoom,
+    // bounce) runs as for a DDC; RX0 itself is tuned to the slice (the
+    // receiver hears its slice at 0 Hz, no WDSP shift but the CW pitch), so a
+    // move of the panorama does not touch the sound.
+    int m_micronScopeRate{3};                  // BS0 rate code 0..5 (48 .. 1536 kHz)
+    std::uint32_t m_micronScopeSentHz{0};      // the BS0 centre last commanded
+    int m_micronScopeSentRate{-1};
+    double m_micronScopeSentTrueHz{0.0};       // the true RF of that centre
+    mutable std::uint32_t m_micronRx0SentHz{0};
+    qint64 m_micronLastFrameMs{0};             // the last panadapter frame published
+    std::vector<double> m_micronAcc;           // power sum of the band scope frames since
+    int m_micronAccN{0};                       // (the frames come at 25 ms, the pan's rate is lower)
+    double m_micronAccCenterHz{0.0};
+    int m_micronAccRate{-1};
     // PA Level Calibration (ANAN Hardware page): see applyDrive().
     int ananPaCalPercent() const;
 public:
@@ -1431,6 +1448,11 @@ private:
     // Retune the DDC of `r` (a pan drag that left the captured band, or the
     // settle after one), keeping the view centre where it is.
     void moveNcoForView(int ddc, Receiver& r, double newNcoHz, double viewCenterHz);
+    // MicronSDR branch, build 925: see m_micronScopeRate.
+    [[nodiscard]] double panRateHz() const noexcept;
+    void micronFitScope(int ddc, Receiver& r, double viewHz);
+    void pushMicronScope(const Receiver& r);
+    void onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate);
     // Build 326: CTUN OFF -- the NCO for the passband's middle (see Receiver::ctunOff).
     [[nodiscard]] double ctunNcoHz(const Receiver& r) const noexcept;
     // Re-centre a CTUN-off receiver after a filter / mode change; one pan state.

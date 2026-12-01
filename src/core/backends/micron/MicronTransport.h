@@ -24,8 +24,13 @@
 //                     frequency (Hl2RxDsp::processIqBlock); the Micron sends
 //                     I + jQ upright (MicronSDR's receiver takes it as it is),
 //                     so the block is conjugated here;
-//   setRxFrequencyHz  RX0 (receiver 1; the panadapter's centre, as the ANAN's
-//                     DDC) -- the band scope centre follows it for now;
+//   setRxFrequencyHz  build 925: the band scope's centre (receiver 1's "NCO",
+//                     the panadapter's captured band); RX0 is tuned apart, to
+//                     the slice (setMicronRx0Hz), so the panorama moves and
+//                     zooms without touching the sound;
+//   band scope        build 925: the device's FFT frames (BS0, every 25 ms)
+//                     to Hl2Backend (micronScopeFrame), which makes the
+//                     panadapter and the waterfall of them;
 //   setLnaGainDb      the attenuator, UCP 34 (P2Transport's mapping:
 //                     RF gain = -attenuation, 0..31 dB);
 //   the rest          not done yet (one receiver, no TX): ignored.
@@ -33,6 +38,7 @@
 #include "core/backends/anan/P2Transport.h"
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QString>
 
 #include <atomic>
@@ -56,6 +62,11 @@ public:
     // Why the last start() failed in the Micron mode (I/O thread, read after
     // the blocking start()).
     [[nodiscard]] QString lastError() const { return m_lastError; }
+
+    // Build 925: RX0 (the receiver) and the band scope (centre, rate code
+    // 0..5 = 48 .. 1536 kHz), Hz as the device takes them. I/O thread.
+    Q_INVOKABLE void setMicronRx0Hz(std::uint32_t hz);
+    Q_INVOKABLE void setMicronScope(std::uint32_t centerHz, int rate);
 
     [[nodiscard]] std::uint32_t heldReceiverMask() const noexcept override;
     QList<Discovered> discover(int timeoutMs = 2000,
@@ -99,8 +110,15 @@ public:
     void setTxTestTone(double offsetHz, double amplitude,
                        const TxCoordinator::Operation& operation) override;
 
+signals:
+    // Build 925: one band scope frame -- 4096 bins low to high (the FPGA
+    // scale), its centre (device Hz, the 2048-bin and mirror offsets applied)
+    // and width, its rate code.
+    void micronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate);
+
 private:
-    void drainRx0();                       // I/O thread, one per rx0Data()
+    void drainRx0();
+    void drainScope();                       // I/O thread, one per rx0Data()
     void onUsbLinkState(bool up, const QString& info);
     void publishCounters();
 
@@ -109,6 +127,8 @@ private:
     bool m_up{false};                      // linkUp emitted for this session
     QString m_lastError;
     std::uint32_t m_rx0Hz{0};
+    std::uint32_t m_scopeHz{0};
+    int m_scopeRate{3};                    // 384 kHz at the start (MicronSDR)
     QElapsedTimer m_counterClock;          // the link readouts, once a second
     std::vector<float> m_i, m_q;
     std::vector<std::vector<std::complex<float>>> m_blocks;

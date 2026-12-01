@@ -36,6 +36,7 @@
 #include "core/backends/anan/AnanXvtr.h"
 #include "core/backends/anan/AnanFreqCalMeasure.h"
 #include "core/backends/micron/MicronTransport.h"   // MicronSDR branch, build 921
+#include "core/backends/micron/MicronUsb.h"         // build 925: the band scope rates
 #include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -809,6 +810,11 @@ Hl2Backend::Hl2Backend(QObject* parent)
     // Micron-TRX on USB when its Micron mode is set at connect; without it
     // every call is P2Transport's (micron/MicronTransport.h).
     m_metis = new micron::MicronTransport(nullptr);
+    // MicronSDR branch, build 925: the band scope frames (I/O thread -> here).
+    connect(static_cast<micron::MicronTransport*>(m_metis), &micron::MicronTransport::micronScopeFrame,
+            this, [this](const QList<float>& db, double centerHz, double spanHz, int rate) {
+        onMicronScopeFrame(db, centerHz, spanHz, rate);
+    }, Qt::QueuedConnection);
     m_ananAdcTimer = new QTimer(this);
     m_ananAdcTimer->setInterval(300);
     connect(m_ananAdcTimer, &QTimer::timeout, this, [this] {
@@ -1404,6 +1410,12 @@ Hl2Backend::Hl2Backend(QObject* parent)
         // (only panCenterBandwidthChanged materialises it); then
         // pushInitialState() derives passbands (#4484); then slice state.
         // emitPanState() reads nothing pushInitialState() changes.
+        // MicronSDR branch, build 925: the band scope's rate for the view the
+        // session comes up with (a remembered zoom), before the pan state.
+        if (m_micron.load(std::memory_order_relaxed) && !m_rx.empty()) {
+            Receiver& r0 = m_rx[0];
+            micronFitScope(0, r0, r0.zoomViewHz > 0.0 ? r0.zoomViewHz : panViewHz(r0));
+        }
         emitAllPanState();
         pushInitialState();
         emitAllSliceState();
@@ -1883,6 +1895,10 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
         if (!producer || !receiver || receiver->dsp != producer.data()) {
             return;
         }
+        // MicronSDR branch, build 925: the panadapter is the band scope's
+        // (onMicronScopeFrame), not this FFT of the 48 kHz receiver.
+        if (m_micron.load(std::memory_order_relaxed))
+            return;
         if (ui >= 0 && ui < 4)
             ++m_specAccepted[static_cast<std::size_t>(ui)];   // build 762
         if ((m_ukKeyed || m_ukPost) && ids->ddcIndex == 0 && bins.size() >= 64) {
@@ -4565,6 +4581,15 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         const bool micron = request.serial.startsWith(QLatin1String("MICRON-"));
         m_micron.store(micron, std::memory_order_relaxed);
         static_cast<micron::MicronTransport*>(m_metis)->setMicronMode(micron);
+        // Build 925: the band scope starts at 384 kHz (MicronSDR), its view
+        // logic from scratch.
+        m_micronScopeRate = 3;
+        m_micronScopeSentHz = 0;
+        m_micronScopeSentRate = -1;
+        m_micronRx0SentHz = 0;
+        m_micronAcc.clear();
+        m_micronAccN = 0;
+        m_micronAccRate = -1;
         if (micron)
             qCInfo(lcHl2) << "Micron-TRX: connecting over USB, serial" << request.serial;
     }
@@ -5507,7 +5532,7 @@ void Hl2Backend::setSliceFrequency(int sliceId, double hz)
     // every tune and the whole display slid under the cursor on each click.
     // That also made a slice offset from centre unrepresentable, which is what
     // a Flex-shaped UI assumes it can do.
-    const double halfSpanHz = static_cast<double>(m_sampleRateHz) / 2.0;
+    const double halfSpanHz = panRateHz() / 2.0;
     // Stay clear of the band edges: the passband rolls off there, and a slice
     // parked in the roll-off would be attenuated for no visible reason.
     const double usableHz = halfSpanHz * kUsablePassbandFraction;
@@ -5552,7 +5577,7 @@ void Hl2Backend::setSliceFrequency(int sliceId, double hz)
     double edgeHalfViewHz = 0.0;
     double edgeLandHz = 0.0;   // build 844: where the view / NCO centre lands
     if (!r->ctunOff && !m_lockDragStep && !ritApplies) {
-        const double rateHz = static_cast<double>(m_sampleRateHz);
+        const double rateHz = panRateHz();
         const bool zoomed = r->zoomViewHz > 0.0 && r->zoomViewHz < rateHz * anan::kUsableSpanFraction;
         const double viewCenterHz = panCenterHz(*r);
         const double halfViewHz = panViewHz(*r) / 2.0;
@@ -5646,7 +5671,7 @@ void Hl2Backend::setSliceFrequency(int sliceId, double hz)
         {
             const double offHz = tunedHz - r->ncoHz;
             const bool fullView = !(r->zoomViewHz > 0.0
-                && r->zoomViewHz < static_cast<double>(m_sampleRateHz) * anan::kUsableSpanFraction);
+                && r->zoomViewHz < panRateHz() * anan::kUsableSpanFraction);
             if (edgeSide != 0)   // build 656 / 844: the landing of the jump
                 newNcoHz = edgeLandHz;
             else if (outsideWindow && !ritApplies && fullView
@@ -6774,7 +6799,7 @@ void Hl2Backend::setPanCenter(const QString& panId, double hz, PanCenterIntent i
     // filter's roll-off edges (kDragReach of the rate); once the drag stops,
     // settlePanViews() brings it back inside the clean 80 %.
     constexpr double kDragReach = 0.96;
-    const double rate = static_cast<double>(m_sampleRateHz);
+    const double rate = panRateHz();
     const double view = panViewHz(*r);
     // Build 327 (operator, 12.11): build 325 sent every non-drag centre
     // (Center Lock, a reveal, a zoom's centre) straight to an NCO move once
@@ -6872,7 +6897,7 @@ void Hl2Backend::moveNcoForView(int ddc, Receiver& r, double newNcoHz, double vi
     // (that is why the move was needed only now): its bins are all there in
     // the shifted average. Dropped only when the view really is somewhere
     // the receiver did not see.
-    const double rateHz = static_cast<double>(m_sampleRateHz);
+    const double rateHz = panRateHz();
     const bool viewWasCaptured =
         rateHz > 0.0 && std::abs(viewCenterHz - r.ncoHz) + panViewHz(r) / 2.0 <= rateHz / 2.0;
     const bool freshStart = std::abs(ncoDeltaHz) > rateHz / 2.0 && !viewWasCaptured;
@@ -6898,9 +6923,14 @@ void Hl2Backend::moveNcoForView(int ddc, Receiver& r, double newNcoHz, double vi
         // dropping it only on a jump of more than half the span.
         if (freshStart)
             dropPanAverage(r);
-        QMetaObject::invokeMethod(r.dsp, "ncoMoved", Qt::QueuedConnection,
-                                  Q_ARG(double, ncoDeltaHz), Q_ARG(bool, !freshStart));
+        // MicronSDR branch, build 925: the "NCO" is the band scope's centre --
+        // the receiver's I/Q did not move, so no dip for IQ in flight.
+        if (!m_micron.load(std::memory_order_relaxed))
+            QMetaObject::invokeMethod(r.dsp, "ncoMoved", Qt::QueuedConnection,
+                                      Q_ARG(double, ncoDeltaHz), Q_ARG(bool, !freshStart));
     }
+    if (m_micron.load(std::memory_order_relaxed))
+        pushMicronScope(r);
 }
 
 void Hl2Backend::panMoveDiagMove(int ddc, double deltaHz)
@@ -6974,7 +7004,7 @@ void Hl2Backend::settlePanViews()
 {
     // After a drag: a view left in the DDC filter's roll-off (beyond the
     // clean 80 %) is brought back in by the smallest NCO move that fits it.
-    const double rate = static_cast<double>(m_sampleRateHz);
+    const double rate = panRateHz();
     for (const auto& ids : m_ids.all()) {
         Receiver* r = rx(ids.ddcIndex);
         if (!r)
@@ -7002,7 +7032,16 @@ void Hl2Backend::setPanBandwidth(const QString& panId, double hz)
     Receiver* r = rx(ddc);
     if (!r)
         return;
-    const double rate = static_cast<double>(m_sampleRateHz);
+    // MicronSDR branch, build 925: a continuous zoom over every band scope
+    // width -- the view decides the band scope's rate (micronFitScope), the
+    // sound goes on.
+    if (m_micron.load(std::memory_order_relaxed)) {
+        const double maxView = static_cast<double>(micron::MicronUsb::bs0SpanHz(5)) * anan::kUsableSpanFraction;
+        micronFitScope(ddc, *r, std::clamp(hz, ananMinViewHz(), maxView));
+        emitPanState(ddc);
+        return;
+    }
+    const double rate = panRateHz();
     const double minView = ananMinViewHz();
     const double maxView = rate * anan::kUsableSpanFraction;
     const double view = std::clamp(hz, minView, maxView);
@@ -7048,6 +7087,8 @@ double Hl2Backend::ananMinViewHz() const
 
 int Hl2Backend::widestRateForReceiversHz() const
 {
+    if (m_micron.load(std::memory_order_relaxed))
+        return micron::MicronUsb::bs0SpanHz(5);   // MicronSDR branch, build 925
     // Pan zoom limits = the DDC rates this radio can run; nothing above the
     // seam can derive them (the FlexLib model table would allow 5.4 MHz). The
     // upper limit falls as receivers are added because span and receiver count
@@ -7066,8 +7107,170 @@ double Hl2Backend::panViewHz(const Receiver& r) const
     // The widest view is the usable 80 % of the rate (kUsableSpanFraction):
     // the spectrum lambda crops to this, so the DDC filter's edges never
     // reach the panadapter, the waterfall or the AUTO attenuator.
-    const double full = static_cast<double>(m_sampleRateHz) * anan::kUsableSpanFraction;
+    const double full = panRateHz() * anan::kUsableSpanFraction;
     return (r.zoomViewHz > 0.0 && r.zoomViewHz < full) ? r.zoomViewHz : full;
+}
+
+// ── MicronSDR branch, build 925: the panorama from the band scope (BS0) ──
+
+double Hl2Backend::panRateHz() const noexcept
+{
+    // The band the pan's view moves in: the DDC rate on the ANAN, the band
+    // scope's width on the Micron-TRX (its receiver is 48 kHz whatever the
+    // panorama shows).
+    if (m_micron.load(std::memory_order_relaxed))
+        return static_cast<double>(micron::MicronUsb::bs0SpanHz(m_micronScopeRate));
+    return static_cast<double>(m_sampleRateHz);
+}
+
+void Hl2Backend::micronFitScope(int ddc, Receiver& r, double viewHz)
+{
+    // MicronSDR's SdrPlugin::setPanoramaView: the narrowest band scope the
+    // view takes at most the usable 90 % of, and down again below 44 % (after
+    // a step down the view takes 88 %): ~1 band scope bin per pixel at every
+    // zoom, and no rate flapping at a boundary.
+    int rate = m_micronScopeRate;
+    const auto span = [](int code) { return static_cast<double>(micron::MicronUsb::bs0SpanHz(code)); };
+    while (rate < micron::MicronUsb::BS0_RATES - 1 && viewHz > anan::kUsableSpanFraction * span(rate))
+        ++rate;
+    while (rate > 0 && viewHz < 0.44 * span(rate))
+        --rate;
+    if (rate != m_micronScopeRate) {
+        qCInfo(lcHl2) << "Micron-TRX: band scope" << span(rate) / 1000.0 << "kHz for a view of"
+                      << std::lround(viewHz) << "Hz";
+        m_micronScopeRate = rate;
+    }
+    const double full = span(rate) * anan::kUsableSpanFraction;
+    r.zoomViewHz = viewHz >= full * 0.999 ? 0.0 : viewHz;
+    // The view must lie inside the band scope (setPanBandwidth's reach): if
+    // not, the band scope is centred on the view, once.
+    const double reach = std::max(0.0, (span(rate) * 0.96 - panViewHz(r)) / 2.0);
+    if (std::abs(viewOffsetHz(r)) > reach) {
+        const double centre = panCenterHz(r);
+        moveNcoForView(ddc, r, centre, centre);
+    }
+    pushMicronScope(r);
+}
+
+void Hl2Backend::pushMicronScope(const Receiver& r)
+{
+    if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || &r != &m_rx[0] || !m_metis)
+        return;
+    const std::uint32_t hz = ncoCommandHz(r.ncoHz);
+    if (hz == m_micronScopeSentHz && m_micronScopeRate == m_micronScopeSentRate)
+        return;
+    m_micronScopeSentHz = hz;
+    m_micronScopeSentRate = m_micronScopeRate;
+    m_micronScopeSentTrueHz = r.ncoHz;
+    QMetaObject::invokeMethod(m_metis, "setMicronScope", Qt::QueuedConnection,
+                              Q_ARG(std::uint32_t, hz), Q_ARG(int, m_micronScopeRate));
+}
+
+void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate)
+{
+    if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || !(spanHz > 0.0))
+        return;
+    constexpr int kBins = micron::MicronUsb::BS0_BINS;
+    if (db.size() != kBins)
+        return;
+    const Receiver& r = m_rx[0];
+    const auto* ids = m_ids.byDdc(0);
+    if (!ids || !r.dsp)
+        return;
+    // The frame's centre in true RF: the device's (commanded) frequency
+    // carries the frequency calibration; the centre commanded last stands for
+    // its true RF, and a frame near it (2048-bin frames are shifted by half a
+    // bin) takes the same difference.
+    double cHz = centerHz;
+    if (m_micronScopeSentHz != 0 && std::abs(centerHz - static_cast<double>(m_micronScopeSentHz)) < spanHz)
+        cHz += m_micronScopeSentTrueHz - static_cast<double>(m_micronScopeSentHz);
+
+    // The frames come every 25 ms (more than the panadapter's rate): their
+    // power is summed until one is published, at the pan's frame rate.
+    if (rate != m_micronAccRate || std::abs(cHz - m_micronAccCenterHz) > 0.5
+        || m_micronAcc.size() != static_cast<std::size_t>(kBins)) {
+        m_micronAcc.assign(static_cast<std::size_t>(kBins), 0.0);
+        m_micronAccN = 0;
+        m_micronAccRate = rate;
+        m_micronAccCenterHz = cHz;
+    }
+    for (int j = 0; j < kBins; ++j)
+        m_micronAcc[static_cast<std::size_t>(j)] += std::pow(10.0, 0.1 * static_cast<double>(db[j]));
+    ++m_micronAccN;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 interval = 1000 / std::max(1, r.panFps);
+    if (now - m_micronLastFrameMs < interval)
+        return;
+    m_micronLastFrameMs = now;
+
+    // dBm as the ANAN's panadapter: the power in 500 Hz on the S-meter's
+    // reference. The bins are in the FPGA scale (protocol 3.2: true dBFS =
+    // value + 3 * rate), window BH4 with an ENBW of 2 bins; the ANAN's
+    // spectrum reads a tone kToneGainDb above its dBFS, the same here.
+    const double binHz = spanHz / kBins;
+    const double dispOff = 3.0 * rate + Hl2Spectrum::kToneGainDb + 10.0 * std::log10(500.0 / (2.0 * binHz))
+                         + m_dbRef.offsetDb() + ananDisplayCalDb() - ananXvtrRxGainDb(0);
+    std::vector<float> frame(static_cast<std::size_t>(kBins));
+    for (int j = 0; j < kBins; ++j)
+        frame[static_cast<std::size_t>(j)] = static_cast<float>(
+            10.0 * std::log10(m_micronAcc[static_cast<std::size_t>(j)] / m_micronAccN + 1e-30) + dispOff);
+    std::fill(m_micronAcc.begin(), m_micronAcc.end(), 0.0);
+    m_micronAccN = 0;
+
+    // The panadapter: kOutBins over the view (as the ANAN's), mean power when
+    // a point holds several band scope bins, linear between bins when fewer.
+    // Bin j's centre is at cHz + (j - 2048) * binHz.
+    constexpr std::size_t kOutBins = 4096;
+    const double vC = panCenterHz(r);
+    const double vW = panViewHz(r);
+    const double halfBins = kBins / 2.0;
+    const auto binPos = [cHz, binHz, halfBins](double f) { return (f - cHz) / binHz + halfBins; };
+    std::vector<float> out(kOutBins);
+    const double step = vW / static_cast<double>(kOutBins);
+    for (std::size_t o = 0; o < kOutBins; ++o) {
+        const double f0 = vC - vW / 2.0 + static_cast<double>(o) * step;
+        const double x0 = binPos(f0);
+        const double x1 = binPos(f0 + step);
+        if (x1 - x0 >= 1.0) {
+            const int j0 = std::max(0, static_cast<int>(std::floor(x0 + 0.5)));
+            const int j1 = std::min(kBins, std::max(j0 + 1, static_cast<int>(std::floor(x1 + 0.5))));
+            if (j1 <= j0) {
+                out[o] = -200.0f;
+                continue;
+            }
+            double sum = 0.0;
+            for (int j = j0; j < j1; ++j)
+                sum += std::pow(10.0, 0.1 * static_cast<double>(frame[static_cast<std::size_t>(j)]));
+            out[o] = static_cast<float>(10.0 * std::log10(sum / (j1 - j0) + 1e-30));
+        } else {
+            const double xc = (x0 + x1) / 2.0;
+            if (xc < -0.5 || xc > kBins - 0.5) {
+                out[o] = -200.0f;
+                continue;
+            }
+            const double xcl = std::clamp(xc, 0.0, static_cast<double>(kBins - 1));
+            const int i0 = static_cast<int>(xcl);
+            const int i1 = std::min(i0 + 1, kBins - 1);
+            const double t = xcl - i0;
+            out[o] = static_cast<float>((1.0 - t) * frame[static_cast<std::size_t>(i0)]
+                                        + t * frame[static_cast<std::size_t>(i1)]);
+        }
+    }
+    // The waterfall: the band scope's frame (96 % of it, as the ANAN's row)
+    // with its true RF bounds; the widget draws the view from it.
+    SpectrumCoverage wf;
+    {
+        const int keep = static_cast<int>(std::lround(kBins * 0.96)) & ~1;
+        const int first = kBins / 2 - keep / 2;
+        std::vector<float> row(frame.begin() + first, frame.begin() + first + keep);
+        const double lowHz = cHz + (first - kBins / 2) * binHz;
+        wf.bins = floatBytes(row);
+        wf.lowMhz = lowHz / 1.0e6;
+        wf.highMhz = (lowHz + keep * binHz) / 1.0e6;
+        if (!wf.valid())
+            wf = SpectrumCoverage();
+    }
+    emit spectrumFrameReady(ids->uiNumber, floatBytes(out), wf);
 }
 
 void Hl2Backend::applyZoomFftSize(Receiver& r)
@@ -8615,6 +8818,21 @@ std::pair<double, double> Hl2Backend::dspFilterHz(const Receiver& r) const noexc
 
 double Hl2Backend::rxShiftHz(const Receiver& r) const noexcept
 {
+    // MicronSDR branch, build 925: RX0 is tuned to where the receiver listens
+    // (the slice and its RIT), so the slice is already at 0 Hz -- only the CW
+    // pitch remains. Every shift push comes through here, so RX0 follows from
+    // here too (receiver 1; change-gated).
+    if (m_micron.load(std::memory_order_relaxed)) {
+        if (!m_rx.empty() && &r == &m_rx[0] && m_metis) {
+            const std::uint32_t hz = ncoCommandHz(rxTunedHz(r));
+            if (hz != m_micronRx0SentHz) {
+                m_micronRx0SentHz = hz;
+                QMetaObject::invokeMethod(m_metis, "setMicronRx0Hz", Qt::QueuedConnection,
+                                          Q_ARG(std::uint32_t, hz));
+            }
+        }
+        return -cwBfoHz(r.mode);
+    }
     // Minus the BFO: the shift names the RF frequency the detector treats as
     // zero (dspShiftHz's contract), so lowering it by the pitch lifts the
     // marker onto the pitch. Not scaled by the frequency calibration: this is
@@ -15029,6 +15247,12 @@ void Hl2Backend::emitPanState(int ddc)
     // ANAN-100D port: the bandwidth is the zoomed view (panViewHz); the rate
     // itself goes to the rate label through AnanUiState.
     anan::AnanUiState::instance().sampleRateHz = m_sampleRateHz;
+    // MicronSDR branch, build 925: the band scope follows the view; the rate
+    // label shows its width.
+    if (m_micron.load(std::memory_order_relaxed) && ddc == 0) {
+        anan::AnanUiState::instance().sampleRateHz = static_cast<int>(panRateHz());
+        pushMicronScope(*r);
+    }
     // Build 209: the VIEW centre, which may sit off the NCO (viewOffsetHz).
     emit panCenterBandwidthChanged(ids->panId, panCenterHz(*r) / 1.0e6,
                                    panViewHz(*r) / 1.0e6);

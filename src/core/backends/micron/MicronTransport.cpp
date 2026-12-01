@@ -60,11 +60,14 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_lastError.clear();
     m_up = false;
     m_rx0Hz = params.rxFrequencyHz;
-    // The band scope is not shown yet (a later element): its centre follows
-    // RX0, 48 kHz wide, so it costs the device and the link the least.
-    m_usb->setFrequencies(static_cast<qint64>(params.rxFrequencyHz),
-                          static_cast<qint64>(params.rxFrequencyHz));
-    m_usb->setBs0(static_cast<qint64>(params.rxFrequencyHz), 0);
+    // Build 925: RX0 and the band scope start on the connect frequency, the
+    // band scope at 384 kHz; Hl2Backend moves both from the first shift / pan
+    // state on. Frames every 25 ms, as MicronSDR runs it (UCP 41 = 2).
+    m_scopeHz = params.rxFrequencyHz;
+    m_scopeRate = 3;
+    m_usb->setRx0Freq(static_cast<qint64>(params.rxFrequencyHz));
+    m_usb->setBs0(static_cast<qint64>(m_scopeHz), m_scopeRate);
+    m_usb->setBs0Period(2);
     m_usb->setAttLna(anan::P2Transport::attenuationForLnaGainDb(params.lnaGainDb), false);
     QString info;
     if (!m_usb->open(&info)) {
@@ -112,10 +115,49 @@ void MicronTransport::drainRx0()
     }
     emit iqBlockReady(m_blocks[0]);
     emit iqBlocksReady(m_blocks);
+    drainScope();
     if (m_counterClock.isValid() && m_counterClock.elapsed() >= 1000) {
         m_counterClock.restart();
         publishCounters();
     }
+}
+
+void MicronTransport::drainScope()
+{
+    MicronUsb::Bs0Frame f;
+    quint32 no = 0;
+    while (m_usb->getBs0Frame(&f, &no)) {
+        if (f.rate < 0 || f.db.size() != static_cast<std::size_t>(MicronUsb::BS0_BINS))
+            continue;
+        const double span = static_cast<double>(MicronUsb::bs0SpanHz(f.rate));
+        // MicronSDR (micronsdr.cpp, the main timer): a 2048-bin frame (every
+        // bin twice) sits half a 4096-bin high, its centre is that much lower;
+        // a mirrored one (negative centre, bins reversed) one bin (+ that half
+        // bin) higher.
+        double centre = static_cast<double>(f.centerHz);
+        if (f.mirrored)
+            centre += span / 4096.0 + (f.half ? span / 8192.0 : 0.0);
+        else if (f.half)
+            centre -= span / 8192.0;
+        emit micronScopeFrame(QList<float>(f.db.begin(), f.db.end()), centre, span, f.rate);
+    }
+}
+
+void MicronTransport::setMicronRx0Hz(std::uint32_t hz)
+{
+    if (!micronMode() || hz == m_rx0Hz)
+        return;
+    m_rx0Hz = hz;
+    m_usb->setRx0Freq(static_cast<qint64>(hz));
+}
+
+void MicronTransport::setMicronScope(std::uint32_t centerHz, int rate)
+{
+    if (!micronMode() || rate < 0 || rate >= MicronUsb::BS0_RATES)
+        return;
+    m_scopeHz = centerHz;
+    m_scopeRate = rate;
+    m_usb->setBs0(static_cast<qint64>(centerHz), rate);   // change-gated there
 }
 
 void MicronTransport::publishCounters()
@@ -156,10 +198,12 @@ void MicronTransport::setRxFrequencyHz(int rxIndex, std::uint32_t hz)
         anan::P2Transport::setRxFrequencyHz(rxIndex, hz);
         return;
     }
-    if (rxIndex != 0 || hz == m_rx0Hz)
+    if (rxIndex != 0)
         return;   // one receiver
-    m_rx0Hz = hz;
-    m_usb->setFrequencies(static_cast<qint64>(hz), static_cast<qint64>(hz));
+    // Build 925: receiver 1's "NCO" is the band scope's centre (RX0 is
+    // setMicronRx0Hz).
+    m_scopeHz = hz;
+    m_usb->setBs0(static_cast<qint64>(hz), m_scopeRate);
 }
 
 void MicronTransport::setSampleRate(hl2::SampleRate rate)
