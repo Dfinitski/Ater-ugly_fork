@@ -259,6 +259,7 @@ private:
     std::atomic<double> m_hwMeasured{0.0};
     std::atomic<long long> m_hwMeasuredMs{0};
     int m_hwVotes = 0;
+    double m_hwVoteMeas = 0.0;   // build 955: the reading the first vote was for
     // Build 423: the HW peak a radio starts from (Thetis' per protocol and
     // board, clsHardwareSpecific.PSDefaultPeak); key = board * 2 + P1.
     int m_hwSessionKey = -1;

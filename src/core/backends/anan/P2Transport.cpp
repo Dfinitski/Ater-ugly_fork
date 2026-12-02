@@ -2795,6 +2795,8 @@ void P2Transport::applyMox(bool keyed, std::unique_lock<std::mutex>& txLock)
         m_hwDucPk = m_hwFbPk = 0.0;
         m_hwDucLast.store(0.0, std::memory_order_relaxed);
         m_hwDucN = m_hwFbN = 0;
+        m_hwDucPrev = m_hwFbPrev = 0.0;   // build 955
+        m_hwDucSteady.store(false, std::memory_order_relaxed);
         m_scopeFbPk = m_scopeFbGain = 0.0;
         m_scopeFromFb.store(false, std::memory_order_relaxed);
         {
@@ -3204,6 +3206,11 @@ void P2Transport::accountTxSamples(const std::complex<float>* buf, int n)
         m_ovSumSq += p;
         m_hwDucPk = std::max(m_hwDucPk, p);
         if (++m_hwDucN == kDucSampleRateHz / 2) {   // 0.5 s (PS HW peak)
+            // Build 955: steady -- within 2 % (power, 1 % amplitude) of the
+            // window before: a carrier, a two-tone, a voice held by the ALC.
+            m_hwDucSteady.store(m_hwDucPrev > 0.0 && std::abs(m_hwDucPk / m_hwDucPrev - 1.0) < 0.02,
+                                std::memory_order_relaxed);
+            m_hwDucPrev = m_hwDucPk;
             m_hwDucLast.store(m_hwDucPk, std::memory_order_relaxed);
             m_hwDucPk = 0.0;
             m_hwDucN = 0;
@@ -4103,12 +4110,27 @@ void P2Transport::deliverPsPairs()
         if (++m_hwFbN == kPsFeedbackRateKsps * 500) {   // 0.5 s
             // Only on a strong signal (>= -6 dBFS sent), so the
             // ratio is not noise over noise.
+            // ANAN fork build 955 (operator, 02.12: "PureSignal Auto: he just
+            // speaks quieter into the microphone, the correction lamp goes
+            // out and the signal is distorted all the time"). OUR ERROR: the
+            // ratio took the peak of a DUC window and of a TX-reference
+            // window that are not the same 0.5 s; with a voice below the ALC
+            // the peaks differ window to window, the "HW peak" came out a few
+            // per cent off, two such readings restarted the calibration
+            // (AnanPureSignal), the correction was dropped -- and a quiet
+            // voice never reaches the top of the range to calibrate again.
+            // Now only when both peaks are steady (within 1 % of their
+            // window before): a carrier, a two-tone, an ALC-held voice.
             const double ducLast = m_hwDucLast.load(std::memory_order_relaxed);
+            const bool ducSteady = m_hwDucSteady.load(std::memory_order_relaxed);
+            const bool fbSteady = m_hwFbPrev > 0.0 && std::abs(m_hwFbPk / m_hwFbPrev - 1.0) < 0.02;
             if (ducLast >= 0.25) {
-                hwPeak = std::sqrt(m_hwFbPk / ducLast);
+                if (ducSteady && fbSteady)
+                    hwPeak = std::sqrt(m_hwFbPk / ducLast);
                 if (m_scopeFbPk > 1e-12)
                     m_scopeFbGain = std::sqrt(ducLast / m_scopeFbPk);
             }
+            m_hwFbPrev = m_hwFbPk;
             m_hwFbPk = 0.0;
             m_scopeFbPk = 0.0;
             m_hwFbN = 0;

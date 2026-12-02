@@ -647,6 +647,11 @@ private:
     // written by the DUC sender (transmit thread), read by the PS code here.
     double m_hwDucPk = 0.0, m_hwFbPk = 0.0;
     std::atomic<double> m_hwDucLast{0.0};
+    // ANAN fork build 955: the window before's peaks; a ratio is taken only
+    // when both peaks are steady (m_hwDucSteady: the DUC's, set by the
+    // transmit thread) -- the two 0.5 s windows are not aligned.
+    double m_hwDucPrev = 0.0, m_hwFbPrev = 0.0;
+    std::atomic<bool> m_hwDucSteady{false};
     int m_hwDucN = 0, m_hwFbN = 0;
     std::vector<double> m_psTxBuf, m_psRxBuf;
     quint64 m_psPackets = 0;

@@ -1944,6 +1944,12 @@ void AnanPureSignal::tick()
                                            << ", in use " << m_s.hwPeak;
             }
             if (std::abs(meas / m_s.hwPeak - 1.0) > 0.015) {
+                // Build 955: the two votes must agree with each other (within
+                // 1 %) -- two readings scattered around the value in use are
+                // no reason to drop the correction.
+                if (m_hwVotes > 0 && std::abs(meas / m_hwVoteMeas - 1.0) > 0.01)
+                    m_hwVotes = 0;
+                m_hwVoteMeas = meas;
                 if (++m_hwVotes >= 2) {
                     m_hwVotes = 0;
                     qCInfo(lcAnanPs).nospace() << "PureSignal: HW peak " << m_s.hwPeak
