@@ -52,13 +52,19 @@ public:
     // panel, the Band applet and the band memory. GUI thread only.
     static bool swlEnabled() { return s_swlEnabled; }
     static void setSwlEnabled(bool on) { s_swlEnabled = on; }
+    // Build 951: Appearance > Bottom Panel > Show SWL Bands (the bottom
+    // bar's broadcast-band buttons). Either this or the SWL button gives the
+    // broadcast bands their own memory (memoryBandForFrequency).
+    static bool swlBottomEnabled() { return s_swlBottomEnabled; }
+    static void setSwlBottomEnabled(bool on) { s_swlBottomEnabled = on; }
     // The SWL band holding the frequency, or "" (amateur bands not checked).
     static QString swlBandForFrequency(double freqMhz);
     // The kSwlBands entry of that name, or nullptr.
     static const BandDef* swlBandDef(const QString& name);
     static bool isSwlBand(const QString& name) { return swlBandDef(name) != nullptr; }
     // The band whose memory a frequency belongs to: bandForFrequency(), and
-    // where that is GEN, the SWL band while the SWL button is shown.
+    // where that is GEN, the SWL band while the SWL button or the bottom
+    // bar's SWL bands are shown.
     static QString memoryBandForFrequency(double freqMhz);
 
     // Save/load a single band's state in memory.
@@ -77,6 +83,7 @@ public:
 
 private:
     static inline bool s_swlEnabled = false;   // build 950
+    static inline bool s_swlBottomEnabled = false;   // build 951
     QMap<QString, BandSnapshot> m_bandStates;
     QString m_currentBand;
 };

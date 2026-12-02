@@ -1883,6 +1883,11 @@ void MainWindow::buildMenuBar()
             {"bands", "Show HAM Bands", "BottomPanelShowHamBands", false,
              "appearanceShowHamBandsCheck",
              "Small band buttons 160 ... 6 m and GEN; the band the active receiver is on is lit."},
+            // Build 951 (operator, 1.12).
+            {"swl", "Show SWL Bands", "BottomPanelShowSwlBands", false,
+             "appearanceShowSwlBandsCheck",
+             "Small buttons for the broadcast bands (LMF, 120 ... 11 m, as Thetis), as the HAM bands;\n"
+             "the broadcast band the active receiver is on is lit. Each keeps its own band memory."},
             {"modes", "Show Modes", "BottomPanelShowModes", false, "appearanceShowModesCheck",
              "The active receiver's flag mode buttons, small, in two rows of four (they mirror the flag)."},
             {"station", "Show Station Name", "BottomPanelShowStationName", true,
