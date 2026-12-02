@@ -4779,7 +4779,8 @@ void MainWindow::keepFloatingAppletsOnMinimize()
             m_minimizedAppletOwner = new QWindow;   // never shown: an owner that is not minimized
             m_minimizedAppletOwner->create();
         }
-        const auto owner = reinterpret_cast<LONG_PTR>(m_minimizedAppletOwner->winId());
+        // WId is an integer (quintptr) on Windows: static_cast, not reinterpret_cast.
+        const auto owner = static_cast<LONG_PTR>(m_minimizedAppletOwner->winId());
         const QWidgetList tops = QApplication::topLevelWidgets();
         for (QWidget* w : tops) {
             if (!w || !w->isVisible() || !w->inherits("AetherSDR::FloatingContainerWindow")
