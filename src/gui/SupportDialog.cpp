@@ -31,6 +31,9 @@
 #include <QVBoxLayout>
 #include "core/ThemeManager.h"
 
+#include <algorithm>
+#include <utility>
+
 namespace AetherSDR {
 
 SupportDialog::SupportDialog(QWidget* parent)
@@ -38,9 +41,18 @@ SupportDialog::SupportDialog(QWidget* parent)
                        QStringLiteral("SupportDialogGeometry"), parent)
 {
     theme::setContainer(this, QStringLiteral("dialog/support"));
-    setMinimumSize(600, 520);
-    resize(680, 600);
     buildUI();
+    // ANAN fork build 956 (operator, 02.12: "the Log Settings window opens
+    // too low, the check boxes and labels are squashed. Align them, do not
+    // let the window be smaller than the check boxes need -- a fixed size,
+    // no resizing"). It opened at 680 x 600 with a minimum of 600 x 520 over
+    // a layout needing ~800 px (42 categories in 3 columns), so Qt squeezed
+    // the rows. Now the window is exactly its layout's size and cannot be
+    // resized (QLayout::SetFixedSize on the dialog's own layout, so the
+    // frameless title bar is counted too): 4 equal columns, a log view of a
+    // fixed height.
+    if (layout())
+        layout()->setSizeConstraint(QLayout::SetFixedSize);
     syncCheckboxes();
     refreshLog();
 }
@@ -52,13 +64,17 @@ void SupportDialog::buildUI()
 
     // ── Diagnostic Logging group ──────────────────────────────────────────
     auto* logGroup = new QGroupBox("Diagnostic Logging");
-    auto* gridLayout = new QGridLayout(logGroup);
-    gridLayout->setSpacing(4);
+    // Build 956: no parent here -- it goes into groupLayout below. Made on
+    // logGroup it was the box's layout already, so setLayout(groupLayout)
+    // was refused and the Enable All / Disable All row never showed.
+    auto* gridLayout = new QGridLayout;
+    gridLayout->setHorizontalSpacing(14);   // build 956
+    gridLayout->setVerticalSpacing(4);
 
     auto& mgr = LogManager::instance();
     const auto cats = mgr.categories();
     int col = 0, row = 0;
-    constexpr int COLS = 3;
+    constexpr int COLS = 4;   // build 956: 4 columns keep the fixed window low
 
     for (const auto& cat : cats) {
         auto* cb = new QCheckBox(cat.label);
@@ -74,6 +90,14 @@ void SupportDialog::buildUI()
         m_checkboxes[cat.id] = cb;
         if (++col >= COLS) { col = 0; ++row; }
     }
+    // Build 956: equal columns -- every box as wide as the widest label.
+    int boxW = 0;
+    for (QCheckBox* cb : std::as_const(m_checkboxes))
+        boxW = std::max(boxW, cb->sizeHint().width());
+    for (QCheckBox* cb : std::as_const(m_checkboxes))
+        cb->setMinimumWidth(boxW);
+    for (int c = 0; c < COLS; ++c)
+        gridLayout->setColumnStretch(c, 1);
 
     auto* btnRow = new QHBoxLayout;
     auto* enableAllBtn = new QPushButton("Enable All");
@@ -116,7 +140,8 @@ void SupportDialog::buildUI()
         "  font-size: 11px;"
         "  border: 1px solid {{color.background.1}};"
         "}");
-    layout->addWidget(m_logViewer, 1);  // stretch
+    m_logViewer->setFixedHeight(170);   // build 956: the window has a fixed size
+    layout->addWidget(m_logViewer);
 
     // ── Log action buttons ────────────────────────────────────────────────
     auto* actionRow = new QHBoxLayout;
