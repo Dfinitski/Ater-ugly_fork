@@ -1802,6 +1802,24 @@ void MainWindow::buildMenuBar()
             }
             updateDualTitleBar();
         });
+        // Build 948 (operator, 1.12): the popped-out applets stay on screen
+        // while the main window is minimized (MainWindow::keepFloatingAppletsOnMinimize).
+        auto* appletsMin = new QCheckBox(QStringLiteral("Show Applets when minimized"), titleGroup);
+        appletsMin->setObjectName(QStringLiteral("appearanceShowAppletsMinimizedCheck"));
+        appletsMin->setToolTip(QStringLiteral(
+            "Popped-out applets stay where they are when the main window is minimized
+"
+            "(otherwise Windows hides them with it). Windows only."));
+        appletsMin->setChecked(AppSettings::instance()
+                                   .value(QStringLiteral("ShowAppletsWhenMinimized"), QStringLiteral("False"))
+                                   .toString() == QLatin1String("True"));
+        titleLay->addWidget(appletsMin);
+        connect(appletsMin, &QCheckBox::toggled, this, [](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowAppletsWhenMinimized"),
+                        on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched

@@ -4755,9 +4755,53 @@ void MainWindow::updateStatusBarMinimumWidth()
     setMinimumSize(boundedMinWidth, qMax(400, minimumHeight()));
 }
 
+void MainWindow::keepFloatingAppletsOnMinimize()
+{
+#ifdef Q_OS_WIN
+    if (windowState().testFlag(Qt::WindowMinimized)) {
+        if (AppSettings::instance().value(QStringLiteral("ShowAppletsWhenMinimized"), QStringLiteral("False"))
+                .toString() != QLatin1String("True"))
+            return;
+        if (!m_minimizedAppletOwner) {
+            m_minimizedAppletOwner = new QWindow;   // never shown: an owner that is not minimized
+            m_minimizedAppletOwner->create();
+        }
+        const auto owner = reinterpret_cast<LONG_PTR>(m_minimizedAppletOwner->winId());
+        const QWidgetList tops = QApplication::topLevelWidgets();
+        for (QWidget* w : tops) {
+            if (!w || !w->isVisible() || !w->inherits("AetherSDR::FloatingContainerWindow")
+                || !w->windowHandle())
+                continue;
+            const HWND h = reinterpret_cast<HWND>(w->winId());
+            const LONG_PTR before = GetWindowLongPtr(h, GWLP_HWNDPARENT);
+            if (before == owner)
+                continue;
+            m_appletsKeptOnMinimize.append({QPointer<QWidget>(w), static_cast<quintptr>(before)});
+            SetWindowLongPtr(h, GWLP_HWNDPARENT, owner);
+            // Windows may have hidden it with the main window already: back
+            // on screen, not activated.
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+        }
+        return;
+    }
+    if (m_appletsKeptOnMinimize.isEmpty())
+        return;
+    for (const auto& kept : m_appletsKeptOnMinimize) {
+        if (kept.first && kept.first->windowHandle())
+            SetWindowLongPtr(reinterpret_cast<HWND>(kept.first->winId()), GWLP_HWNDPARENT,
+                             static_cast<LONG_PTR>(kept.second));
+    }
+    m_appletsKeptOnMinimize.clear();
+#endif
+}
+
 void MainWindow::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);
+
+    // Build 948: popped-out applets stay on screen while minimized (option).
+    if (event->type() == QEvent::WindowStateChange)
+        keepFloatingAppletsOnMinimize();
 
     // Principle VI fail-safe (#3888): if a momentary keying key (PTT-hold, CW
     // straight key / paddles) is held when the window is deactivated, its

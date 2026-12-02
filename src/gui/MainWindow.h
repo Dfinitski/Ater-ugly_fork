@@ -106,6 +106,7 @@ class QDialog;
 class QMessageBox;
 #include <QLabel>
 #include <QList>
+#include <QPair>
 #include <QMenu>
 #include <QSet>
 #include <QStatusBar>
@@ -381,6 +382,16 @@ protected:
 #endif
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
+    // ANAN fork build 948 (operator, 1.12: "can the popped-out applets stay
+    // where they are while the main window is minimized? if so, a box in
+    // Title Bar -- Show Applets when minimized"). Windows hides a window's
+    // owned windows with it; a popped-out applet (FloatingContainerWindow)
+    // is owned by the main window. With the box on, minimizing hands each
+    // shown one to a hidden owner of its own (it stays on screen, still off
+    // the taskbar) and restoring gives it back. Windows only.
+    void keepFloatingAppletsOnMinimize();
+    QWindow* m_minimizedAppletOwner{nullptr};
+    QList<QPair<QPointer<QWidget>, quintptr>> m_appletsKeptOnMinimize;   // window, its owner before
     void resizeEvent(QResizeEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
