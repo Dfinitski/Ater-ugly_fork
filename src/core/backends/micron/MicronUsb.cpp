@@ -973,6 +973,9 @@ void MicronUsb::disarmRx1Capture()
     m_capArmed = false;
     m_capReady = false;
     m_capArmedFlag.store(false, std::memory_order_release);
+    // Build 943: the capture buffers given back (up to 2 x 64 K samples).
+    std::vector<float>().swap(m_capI);
+    std::vector<float>().swap(m_capQ);
 }
 
 bool MicronUsb::takeRx1Capture(std::vector<float>& i, std::vector<float>& q, qint64* freqHz)

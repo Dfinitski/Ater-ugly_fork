@@ -749,6 +749,20 @@ void WidebandMonitorDialog::hideEvent(QHideEvent* event)
         m_bypassBtn->setChecked(false);
     }
     pushBypass();
+    // Build 943 (operator, 1.12: "after the WB window closes, switch the
+    // receiver used off and free the resources"): on the Micron the
+    // transport switched RX1 off and freed its FFT and buffers
+    // (setMicronWbRx1(false), queued above); the window's own picture of the
+    // range (up to 0.8 M bins at FFT 16384) goes too -- it is swept afresh
+    // when the window opens.
+    if (m_micron) {
+        std::vector<float>().swap(m_mPow);
+        std::vector<float>().swap(m_mDb);
+        m_mBinHz = 0.0;
+        m_mSegments = 0;
+        m_view->setTrace({}, 0.0, false);
+        m_view->clearWaterfall();
+    }
     PersistentDialog::hideEvent(event);
 }
 

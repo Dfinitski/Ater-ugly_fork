@@ -382,10 +382,20 @@ void MicronTransport::setMicronWbRx1(bool on, double loHz, double hiHz, int rate
             return;
         m_rx1On = false;
         m_rx1Parts.clear();
-        m_usb->disarmRx1Capture();
-        m_usb->setRx1(false, m_rx1Rate);
+        m_usb->disarmRx1Capture();     // build 943: its buffers freed there
+        m_usb->setRx1(false, m_rx1Rate);   // SCP: RX1 disabled, its packets stop
         m_usb->setUsbTransfer(1024);   // MicronSDR's, for RX0 alone
-        qCInfo(lcHl2) << "Micron-TRX: WB RX1 off";
+        // Build 943 (operator, 1.12: "after the WB window closes, switch the
+        // receiver off and free the resources"): the FFT plan and buffers and
+        // the capture / power vectors are given back, not kept for the next
+        // opening.
+        freeRx1Fft();
+        std::vector<SweepPart>().swap(m_rx1Parts);
+        std::vector<float>().swap(m_rx1I);
+        std::vector<float>().swap(m_rx1Q);
+        std::vector<double>().swap(m_rx1Win);
+        std::vector<double>().swap(m_rx1Pow);
+        qCInfo(lcHl2) << "Micron-TRX: WB RX1 off, its resources freed";
         return;
     }
     m_rx1Rate = std::clamp(rate, 0, MicronUsb::BS0_RATES - 1);
