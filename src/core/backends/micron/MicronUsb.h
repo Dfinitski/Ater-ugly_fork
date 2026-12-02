@@ -98,6 +98,10 @@ public:
     // ---------- band scope (BS0) ----------
     // Rate codes: 0 = 48, 1 = 96, 2 = 192, 3 = 384, 4 = 768, 5 = 1536 kHz.
     enum { BS0_RATES = 6, BS0_BINS = 4096 };
+    // Build 944: the panorama's rate codes -- the band scope's 0..5, and 6:
+    // 3072 kHz (bs0SpanHz(6)), two 1536 kHz frames side by side put together
+    // by MicronTransport (8192 bins).
+    enum { PAN_RATES = 7, PAN_WIDE_RATE = 6 };
     void setBs0(qint64 centerHz, int rate);   // any thread
     // UCP 41: 0 = 100 ms, 1 = 50 ms, 2 = 25 ms (at low rates the device is
     // slower: 48 kHz ~92 ms, 96 kHz >= 50 ms, 192 kHz >= 28 ms).

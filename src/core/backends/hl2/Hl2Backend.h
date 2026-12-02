@@ -972,7 +972,7 @@ private:
     // newest frame of every rate (the edges), the noise floor (the rest); the
     // view is composed from them at every view change and every frame.
     struct MicronFrame {
-        std::vector<float> db;                 // 4096 bins, display dBm
+        std::vector<float> db;                 // 4096 bins (build 944: 8192 at 3072 kHz), display dBm
         double centerHz{0.0};
         double spanHz{0.0};
         int rate{-1};
@@ -980,7 +980,7 @@ private:
         bool valid{false};
     };
     MicronFrame m_micronSm;                    // smoothed (FFT AVG)
-    MicronFrame m_micronCache[6];              // newest frame of each rate
+    MicronFrame m_micronCache[7];              // newest frame of each rate (build 944: 6 = 3072 kHz)
     float m_micronNoiseDb{-200.0f};
     bool m_micronAvgLog{false};
     std::vector<double> m_micronAcc;           // the waterfall row: power sum of the frames

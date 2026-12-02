@@ -70,6 +70,7 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_lastError.clear();
     m_up = false;
     m_sweepOn = false;   // build 934: a new session starts without the WB sweep
+    m_wide = false;      // build 944
     m_rx1On = false;     // build 938: nor the RX1 one (MicronUsb::open resets RX1)
     m_usb->setBs0SkipOnChange(1);
     m_rx0Hz = params.rxFrequencyHz;
@@ -173,6 +174,29 @@ void MicronTransport::drainScope()
             sweepFrame(f.db, f.centerHz, f.rate, f.timeMs);
             continue;
         }
+        if (m_wide) {
+            // Build 944: a half of the 3072 kHz panorama -- only a frame of
+            // the half asked for (MicronUsb marks every frame with the
+            // settings the device reported); then the other half.
+            constexpr int kN = MicronUsb::BS0_BINS;
+            if (f.rate != MicronUsb::PAN_WIDE_RATE - 1 || f.mirrored || f.half
+                || f.centerHz != wideHalfCentre(m_wideIdx))
+                continue;
+            if (m_wideDb.size() != static_cast<std::size_t>(2 * kN))
+                m_wideDb.assign(static_cast<std::size_t>(2 * kN), 0.0f);
+            std::copy(f.db.begin(), f.db.end(), m_wideDb.begin() + static_cast<std::ptrdiff_t>(m_wideIdx * kN));
+            m_wideHave[m_wideIdx] = true;
+            m_wideIdx ^= 1;
+            m_usb->setBs0(wideHalfCentre(m_wideIdx), MicronUsb::PAN_WIDE_RATE - 1);
+            if (m_wideHave[0] && m_wideHave[1]) {
+                m_wideHave[0] = m_wideHave[1] = false;
+                emit micronScopeFrame(QList<float>(m_wideDb.begin(), m_wideDb.end()),
+                                      static_cast<double>(m_wideCentre),
+                                      static_cast<double>(MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE)),
+                                      MicronUsb::PAN_WIDE_RATE);
+            }
+            continue;
+        }
         emit micronScopeFrame(QList<float>(f.db.begin(), f.db.end()), centre, span, f.rate);
     }
 }
@@ -190,7 +214,8 @@ void MicronTransport::setMicronSweep(bool on, double loHz, double hiHz, int peri
         // The panadapter's band scope back, as it asked for it last.
         m_usb->setBs0SkipOnChange(1);
         m_usb->setBs0Period(2);
-        m_usb->setBs0(static_cast<qint64>(m_scopeHz), m_scopeRate);
+        m_wide = false;   // build 944: applyScope starts the panorama afresh
+        applyScope();
         qCInfo(lcHl2) << "Micron-TRX: WB sweep off";
         return;
     }
@@ -589,7 +614,7 @@ void MicronTransport::setMicronRx0Hz(std::uint32_t hz)
 
 void MicronTransport::setMicronScope(std::uint32_t centerHz, int rate)
 {
-    if (!micronMode() || rate < 0 || rate >= MicronUsb::BS0_RATES)
+    if (!micronMode() || rate < 0 || rate >= MicronUsb::PAN_RATES)   // build 944: 6 = 3072 kHz
         return;
     m_scopeHz = centerHz;
     m_scopeRate = rate;
@@ -599,7 +624,33 @@ void MicronTransport::setMicronScope(std::uint32_t centerHz, int rate)
         sweepFollowScope();
         return;
     }
-    m_usb->setBs0(static_cast<qint64>(centerHz), rate);   // change-gated there
+    applyScope();   // build 944 (change-gated in MicronUsb)
+}
+
+void MicronTransport::applyScope()
+{
+    if (m_scopeRate == MicronUsb::PAN_WIDE_RATE) {
+        // Build 944: the 3072 kHz panorama -- its halves at positive
+        // frequencies (the centre at least 1536 kHz).
+        const qint64 c = std::max<qint64>(static_cast<qint64>(m_scopeHz),
+                                          MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE - 1));
+        if (!m_wide || c != m_wideCentre) {
+            m_wide = true;
+            m_wideCentre = c;
+            m_wideIdx = 0;
+            m_wideHave[0] = m_wideHave[1] = false;
+        }
+        m_usb->setBs0(wideHalfCentre(m_wideIdx), MicronUsb::PAN_WIDE_RATE - 1);
+        return;
+    }
+    m_wide = false;
+    m_usb->setBs0(static_cast<qint64>(m_scopeHz), m_scopeRate);
+}
+
+qint64 MicronTransport::wideHalfCentre(int half) const
+{
+    const qint64 q = MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE - 1) / 2;   // 768 kHz
+    return m_wideCentre + (half == 0 ? -q : q);
 }
 
 void MicronTransport::publishCounters()
@@ -649,7 +700,7 @@ void MicronTransport::setRxFrequencyHz(int rxIndex, std::uint32_t hz)
         sweepFollowScope();   // build 934 / 935, as setMicronScope
         return;
     }
-    m_usb->setBs0(static_cast<qint64>(hz), m_scopeRate);
+    applyScope();   // build 944
 }
 
 void MicronTransport::setSampleRate(hl2::SampleRate rate)
