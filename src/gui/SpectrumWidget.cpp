@@ -12005,7 +12005,12 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
                             mw->raise();
                             mw->activateWindow();
                         } else {
-                            mw->showMinimized();
+                            // Build 953: through MainWindow, once the menu has
+                            // closed -- the popped-out applets are handed over
+                            // before it minimizes (Show Applets when minimized).
+                            if (!QMetaObject::invokeMethod(mw.data(), "minimizeKeepingApplets",
+                                                           Qt::QueuedConnection))
+                                mw->showMinimized();
                         }
                     });
                 }
