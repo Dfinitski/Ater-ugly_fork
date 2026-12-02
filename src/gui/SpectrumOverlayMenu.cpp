@@ -494,6 +494,7 @@ SpectrumOverlayMenu::SpectrumOverlayMenu(QWidget* parent)
         m_menuBtns[kBtnDax]->setToolTip("Open DAX audio routing channel selector.");
     }
 
+    m_swlShown = BandSettings::swlEnabled();   // build 950
     buildBandPanel();
     buildAntPanel();
     buildDaxPanel();
@@ -586,6 +587,12 @@ void SpectrumOverlayMenu::buildBandPanel()
     m_bandButtons.clear();
     m_bandBtnFreqs.clear();
     m_lastHighlightedBand.clear();
+    m_swlToggleBtn = nullptr;   // build 950
+    m_bandSwlOnly.clear();
+
+    // Build 950: the broadcast bands' rows go between the bands and WWV / GEN
+    // (rows 4 and 5 move down past them); they show on the SWL page only.
+    const int swlRows = addSwlBandButtons(grid, 4);
 
     constexpr int layout[][3] = {
         {0, 1, 2},      // 160, 80, 60
@@ -597,9 +604,15 @@ void SpectrumOverlayMenu::buildBandPanel()
     };
 
     for (int row = 0; row < 6; ++row) {
+        const int gridRow = row < 4 ? row : row + swlRows;   // build 950
         for (int col = 0; col < 3; ++col) {
             int idx = layout[row][col];
-            if (idx < 0) continue;
+            if (idx < 0) {
+                // Build 950: the SWL / HF button in WWV / GEN's empty cell.
+                if (row == 4 && col == 2 && m_swlShown)
+                    grid->addWidget(makeSwlToggleButton(), gridRow, col);
+                continue;
+            }
 
             auto* btn = new QPushButton(BAND_GRID[idx].label, m_bandPanel);
             btn->setFixedSize(BAND_BTN_W, BAND_BTN_H);
@@ -624,15 +637,107 @@ void SpectrumOverlayMenu::buildBandPanel()
                 });
                 m_bandBtnFreqs.append({btn, freq});
                 m_bandButtons.append({btn, bandName});
+                if (bandName == QLatin1String("GEN"))
+                    btn->setProperty("swlPageKeeps", true);   // build 950
             }
 
-            grid->addWidget(btn, row, col);
+            grid->addWidget(btn, gridRow, col);
         }
     }
 
+    applySwlPage();   // build 950
     applyTuningRangeToBandButtons();
     updateActiveBandHighlight();
     m_bandPanel->adjustSize();
+}
+
+// ── Build 950: the SWL page of the band panel ─────────────────────────────
+// Operator, 1.12: "a Show SWL Button box in Title Bar. Ticked, an SWL button
+// appears in the band section and in the Band applet, its label yellow. A
+// click replaces the band buttons with the broadcast bands' and the button
+// reads HF. The transverter and other buttons hide, except GEN. The bands as
+// Thetis has them. They are full bands: everything a band keeps is kept for
+// them, except the transmit parameters. HF brings the buttons back."
+// Both pages live in the one grid; the page not shown is hidden (a grid row
+// with nothing visible takes no room), so the panel keeps its width.
+
+int SpectrumOverlayMenu::addSwlBandButtons(QGridLayout* grid, int row)
+{
+    if (!m_swlShown || !m_bandPanel || !grid)
+        return 0;
+    for (int i = 0; i < kSwlBandCount; ++i) {
+        const BandDef& d = kSwlBands[i];
+        const QString bandName = QString::fromLatin1(d.name);
+        QString label = bandName;
+        if (label.endsWith(QLatin1Char('m')))
+            label.chop(1);
+        auto* btn = new QPushButton(label, m_bandPanel);
+        btn->setObjectName(QStringLiteral("overlayBandSwl_") + bandName);
+        btn->setAccessibleName(QStringLiteral("Broadcast band ") + bandName);
+        btn->setFixedSize(BAND_BTN_W, BAND_BTN_H);
+        AetherSDR::ButtonStyles::apply(btn, "overlay.band");
+        btn->setCheckable(true);
+        const double freq = d.defaultFreqMhz;
+        const QString mode = QString::fromLatin1(d.defaultMode);
+        connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
+            hideAllSubPanels();
+            emit bandSelected(bandName, freq, mode);
+        });
+        m_bandBtnFreqs.append({btn, freq});
+        m_bandButtons.append({btn, bandName});
+        m_bandSwlOnly.append(btn);
+        grid->addWidget(btn, row + i / 3, i % 3);
+    }
+    return (kSwlBandCount + 2) / 3;
+}
+
+QPushButton* SpectrumOverlayMenu::makeSwlToggleButton()
+{
+    auto* btn = new QPushButton(QStringLiteral("SWL"), m_bandPanel);
+    btn->setObjectName(QStringLiteral("overlayBandSwlToggle"));
+    btn->setAccessibleName(QStringLiteral("Broadcast bands / amateur bands"));
+    btn->setToolTip(QStringLiteral("SWL: the broadcast bands. HF: back to the band buttons."));
+    btn->setFixedSize(BAND_BTN_W, BAND_BTN_H);
+    // The band button's style, the label yellow (not checkable: no lit state).
+    ThemeManager::instance().applyStyleSheet(
+        btn, AetherSDR::ButtonStyles::sheet("overlay.band")
+                 + QStringLiteral("QPushButton { color: #ffd740; }"));
+    connect(btn, &QPushButton::clicked, this, [this]() {
+        m_swlPage = !m_swlPage;
+        applySwlPage();
+        updateActiveBandHighlight();
+    });
+    m_swlToggleBtn = btn;
+    return btn;
+}
+
+void SpectrumOverlayMenu::applySwlPage()
+{
+    if (!m_bandPanel)
+        return;
+    const bool swl = m_swlShown && m_swlPage && m_swlToggleBtn;
+    const QList<QPushButton*> buttons =
+        m_bandPanel->findChildren<QPushButton*>(QString(), Qt::FindDirectChildrenOnly);
+    for (QPushButton* b : buttons) {
+        if (!b || b == m_swlToggleBtn || b->property("swlPageKeeps").toBool())
+            continue;
+        const bool swlOnly = m_bandSwlOnly.contains(b);
+        b->setVisible(swlOnly ? swl : !swl);
+    }
+    if (m_swlToggleBtn)
+        m_swlToggleBtn->setText(swl ? QStringLiteral("HF") : QStringLiteral("SWL"));
+    m_bandPanel->adjustSize();
+}
+
+void SpectrumOverlayMenu::setSwlButtonShown(bool on)
+{
+    if (m_swlShown == on)
+        return;
+    m_swlShown = on;
+    if (!on)
+        m_swlPage = false;
+    // The full rebuild (as a capability change does).
+    setXvtrBands(m_lastXvtrBands);
 }
 
 // ── ANT sub-panel ─────────────────────────────────────────────────────────────
@@ -3956,6 +4061,8 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
     m_bandBtnFreqs.clear();
     m_bandButtons.clear();
     m_lastHighlightedBand.clear();
+    m_swlToggleBtn = nullptr;   // build 950: on the panel destroyed below
+    m_bandSwlOnly.clear();
 
     // Rebuild the main band panel to insert XVTR bands between
     // HF bands and utility buttons (WWV/GEN/2200/630/XVTR). (#571)
@@ -4087,6 +4194,11 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
         row += (xvtrBandCount + 2) / 3;  // advance past XVTR rows
     }
 
+    // Build 950: the broadcast bands (SWL page) before WWV / GEN; not for a
+    // radio that declared its own band set.
+    if (!radioDeclaredBandSet)
+        row += addSwlBandButtons(grid, row);
+
     // Utility buttons: WWV, GEN, 2200, 630, XVTR config
     constexpr int utilLayout[][3] = {
         {11, 12, -1},   // WWV, GEN
@@ -4095,7 +4207,12 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
     for (int r = 0; r < 2; ++r) {
         for (int col = 0; col < 3; ++col) {
             int idx = utilLayout[r][col];
-            if (idx < 0) continue;
+            if (idx < 0) {
+                // Build 950: the SWL / HF button in WWV / GEN's empty cell.
+                if (r == 0 && col == 2 && m_swlShown && !radioDeclaredBandSet)
+                    grid->addWidget(makeSwlToggleButton(), row, col);
+                continue;
+            }
             // A declared set belongs to a backend that owns its band surface.
             // Retain only utility targets proven reachable by its reported
             // tuning range, and never expose the Flex XVTR setup entry.
@@ -4127,12 +4244,15 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
                 });
                 m_bandBtnFreqs.append({btn, freq});
                 m_bandButtons.append({btn, bandName});
+                if (bandName == QLatin1String("GEN"))
+                    btn->setProperty("swlPageKeeps", true);   // build 950
             }
             grid->addWidget(btn, row, col);
         }
         ++row;
     }
 
+    applySwlPage();   // build 950
     updateActiveBandHighlight();
     m_bandPanel->adjustSize();
     m_bandPanelVisible = bandPanelWasVisible;
@@ -4290,6 +4410,14 @@ void SpectrumOverlayMenu::updateActiveBandHighlight()
                 break;
             }
         }
+    }
+
+    // Build 950: outside the amateur bands, the broadcast band (while the SWL
+    // button is shown).
+    if (m_swlShown && activeBand == QLatin1String("GEN")) {
+        const QString swl = BandSettings::swlBandForFrequency(freq);
+        if (!swl.isEmpty())
+            activeBand = swl;
     }
 
     // Configured XVTR bands take precedence over declared and native bands,
