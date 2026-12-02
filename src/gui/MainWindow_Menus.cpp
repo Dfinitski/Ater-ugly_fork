@@ -1810,8 +1810,7 @@ void MainWindow::buildMenuBar()
         auto* appletsMin = new QCheckBox(QStringLiteral("Show Applets when minimized"), titleGroup);
         appletsMin->setObjectName(QStringLiteral("appearanceShowAppletsMinimizedCheck"));
         appletsMin->setToolTip(QStringLiteral(
-            "Popped-out applets stay where they are when the main window is minimized
-"
+            "Popped-out applets stay where they are when the main window is minimized\n"
             "(otherwise Windows hides them with it). Windows only."));
         appletsMin->setChecked(AppSettings::instance()
                                    .value(QStringLiteral("ShowAppletsWhenMinimized"), QStringLiteral("False"))
