@@ -1783,6 +1783,10 @@ private:
     // the receiver rides on the view the drag already placed in the captured
     // band, so its tune must not recentre the NCO (see setSliceFrequency).
     bool m_lockDragStep = false;
+    // ANAN fork build 954: setSliceFrequency is moving the view for an edge
+    // jump (setPanCenter, Drag) -- setPanCenter's own drag bounce must not
+    // retune the receiver back (the two called each other without end).
+    bool m_sliceEdgeBounce = false;
     double m_pendingBandwidthHz = 0.0;   // 0 = nothing coalesced
 
     // The IO board's README asks for at most one frequency update per 0.5 s, only

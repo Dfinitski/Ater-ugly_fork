@@ -133,6 +133,18 @@ struct Hl2Backend::DspSetupResult {
 
 namespace {
 
+// ANAN fork build 954: the view centre nearest wantHz that keeps the filter
+// [loHz, hiHz] (RF) within +-triggerHz of it -- inside the screen short of the
+// edge bounce; a filter wider than that is centred.
+double filterFitCenterHz(double wantHz, double loHz, double hiHz, double triggerHz)
+{
+    const double minC = hiHz - triggerHz;
+    const double maxC = loHz + triggerHz;
+    if (!(minC <= maxC))
+        return (loHz + hiHz) / 2.0;
+    return std::clamp(wantHz, minC, maxC);
+}
+
 SampleRate sampleRateEnum(int hz) noexcept
 {
     switch (hz) {
@@ -5623,19 +5635,43 @@ void Hl2Backend::setSliceFrequency(int sliceId, double hz)
             }
         }
         if (edgeSide != 0) {
+            // ANAN fork build 954 (operator, 1.12: "a very large zoom, the
+            // filter takes much of the screen; tuned so that its edge OPPOSITE
+            // the dial comes to the window's edge, the program crashes").
+            // OUR ERROR, of build 844: the 25 % / 50 % landing placed the DIAL
+            // there, so a filter wide against the view still stuck out past
+            // the edge after the jump; setPanCenter's drag bounce then retuned
+            // the receiver, whose tune jumped the view again, and so on --
+            // the two called each other until the stack ran out. (The same
+            // landing let the filter leave the panadapter on LSB with MIDI
+            // tuning.) Now the FILTER lands: its middle 25 % of the screen in
+            // from that edge, or in the middle; at 0 % its outer edge stays
+            // at the trigger. Either way the whole filter is kept inside the
+            // triggers where it fits (filterFitCenterHz); one wider than that
+            // is centred. And the view move no longer bounces the receiver
+            // (m_sliceEdgeBounce).
+            const double fLoHz = tunedHz + filterLoHz;
+            const double fHiHz = tunedHz + filterHiHz;
+            double wantHz = 0.0;
             if (jumpPct == 0) {
                 // The filter's outer edge stays at the trigger of the screen.
-                const double outerHz = tunedHz + (edgeSide > 0 ? filterHiHz : filterLoHz);
-                edgeLandHz = std::round(outerHz - edgeSide * triggerHz);
+                const double outerHz = edgeSide > 0 ? fHiHz : fLoHz;
+                wantHz = outerHz - edgeSide * triggerHz;
             } else {
-                edgeLandHz = std::round(tunedHz - edgeSide * halfViewHz * (1.0 - 2.0 * jumpPct / 100.0));
+                wantHz = (fLoHz + fHiHz) / 2.0
+                         - edgeSide * halfViewHz * (1.0 - 2.0 * jumpPct / 100.0);
             }
+            edgeLandHz = std::round(filterFitCenterHz(wantHz, fLoHz, fHiHz, triggerHz));
         }
         edgeHalfViewHz = halfViewHz;
         (void)edgeHalfViewHz;   // build 844: the landing is edgeLandHz now
         if (zoomed && edgeSide != 0) {
             if (const auto* ids = m_ids.byDdc(ddc)) {
+                // Build 954: this view move does not bounce the receiver back.
+                const bool wasEdgeBounce = m_sliceEdgeBounce;
+                m_sliceEdgeBounce = true;
                 setPanCenter(ids->panId, edgeLandHz, PanCenterIntent::Drag);
+                m_sliceEdgeBounce = wasEdgeBounce;
                 viewBounced = true;
             }
             edgeSide = 0;
@@ -6850,7 +6886,9 @@ void Hl2Backend::setPanCenter(const QString& panId, double hz, PanCenterIntent i
     // trigger before the edge for TUNING only; the drag kept the build 651
     // test (the receiver past the edge). Now the same as tuning: the
     // filter's outer edge past kEdgeBounceTrigger of the half view.
-    if (intent == PanCenterIntent::Drag && !m_lockDragStep) {
+    // Build 954: not while setSliceFrequency moves the view for its own edge
+    // jump (m_sliceEdgeBounce) -- that receiver is where it was tuned.
+    if (intent == PanCenterIntent::Drag && !m_lockDragStep && !m_sliceEdgeBounce) {
         const double viewCenterHz = panCenterHz(*r);
         const double halfViewHz = panViewHz(*r) / 2.0;
         const double triggerHz = halfViewHz * kEdgeBounceTrigger;
@@ -6858,8 +6896,19 @@ void Hl2Backend::setPanCenter(const QString& panId, double hz, PanCenterIntent i
         const double leftOffHz = r->sliceFreqHz + std::min(r->filterLowHz, r->filterHighHz) - viewCenterHz;
         const int side = rightOffHz > triggerHz ? 1 : (leftOffHz < -triggerHz ? -1 : 0);
         if (halfViewHz > 0.0 && side != 0) {
-            const double newHz = std::round((viewCenterHz
-                + side * halfViewHz * kEdgeBounceFraction) / 10.0) * 10.0;
+            // Build 954: the FILTER lands -- its middle at kEdgeBounceFraction
+            // of the half view on that side, the whole of it inside the
+            // triggers where it fits (one wider than that: centred). The
+            // dial there put a wide filter past the edge again.
+            const double fLoHz = std::min(r->filterLowHz, r->filterHighHz);
+            const double fHiHz = std::max(r->filterLowHz, r->filterHighHz);
+            const double fMidHz = (fLoHz + fHiHz) / 2.0;
+            double dialHz = viewCenterHz + side * halfViewHz * kEdgeBounceFraction - fMidHz;
+            const double minDialHz = viewCenterHz - triggerHz - fLoHz;
+            const double maxDialHz = viewCenterHz + triggerHz - fHiHz;
+            dialHz = minDialHz <= maxDialHz ? std::clamp(dialHz, minDialHz, maxDialHz)
+                                            : viewCenterHz - fMidHz;
+            const double newHz = std::round(dialHz / 10.0) * 10.0;
             if (const auto* ids = m_ids.byDdc(ddc)) {
                 qCInfo(lcHl2).nospace() << "ANAN: drag took receiver " << ids->uiNumber
                                         << " to the view's edge -- bounced to " << newHz << " Hz";
