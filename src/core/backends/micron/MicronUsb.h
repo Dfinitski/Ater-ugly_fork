@@ -102,6 +102,17 @@ public:
     // 3072 kHz (bs0SpanHz(6)), two 1536 kHz frames side by side put together
     // by MicronTransport (8192 bins).
     enum { PAN_RATES = 7, PAN_WIDE_RATE = 6 };
+    // Build 946 (operator, 1.12: "a dip in the middle -- cut ~100 kHz off
+    // each frame before joining"): the band scope's edge rolls off, so the
+    // halves overlap and each gives up its inner 267 bins (100.1 kHz at
+    // 375 Hz) at the joint: the 3072 kHz panorama is 2 x 3829 bins =
+    // 2871.75 kHz (panSpanHz).
+    enum { PAN_WIDE_CUT_BINS = 267 };
+    static int panSpanHz(int rate)
+    {
+        return rate == PAN_WIDE_RATE ? 2 * (BS0_BINS - PAN_WIDE_CUT_BINS) * (bs0SpanHz(PAN_WIDE_RATE - 1) / BS0_BINS)
+                                     : bs0SpanHz(rate);
+    }
     void setBs0(qint64 centerHz, int rate);   // any thread
     // UCP 41: 0 = 100 ms, 1 = 50 ms, 2 = 25 ms (at low rates the device is
     // slower: 48 kHz ~92 ms, 96 kHz >= 50 ms, 192 kHz >= 28 ms).

@@ -183,6 +183,7 @@ void MicronTransport::drainScope()
             // one sent at every frame's PN 0, the FPGA's rule) and marks each
             // frame with the half it was captured on -- no frame dropped.
             constexpr int kN = MicronUsb::BS0_BINS;
+            constexpr int kKeep = kN - MicronUsb::PAN_WIDE_CUT_BINS;   // build 946: the inner edge cut
             if (f.rate != MicronUsb::PAN_WIDE_RATE - 1 || f.mirrored || f.half)
                 continue;
             int half = -1;
@@ -192,15 +193,20 @@ void MicronTransport::drainScope()
                 half = 1;
             if (half < 0)
                 continue;
-            if (m_wideDb.size() != static_cast<std::size_t>(2 * kN))
-                m_wideDb.assign(static_cast<std::size_t>(2 * kN), 0.0f);
-            std::copy(f.db.begin(), f.db.end(), m_wideDb.begin() + static_cast<std::ptrdiff_t>(half * kN));
+            if (m_wideDb.size() != static_cast<std::size_t>(2 * kKeep))
+                m_wideDb.assign(static_cast<std::size_t>(2 * kKeep), 0.0f);
+            // Build 946: the lower half gives up its top bins, the upper its
+            // bottom ones -- the joint is in the middle of both.
+            if (half == 0)
+                std::copy(f.db.begin(), f.db.begin() + kKeep, m_wideDb.begin());
+            else
+                std::copy(f.db.begin() + (kN - kKeep), f.db.end(), m_wideDb.begin() + kKeep);
             m_wideHave[half] = true;
             if (m_wideHave[0] && m_wideHave[1]) {
                 m_wideHave[0] = m_wideHave[1] = false;
                 emit micronScopeFrame(QList<float>(m_wideDb.begin(), m_wideDb.end()),
                                       static_cast<double>(m_wideCentre),
-                                      static_cast<double>(MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE)),
+                                      static_cast<double>(MicronUsb::panSpanHz(MicronUsb::PAN_WIDE_RATE)),
                                       MicronUsb::PAN_WIDE_RATE);
             }
             continue;
@@ -660,7 +666,10 @@ void MicronTransport::applyScope()
 
 qint64 MicronTransport::wideHalfCentre(int half) const
 {
-    const qint64 q = MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE - 1) / 2;   // 768 kHz
+    // Build 946: (2048 - 267) bins of 375 Hz from the centre (667.875 kHz),
+    // so each half reaches 100 kHz past the joint and gives that up.
+    const qint64 binHz = MicronUsb::bs0SpanHz(MicronUsb::PAN_WIDE_RATE - 1) / MicronUsb::BS0_BINS;
+    const qint64 q = static_cast<qint64>(MicronUsb::BS0_BINS / 2 - MicronUsb::PAN_WIDE_CUT_BINS) * binHz;
     return m_wideCentre + (half == 0 ? -q : q);
 }
 

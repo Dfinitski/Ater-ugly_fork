@@ -7041,7 +7041,7 @@ void Hl2Backend::setPanBandwidth(const QString& panId, double hz)
     // sound goes on.
     if (m_micron.load(std::memory_order_relaxed)) {
         // Build 944: up to the 3072 kHz panorama of two band scope frames.
-        const double maxView = static_cast<double>(micron::MicronUsb::bs0SpanHz(micron::MicronUsb::PAN_WIDE_RATE))
+        const double maxView = static_cast<double>(micron::MicronUsb::panSpanHz(micron::MicronUsb::PAN_WIDE_RATE))
                              * anan::usableSpanFraction();
         micronFitScope(ddc, *r, std::clamp(hz, ananMinViewHz(), maxView));
         emitPanState(ddc);
@@ -7094,7 +7094,7 @@ double Hl2Backend::ananMinViewHz() const
 int Hl2Backend::widestRateForReceiversHz() const
 {
     if (m_micron.load(std::memory_order_relaxed))
-        return micron::MicronUsb::bs0SpanHz(micron::MicronUsb::PAN_WIDE_RATE);   // MicronSDR branch, build 925 / 944
+        return micron::MicronUsb::panSpanHz(micron::MicronUsb::PAN_WIDE_RATE);   // MicronSDR branch, build 925 / 944
     // Pan zoom limits = the DDC rates this radio can run; nothing above the
     // seam can derive them (the FlexLib model table would allow 5.4 MHz). The
     // upper limit falls as receivers are added because span and receiver count
@@ -7125,7 +7125,7 @@ double Hl2Backend::panRateHz() const noexcept
     // scope's width on the Micron-TRX (its receiver is 48 kHz whatever the
     // panorama shows).
     if (m_micron.load(std::memory_order_relaxed))
-        return static_cast<double>(micron::MicronUsb::bs0SpanHz(m_micronScopeRate));
+        return static_cast<double>(micron::MicronUsb::panSpanHz(m_micronScopeRate));   // build 946
     return static_cast<double>(m_sampleRateHz);
 }
 
@@ -7136,7 +7136,7 @@ void Hl2Backend::micronFitScope(int ddc, Receiver& r, double viewHz)
     // a step down the view takes 88 %): ~1 band scope bin per pixel at every
     // zoom, and no rate flapping at a boundary.
     int rate = m_micronScopeRate;
-    const auto span = [](int code) { return static_cast<double>(micron::MicronUsb::bs0SpanHz(code)); };
+    const auto span = [](int code) { return static_cast<double>(micron::MicronUsb::panSpanHz(code)); };   // build 946
     // Build 944: past 1536 kHz the 3072 kHz panorama (rate 6, two band
     // scope frames side by side, MicronTransport).
     while (rate < micron::MicronUsb::PAN_RATES - 1 && viewHz > anan::usableSpanFraction() * span(rate))
@@ -7149,7 +7149,7 @@ void Hl2Backend::micronFitScope(int ddc, Receiver& r, double viewHz)
         m_micronScopeRate = rate;
     }
     // Build 932: the panadapter's corner shows the band scope's width.
-    anan::AnanUiState::instance().micronScopeHz = micron::MicronUsb::bs0SpanHz(rate);
+    anan::AnanUiState::instance().micronScopeHz = micron::MicronUsb::panSpanHz(rate);
     const double full = span(rate) * anan::usableSpanFraction();
     r.zoomViewHz = viewHz >= full * 0.999 ? 0.0 : viewHz;
     // The view must lie inside the band scope (setPanBandwidth's reach): if
@@ -7383,8 +7383,11 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
 {
     if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || !(spanHz > 0.0))
         return;
-    // Build 944: 4096 bins, or 8192 at rate 6 (3072 kHz, two band scope frames).
-    const int kBins = micron::MicronUsb::BS0_BINS * (rate == micron::MicronUsb::PAN_WIDE_RATE ? 2 : 1);
+    // Build 944: 4096 bins, or at rate 6 the two band scope frames joined
+    // (build 946: 2 x 3829 bins, their inner edges cut).
+    const int kBins = rate == micron::MicronUsb::PAN_WIDE_RATE
+        ? 2 * (micron::MicronUsb::BS0_BINS - micron::MicronUsb::PAN_WIDE_CUT_BINS)
+        : micron::MicronUsb::BS0_BINS;
     if (db.size() != kBins || rate < 0 || rate >= micron::MicronUsb::PAN_RATES)
         return;
     const Receiver& r = m_rx[0];
@@ -7403,7 +7406,8 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
     // The frame in display dBm. (Build 944: the 3072 kHz panorama holds
     // 1536 kHz band scope bins -- their scale and bin width.)
     const double dispOff = rate == micron::MicronUsb::PAN_WIDE_RATE
-        ? micronDispOffDb(micron::MicronUsb::PAN_WIDE_RATE - 1, spanHz / 2.0)
+        ? micronDispOffDb(micron::MicronUsb::PAN_WIDE_RATE - 1,
+                          static_cast<double>(micron::MicronUsb::bs0SpanHz(micron::MicronUsb::PAN_WIDE_RATE - 1)))
         : micronDispOffDb(rate, spanHz);
     MicronFrame f;
     f.db.resize(static_cast<std::size_t>(kBins));
@@ -7599,7 +7603,7 @@ void Hl2Backend::applyPanBandwidth(double hz)
     // (the rate buttons, a memory's rate) is the view of that band scope.
     if (m_micron.load(std::memory_order_relaxed)) {
         if (!m_rx.empty() && hz > 0.0) {
-            const double maxView = static_cast<double>(micron::MicronUsb::bs0SpanHz(micron::MicronUsb::PAN_WIDE_RATE))
+            const double maxView = static_cast<double>(micron::MicronUsb::panSpanHz(micron::MicronUsb::PAN_WIDE_RATE))
                                  * anan::usableSpanFraction();   // build 944
             micronFitScope(0, m_rx[0], std::clamp(hz * anan::usableSpanFraction(), ananMinViewHz(), maxView));
         }
@@ -15507,7 +15511,7 @@ void Hl2Backend::emitPanState(int ddc)
         // DDC rate) -- with the band scope's own width there it could never
         // grow past it. The Micron's ceiling is the widest band scope; the
         // band scope itself follows the view (micronFitScope).
-        anan::AnanUiState::instance().sampleRateHz = micron::MicronUsb::bs0SpanHz(micron::MicronUsb::PAN_RATES - 1);   // build 944: 3072 kHz
+        anan::AnanUiState::instance().sampleRateHz = micron::MicronUsb::panSpanHz(micron::MicronUsb::PAN_RATES - 1);   // build 944 / 946: ~2.87 MHz
         pushMicronScope(*r);
     }
     // (build 930: the picture for the new view goes out below, after the
