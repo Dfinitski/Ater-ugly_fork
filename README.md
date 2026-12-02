@@ -81,22 +81,27 @@ a radio as "<model> (Protocol 1)"; a radio that answers both protocols is driven
 The Micron-TRX (N7DDC) is listed as "Micron-TRX (USB)" when the FTDI D2XX driver is installed.
 One receiver at 48 kHz with its sound through the sound card; the panorama is the radio's own
 band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the RF Gain slider
-is its attenuator. Transmit, the second receiver, the codec and PureSignal are not there yet.
+is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
+PureSignal are not there yet.
 
-## Build 929
+## Build 953
 
-Full notes: [docs/release-notes-build-929.md](docs/release-notes-build-929.md).
+Full notes: [docs/release-notes-build-953.md](docs/release-notes-build-953.md).
 
-- **Micron-TRX (N7DDC) over USB, experimental:** receive with sound, the panorama from the
-  radio's band scope with a smooth zoom up to 1.536 MHz.
-- **TCI:** CW as in Thetis (cw_msg with callsign correction, cw_terminal, keyer, stop); macros
-  without voice PTT -- no microphone, only the RF Delay; trx:1 and split_enable; VFO A / B,
-  dds / if, sensors and iq_samplerate as in the specification and Thetis.
-- **Red Pitaya / Hermes-Lite 2 CW:** host carrier on the Red Pitaya, timing on the radio's
-  sample clock, sidetone in the radio's own audio, the microphone cut while a macro is sent.
-- Graphic EQ flat = out of the path; Hide duplicate gauges with the S-meter; Odyssey-3 FW Updater.
+- **Broadcast (SWL) bands:** Show SWL Button (Title Bar) -- a yellow SWL button in the band
+  panel and the Band applet swaps the band buttons for LMF, 120 ... 11 m as in Thetis;
+  Show SWL Bands (Bottom Panel) -- the same bands on the bottom bar. Each keeps its own band
+  memory (no transmit settings).
+- **Windows:** Show Applets when minimized (Title Bar); Minimize / Maximize of the main window
+  in a popped-out panadapter's menu.
+- **TCI:** the client's signals no longer shift while the panadapter is dragged or zoomed
+  (I/Q centred on the DDC, `dds` follows every move).
+- **Protocol 2:** the CW monitor level for the radio's codec covers the whole slider.
+- **Micron-TRX:** the panorama drawn ahead over the whole band scope, the view width in the
+  zoom corner; the WB window from RX1 with its own FFT, the FFT size following the zoom, BPF
+  bypass.
 
-Earlier notes: [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
