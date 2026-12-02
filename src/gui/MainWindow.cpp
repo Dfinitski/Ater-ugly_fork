@@ -542,6 +542,7 @@ constexpr BottomPanelElement kBottomLeftElements[] = {
     {"ae", "BottomPanelFastAeDsp", false},
     {"dr", "BottomPanelShowDithRand", false},   // build 824
     {"bands", "BottomPanelShowHamBands", false},   // build 829
+    {"swl", "BottomPanelShowSwlBands", false},     // build 951
     {"modes", "BottomPanelShowModes", false},      // build 843
 };
 constexpr BottomPanelElement kBottomRightElements[] = {
@@ -916,6 +917,8 @@ void MainWindow::layoutBottomCenter()
 void MainWindow::setBottomPanelElement(const QString& id, bool on)
 {
     auto& st = AppSettings::instance();
+    if (id == QLatin1String("swl"))
+        BandSettings::setSwlBottomEnabled(on);   // build 951: the broadcast bands' memory
     for (const auto& e : kBottomLeftElements) {
         if (id != QLatin1String(e.id))
             continue;
@@ -1586,6 +1589,11 @@ MainWindow::MainWindow(QWidget* parent)
     BandSettings::setSwlEnabled(AppSettings::instance()
                                     .value(QStringLiteral("ShowSwlButton"), QStringLiteral("False"))
                                     .toString() == QLatin1String("True"));
+    // Build 951: Appearance > Bottom Panel > Show SWL Bands.
+    BandSettings::setSwlBottomEnabled(AppSettings::instance()
+                                          .value(QStringLiteral("BottomPanelShowSwlBands"),
+                                                 QStringLiteral("False"))
+                                          .toString() == QLatin1String("True"));
 
     // Status bar is the only top-level shell besides the spectrum / applet
     // rail / titlebar that the operator can directly retheme.  Declare its
@@ -7791,6 +7799,102 @@ void MainWindow::buildUI()
             }
         });
         bandsTimer->start();
+    }
+
+    // ANAN fork build 951 (operator, 1.12: "a Show SWL Bands box in Bottom
+    // Panel; ticked, the bottom bar gets the same set of buttons for the
+    // broadcast bands. If there is an odd number of them, drop the lowest
+    // one"): a left-group element "swl" (AppSettings "BottomPanelShowSwlBands",
+    // off by default) -- the broadcast bands of the SWL button (kSwlBands,
+    // as Thetis), drawn as the HAM bands, in two rows. 14 bands: none dropped.
+    // A frame is lit while the active receiver is in that broadcast band and
+    // in no amateur band; a click changes band as the band buttons do.
+    {
+        QHBoxLayout* swlUnit = makeBottomUnit(m_bottomLeftGroup, "swl");
+        auto* swlBox = new QWidget;
+        swlBox->setObjectName(QStringLiteral("bottomSwlBands"));
+        auto* grid = new QGridLayout(swlBox);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(2);
+        grid->setVerticalSpacing(2);
+        // As the HAM bands' buttons (kHamBandsButtonStyle above).
+        static const char* const kSwlBandsButtonStyle =
+            "QPushButton { background: transparent; "
+            "border: 1px solid {{color.background.2}}; "
+            "border-radius: 2px; color: {{color.text.secondary}}; "
+            "font-size: 9px; font-weight: normal; padding: 0px; }"
+            "QPushButton:hover { color: {{color.text.primary}}; }"
+            "QPushButton:checked { background: transparent; "
+            "color: {{color.text.primary}}; "
+            "border: 1px solid {{color.accent.dim}}; }"
+            "QPushButton:pressed { border: 1px solid {{color.accent.dim}}; }";
+        // An even number in two rows: with an odd count the lowest band
+        // (the first) is left out.
+        const int firstSwl = kSwlBandCount % 2;
+        const int swlCols = (kSwlBandCount - firstSwl) / 2;
+        QList<QPushButton*> swlButtons;
+        int index = 0;
+        for (int i = firstSwl; i < kSwlBandCount; ++i) {
+            const BandDef& bd = kSwlBands[i];
+            const QString bandName = QString::fromLatin1(bd.name);
+            QString label = bandName;
+            if (label.endsWith(QLatin1Char('m')))
+                label.chop(1);
+            const double freq = bd.defaultFreqMhz;
+            const QString mode = QString::fromLatin1(bd.defaultMode);
+            auto* b = new QPushButton(label);
+            b->setObjectName(QStringLiteral("bottomSwlBand_") + bandName);
+            b->setAccessibleName(QStringLiteral("Broadcast band ") + bandName);
+            b->setToolTip(QStringLiteral("%1 broadcast band (%2 - %3 MHz)")
+                              .arg(bandName)
+                              .arg(bd.lowMhz, 0, 'f', 2)
+                              .arg(bd.highMhz, 0, 'f', 2));
+            b->setCheckable(true);
+            b->setAutoDefault(false);
+            b->setFocusPolicy(Qt::NoFocus);
+            b->setFixedSize(24, 15);
+            b->setProperty("swlBand", bandName);
+            AetherSDR::ThemeManager::instance().applyStyleSheet(b, kSwlBandsButtonStyle);
+            connect(b, &QPushButton::clicked, this, [this, b, bandName, freq, mode] {
+                // The lit frame follows the receiver (the poll below), not the click.
+                {
+                    const QSignalBlocker blocker(b);
+                    b->setChecked(!b->isChecked());
+                }
+                if (!m_radioModel.isConnected())
+                    return;
+                auto* s = activeSlice();
+                if (!s)
+                    return;
+                if (s->isLocked()) {
+                    s->notifyTuneBlockedByLock();
+                    return;
+                }
+                selectBand(s->panId(), bandName, freq, mode);
+            });
+            grid->addWidget(b, index / swlCols, index % swlCols);
+            ++index;
+            swlButtons.append(b);
+        }
+        swlUnit->addWidget(swlBox, 0, Qt::AlignVCenter);
+        auto* swlTimer = new QTimer(swlBox);
+        swlTimer->setInterval(250);
+        connect(swlTimer, &QTimer::timeout, swlBox, [this, swlBox, swlButtons] {
+            if (!swlBox->isVisible())
+                return;
+            const SliceModel* s = m_radioModel.isConnected() ? activeSlice() : nullptr;
+            QString band;
+            if (s && BandSettings::bandForFrequency(s->frequency()) == QLatin1String("GEN"))
+                band = BandSettings::swlBandForFrequency(s->frequency());
+            for (QPushButton* b : swlButtons) {
+                const bool on = !band.isEmpty() && b->property("swlBand").toString() == band;
+                if (b->isChecked() != on) {
+                    const QSignalBlocker blocker(b);
+                    b->setChecked(on);
+                }
+            }
+        });
+        swlTimer->start();
     }
 
     // ANAN fork build 843 (operator, 27.11): View > Appearance > Bottom Panel

@@ -40,7 +40,7 @@ const BandDef* BandSettings::swlBandDef(const QString& name)
 QString BandSettings::memoryBandForFrequency(double freqMhz)
 {
     const QString band = bandForFrequency(freqMhz);
-    if (!s_swlEnabled || band != QLatin1String("GEN"))
+    if (!(s_swlEnabled || s_swlBottomEnabled) || band != QLatin1String("GEN"))
         return band;
     const QString swl = swlBandForFrequency(freqMhz);
     return swl.isEmpty() ? band : swl;
