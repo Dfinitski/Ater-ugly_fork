@@ -72,7 +72,9 @@ public:
     // panorama -- the band scope at 1536 kHz alternates between the centre
     // - 768 kHz and + 768 kHz (one frame each after the skip), and once both
     // halves are fresh the two go out together on micronScopeFrame (8192
-    // bins, the centre, 3072 kHz, rate 6).
+    // bins, the centre, 3072 kHz, rate 6). Build 945: MicronUsb alternates
+    // them itself, the next half sent at every frame's PN 0 (the FPGA's
+    // rule): one frame per half, none dropped.
 
     // Build 934 (operator, 30.11: the WB window on the Micron). There is no
     // stream of the whole range: the band scope is retuned at 1536 kHz from
@@ -198,7 +200,6 @@ private:
     // Build 944: the 3072 kHz panorama of two band scope frames.
     bool m_wide{false};
     qint64 m_wideCentre{0};
-    int m_wideIdx{0};                      // the half the band scope is on
     bool m_wideHave[2]{false, false};
     std::vector<float> m_wideDb;           // 8192 bins, FPGA scale
     QElapsedTimer m_counterClock;          // the link readouts, once a second

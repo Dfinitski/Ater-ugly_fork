@@ -115,6 +115,18 @@ public:
     // window's BPF Bypass). Until the first call the device's default stays.
     // Any thread.
     void setBpfBypass(bool on);
+    // Build 945 (operator, 1.12, from the FPGA code: "set the frequency in
+    // advance and no frame need be dropped -- send the new frequency as soon
+    // as packet PN 0 of a frame comes: PN 0 leaves only once the frame is
+    // computed, its capture ended 5-7 ms before, a change no longer touches
+    // it"). The 3072 kHz panorama's two halves: the band scope alternates
+    // between c0 and c1 (rate), the next one sent by the reader thread at
+    // every frame's PN 0; each frame is marked with the settings the device
+    // reported at its PN 0 (in force during its capture), no frame is
+    // dropped for the change (one, once, when the alternation starts).
+    // rate < 0: off (the band scope stays where it is; setBs0 moves it).
+    // Any thread.
+    void setBs0Alternate(qint64 c0, qint64 c1, int rate);
 
     // Build 938 (operator, 1.12: "the main receiver is not touched at all;
     // the WB window takes the second receiver at 1536 kHz and the FFT is ours
@@ -301,6 +313,18 @@ private:
     int m_echoBs0Rate{-1};
     bool m_echoBs0Mirror{false};
     int m_bs0SkipFrames{0};
+    // Build 945: the alternation (m_ctrlMutex) and the frame's mark taken at
+    // its PN 0 (reader thread).
+    bool m_altOn{false};
+    qint64 m_altC[2]{0, 0};
+    int m_altRate{5};
+    int m_altNext{0};
+    std::atomic<bool> m_altFlag{false};
+    std::atomic<bool> m_altFresh{false};
+    std::atomic<int> m_bs0SkipReq{0};
+    bool m_bs0TagValid{false};
+    qint64 m_bs0TagFreq{0};
+    int m_bs0TagRate{-1};
     int m_echoAtt{-1};
     bool m_echoLna{false};
     std::atomic<int> m_echoAttLna{-1};    // att | lna << 8, -1 = not known

@@ -74,6 +74,7 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_rx1On = false;     // build 938: nor the RX1 one (MicronUsb::open resets RX1)
     m_usb->setBs0SkipOnChange(1);
     m_rx0Hz = params.rxFrequencyHz;
+    m_usb->setBs0Alternate(0, 0, -1);   // build 945
     // Build 925: RX0 and the band scope start on the connect frequency, the
     // band scope at 384 kHz; Hl2Backend moves both from the first shift / pan
     // state on. Frames every 25 ms, as MicronSDR runs it (UCP 41 = 2).
@@ -178,16 +179,23 @@ void MicronTransport::drainScope()
             // Build 944: a half of the 3072 kHz panorama -- only a frame of
             // the half asked for (MicronUsb marks every frame with the
             // settings the device reported); then the other half.
+            // Build 945: MicronUsb alternates the halves itself (the next
+            // one sent at every frame's PN 0, the FPGA's rule) and marks each
+            // frame with the half it was captured on -- no frame dropped.
             constexpr int kN = MicronUsb::BS0_BINS;
-            if (f.rate != MicronUsb::PAN_WIDE_RATE - 1 || f.mirrored || f.half
-                || f.centerHz != wideHalfCentre(m_wideIdx))
+            if (f.rate != MicronUsb::PAN_WIDE_RATE - 1 || f.mirrored || f.half)
+                continue;
+            int half = -1;
+            if (f.centerHz == wideHalfCentre(0))
+                half = 0;
+            else if (f.centerHz == wideHalfCentre(1))
+                half = 1;
+            if (half < 0)
                 continue;
             if (m_wideDb.size() != static_cast<std::size_t>(2 * kN))
                 m_wideDb.assign(static_cast<std::size_t>(2 * kN), 0.0f);
-            std::copy(f.db.begin(), f.db.end(), m_wideDb.begin() + static_cast<std::ptrdiff_t>(m_wideIdx * kN));
-            m_wideHave[m_wideIdx] = true;
-            m_wideIdx ^= 1;
-            m_usb->setBs0(wideHalfCentre(m_wideIdx), MicronUsb::PAN_WIDE_RATE - 1);
+            std::copy(f.db.begin(), f.db.end(), m_wideDb.begin() + static_cast<std::ptrdiff_t>(half * kN));
+            m_wideHave[half] = true;
             if (m_wideHave[0] && m_wideHave[1]) {
                 m_wideHave[0] = m_wideHave[1] = false;
                 emit micronScopeFrame(QList<float>(m_wideDb.begin(), m_wideDb.end()),
@@ -232,6 +240,8 @@ void MicronTransport::setMicronSweep(bool on, double loHz, double hiHz, int peri
     m_sweepOn = true;
     m_usb->setBs0SkipOnChange(m_sweepSkip);
     m_usb->setBs0Period(m_sweepPeriod);
+    m_wide = false;                      // build 945: the panorama's alternation off
+    m_usb->setBs0Alternate(0, 0, -1);
     m_sweepIdx = 0;
     sweepTune();
     // Build 936: a new pass (the statistics count from here).
@@ -637,13 +647,14 @@ void MicronTransport::applyScope()
         if (!m_wide || c != m_wideCentre) {
             m_wide = true;
             m_wideCentre = c;
-            m_wideIdx = 0;
             m_wideHave[0] = m_wideHave[1] = false;
         }
-        m_usb->setBs0(wideHalfCentre(m_wideIdx), MicronUsb::PAN_WIDE_RATE - 1);
+        // Build 945: the halves alternated by MicronUsb at each frame's PN 0.
+        m_usb->setBs0Alternate(wideHalfCentre(0), wideHalfCentre(1), MicronUsb::PAN_WIDE_RATE - 1);
         return;
     }
     m_wide = false;
+    m_usb->setBs0Alternate(0, 0, -1);   // build 945: the alternation off
     m_usb->setBs0(static_cast<qint64>(m_scopeHz), m_scopeRate);
 }
 
