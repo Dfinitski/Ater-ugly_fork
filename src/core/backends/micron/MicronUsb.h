@@ -98,21 +98,6 @@ public:
     // ---------- band scope (BS0) ----------
     // Rate codes: 0 = 48, 1 = 96, 2 = 192, 3 = 384, 4 = 768, 5 = 1536 kHz.
     enum { BS0_RATES = 6, BS0_BINS = 4096 };
-    // Build 944: the panorama's rate codes -- the band scope's 0..5, and 6:
-    // 3072 kHz (bs0SpanHz(6)), two 1536 kHz frames side by side put together
-    // by MicronTransport (8192 bins).
-    enum { PAN_RATES = 7, PAN_WIDE_RATE = 6 };
-    // Build 946 (operator, 1.12: "a dip in the middle -- cut ~100 kHz off
-    // each frame before joining"): the band scope's edge rolls off, so the
-    // halves overlap and each gives up its inner 267 bins (100.1 kHz at
-    // 375 Hz) at the joint: the 3072 kHz panorama is 2 x 3829 bins =
-    // 2871.75 kHz (panSpanHz).
-    enum { PAN_WIDE_CUT_BINS = 267 };
-    static int panSpanHz(int rate)
-    {
-        return rate == PAN_WIDE_RATE ? 2 * (BS0_BINS - PAN_WIDE_CUT_BINS) * (bs0SpanHz(PAN_WIDE_RATE - 1) / BS0_BINS)
-                                     : bs0SpanHz(rate);
-    }
     void setBs0(qint64 centerHz, int rate);   // any thread
     // UCP 41: 0 = 100 ms, 1 = 50 ms, 2 = 25 ms (at low rates the device is
     // slower: 48 kHz ~92 ms, 96 kHz >= 50 ms, 192 kHz >= 28 ms).
@@ -126,18 +111,6 @@ public:
     // window's BPF Bypass). Until the first call the device's default stays.
     // Any thread.
     void setBpfBypass(bool on);
-    // Build 945 (operator, 1.12, from the FPGA code: "set the frequency in
-    // advance and no frame need be dropped -- send the new frequency as soon
-    // as packet PN 0 of a frame comes: PN 0 leaves only once the frame is
-    // computed, its capture ended 5-7 ms before, a change no longer touches
-    // it"). The 3072 kHz panorama's two halves: the band scope alternates
-    // between c0 and c1 (rate), the next one sent by the reader thread at
-    // every frame's PN 0; each frame is marked with the settings the device
-    // reported at its PN 0 (in force during its capture), no frame is
-    // dropped for the change (one, once, when the alternation starts).
-    // rate < 0: off (the band scope stays where it is; setBs0 moves it).
-    // Any thread.
-    void setBs0Alternate(qint64 c0, qint64 c1, int rate);
 
     // Build 938 (operator, 1.12: "the main receiver is not touched at all;
     // the WB window takes the second receiver at 1536 kHz and the FFT is ours
@@ -324,18 +297,6 @@ private:
     int m_echoBs0Rate{-1};
     bool m_echoBs0Mirror{false};
     int m_bs0SkipFrames{0};
-    // Build 945: the alternation (m_ctrlMutex) and the frame's mark taken at
-    // its PN 0 (reader thread).
-    bool m_altOn{false};
-    qint64 m_altC[2]{0, 0};
-    int m_altRate{5};
-    int m_altNext{0};
-    std::atomic<bool> m_altFlag{false};
-    std::atomic<bool> m_altFresh{false};
-    std::atomic<int> m_bs0SkipReq{0};
-    bool m_bs0TagValid{false};
-    qint64 m_bs0TagFreq{0};
-    int m_bs0TagRate{-1};
     int m_echoAtt{-1};
     bool m_echoLna{false};
     std::atomic<int> m_echoAttLna{-1};    // att | lna << 8, -1 = not known

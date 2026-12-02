@@ -555,45 +555,6 @@ void MicronUsb::setBs0(qint64 centerHz, int rate)
         sendUcp();
 }
 
-void MicronUsb::setBs0Alternate(qint64 c0, qint64 c1, int rate)
-{
-    const bool on = rate >= 0 && rate < BS0_RATES && c0 > 0 && c1 > 0 && c0 <= 0xFFFFFFFFLL
-                    && c1 <= 0xFFFFFFFFLL;
-    bool send = false;
-    {
-        QMutexLocker lock(&m_ctrlMutex);
-        if (!on) {
-            if (!m_altOn)
-                return;
-            m_altOn = false;
-            m_altFlag.store(false, std::memory_order_release);
-            // The band scope stays on the half it is on until setBs0 moves
-            // it; a frame after this is read the usual way (its echo) -- the
-            // one in flight now was marked for the half set at its PN 0, not
-            // the one it was captured on: not used.
-            m_bs0SkipReq.store(1, std::memory_order_release);
-            return;
-        }
-        if (m_altOn && m_altC[0] == c0 && m_altC[1] == c1 && m_altRate == rate)
-            return;
-        m_altOn = true;
-        m_altC[0] = c0;
-        m_altC[1] = c1;
-        m_altRate = rate;
-        m_altNext = 0;
-        m_bs0Freq = c0;
-        m_bs0MirrorReq = false;
-        m_bs0Rate = rate;
-        send = true;
-        // The first frame whose PN 0 comes after this may have been captured
-        // before it (this change is not made at a PN 0): it is not used.
-        m_altFresh.store(true, std::memory_order_release);
-        m_altFlag.store(true, std::memory_order_release);
-    }
-    if (send && m_hDev)
-        sendUcp();
-}
-
 void MicronUsb::setBpfBypass(bool on)
 {
     {
@@ -840,41 +801,14 @@ void MicronUsb::onBs0(const unsigned char* p)
         len = kBs0Payload;
     std::memcpy(&m_bs0Raw[static_cast<std::size_t>(offset)], p + 16, static_cast<std::size_t>(len));
     m_bs0Mask |= 1u << pn;
-    if (pn == 0 && m_altFlag.load(std::memory_order_acquire)) {
-        // Build 945: this frame was captured with the settings the device
-        // reports now (set at the previous frame's PN 0, ~one period ago);
-        // the next half goes out at once -- the next frame's capture has not
-        // begun, this one's ended 5-7 ms ago (the FPGA's rule).
-        const bool fresh = m_altFresh.exchange(false);   // the first after the start: not used
-        m_bs0TagValid = !fresh && m_echoBs0Rate >= 0 && !m_echoBs0Mirror;
-        m_bs0TagFreq = m_echoBs0Freq;
-        m_bs0TagRate = m_echoBs0Rate;
-        bool send = false;
-        {
-            QMutexLocker lock(&m_ctrlMutex);
-            if (m_altOn) {
-                m_altNext ^= 1;
-                m_bs0Freq = m_altC[m_altNext];
-                m_bs0MirrorReq = false;
-                m_bs0Rate = m_altRate;
-                send = true;
-            }
-        }
-        if (send && m_hDev)
-            sendUcp();
-    }
 
     if (m_bs0Mask != (1u << packets) - 1)
         return;
     m_bs0Mask = 0;
 
     // The settings of this frame are not known for sure: right after a
-    // change, or before the first UCP of the device. (Build 945: in the
-    // alternation, the mark taken at PN 0 -- or the frame is not used.)
-    const bool alt = m_altFlag.load(std::memory_order_acquire);
-    if (const int q = m_bs0SkipReq.exchange(0); q > 0)
-        m_bs0SkipFrames = std::max(m_bs0SkipFrames, q);   // build 945: the alternation ended
-    if (m_echoBs0Rate < 0 || m_bs0SkipFrames > 0 || (alt && !m_bs0TagValid)) {
+    // change, or before the first UCP of the device.
+    if (m_echoBs0Rate < 0 || m_bs0SkipFrames > 0) {
         if (m_bs0SkipFrames > 0)
             --m_bs0SkipFrames;
         ++m_stBs0Skipped;
@@ -920,14 +854,6 @@ void MicronUsb::onBs0(const unsigned char* p)
     m_bs0Last.mirrored = m_echoBs0Mirror;
     m_bs0Last.centerHz = m_echoBs0Mirror ? -m_echoBs0Freq : m_echoBs0Freq;
     m_bs0Last.rate = m_echoBs0Rate;
-    if (alt) {   // build 945: the settings at the frame's PN 0
-        m_bs0Last.mirrored = false;
-        m_bs0Last.centerHz = m_bs0TagFreq;
-        m_bs0Last.rate = m_bs0TagRate;
-        m_bs0TagValid = false;
-    }
-    if (m_bs0Last.rate < 0 || m_bs0Last.rate >= BS0_RATES)
-        return;
     m_bs0Last.att = m_echoAtt;
     m_bs0Last.lna = m_echoLna;
     m_bs0Last.no = ++m_bs0FrameNo;
@@ -1081,13 +1007,7 @@ void MicronUsb::onUcp(const unsigned char* p)
                    | (static_cast<qint64>(p[UCP_BS0_FREQ + 2]) << 8)
                    | static_cast<qint64>(p[UCP_BS0_FREQ + 3]);
     const int r = p[UCP_BS0_RATE];
-    if (r < BS0_RATES && (f != m_echoBs0Freq || r != m_echoBs0Rate)
-        && m_altFlag.load(std::memory_order_acquire)) {
-        // Build 945: in the alternation a change is made at a frame's PN 0
-        // and the frames are marked there -- nothing dropped for it.
-        m_echoBs0Freq = f;
-        m_echoBs0Rate = r;
-    } else if (r < BS0_RATES && (f != m_echoBs0Freq || r != m_echoBs0Rate)) {
+    if (r < BS0_RATES && (f != m_echoBs0Freq || r != m_echoBs0Rate)) {
         m_echoBs0Freq = f;
         m_echoBs0Rate = r;
         m_bs0Mask = 0;            // the frame being assembled dropped

@@ -67,14 +67,6 @@ public:
     // 0..5 = 48 .. 1536 kHz), Hz as the device takes them. I/O thread.
     Q_INVOKABLE void setMicronRx0Hz(std::uint32_t hz);
     Q_INVOKABLE void setMicronScope(std::uint32_t centerHz, int rate);
-    // Build 944 (operator, 1.12: "widen the panorama twofold by the same
-    // stitching"): rate 6 (MicronUsb::PAN_WIDE_RATE) is the 3072 kHz
-    // panorama -- the band scope at 1536 kHz alternates between the centre
-    // - 768 kHz and + 768 kHz (one frame each after the skip), and once both
-    // halves are fresh the two go out together on micronScopeFrame (8192
-    // bins, the centre, 3072 kHz, rate 6). Build 945: MicronUsb alternates
-    // them itself, the next half sent at every frame's PN 0 (the FPGA's
-    // rule): one frame per half, none dropped.
 
     // Build 934 (operator, 30.11: the WB window on the Micron). There is no
     // stream of the whole range: the band scope is retuned at 1536 kHz from
@@ -180,8 +172,6 @@ private:
     void onUsbLinkState(bool up, const QString& info);
     void publishCounters();
     void sweepTune();                        // build 934: the band scope to the current part
-    void applyScope();                       // build 944: m_scopeHz / m_scopeRate to the device
-    [[nodiscard]] qint64 wideHalfCentre(int half) const;
     void rx1Arm();                           // build 938: RX1 to the current part, a capture armed
     void onRx1Captured();                    // build 938
     void freeRx1Fft();
@@ -196,12 +186,7 @@ private:
     QString m_lastError;
     std::uint32_t m_rx0Hz{0};
     std::uint32_t m_scopeHz{0};
-    int m_scopeRate{3};                    // 384 kHz at the start (MicronSDR); 6: 3072 kHz (build 944)
-    // Build 944: the 3072 kHz panorama of two band scope frames.
-    bool m_wide{false};
-    qint64 m_wideCentre{0};
-    bool m_wideHave[2]{false, false};
-    std::vector<float> m_wideDb;           // 8192 bins, FPGA scale
+    int m_scopeRate{3};                    // 384 kHz at the start (MicronSDR)
     QElapsedTimer m_counterClock;          // the link readouts, once a second
     std::vector<float> m_i, m_q;
     std::vector<std::vector<std::complex<float>>> m_blocks;
