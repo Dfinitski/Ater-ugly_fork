@@ -3952,10 +3952,21 @@ QJsonObject MainWindow::ananBandMemSnapshot(SliceModel* s) const
     return o;
 }
 
-void MainWindow::ananBandMemStore(int sliceId, const QString& band, const QJsonObject& snap)
+void MainWindow::ananBandMemStore(int sliceId, const QString& band, const QJsonObject& snapIn)
 {
-    if (band.isEmpty() || snap.isEmpty())
+    if (band.isEmpty() || snapIn.isEmpty())
         return;
+    QJsonObject snap = snapIn;
+    if (BandSettings::isSwlBand(band)) {
+        // ANAN fork build 950 (operator, 1.12: "everything a band keeps,
+        // except the transmit parameters -- transmitting is not allowed
+        // there anyway"): a broadcast band keeps no TX filter, TX antenna,
+        // XIT or repeater (FM TX) setting; recalling it leaves those as they are.
+        static const char* const kTxKeys[] = {"txLo", "txHi", "txAnt", "xit", "xitHz",
+                                              "rptDir", "rptOff", "toneMode", "toneVal"};
+        for (const char* k : kTxKeys)
+            snap.remove(QString::fromLatin1(k));
+    }
     auto& st = AppSettings::instance();
     QJsonObject all = QJsonDocument::fromJson(
         st.value(QStringLiteral("AnanBandMemory"), QStringLiteral("{}")).toString().toUtf8()).object();
@@ -4155,7 +4166,9 @@ void MainWindow::ananBandMemTick()
         QJsonObject snap = ananBandMemSnapshot(s);
         if (snap.isEmpty())
             continue;
-        const QString band = BandSettings::bandForFrequency(s->frequency());
+        // Build 950: the broadcast bands have their own memory while the SWL
+        // button is shown (memoryBandForFrequency); otherwise they are GEN's.
+        const QString band = BandSettings::memoryBandForFrequency(s->frequency());
         AnanBandMemSlot& slot = m_ananBandMem[s->sliceId()];
         // ANAN fork build 693 (operator, 24.11: "after closing the FTX window
         // the receiver had no sound"). OUR ERROR: the band memory recorded
@@ -4498,7 +4511,8 @@ void MainWindow::ztbStore(int sliceId, double freqMhz, double centerMhz, double 
 {
     if (!(freqMhz > 0.0) || !(centerMhz > 0.0) || !(bwMhz > 0.0))
         return;
-    const QString band = BandSettings::bandForFrequency(freqMhz);
+    // Build 950: a broadcast band's own view while the SWL button is shown.
+    const QString band = BandSettings::memoryBandForFrequency(freqMhz);
     AppSettings::instance().setValue(QStringLiteral("AnanZtb/%1/%2").arg(sliceId).arg(band),
         QStringLiteral("%1;%2").arg(centerMhz, 0, 'f', 6).arg(bwMhz, 0, 'f', 6));
     qCInfo(lcProtocol).noquote().nospace()
@@ -4529,7 +4543,7 @@ void MainWindow::ztbActivate(const QString& panId, bool store)
         return;
     }
     const bool locked = centerLockSliceForPan(panId) == sid;
-    const QString band = BandSettings::bandForFrequency(f);
+    const QString band = BandSettings::memoryBandForFrequency(f);   // build 950
     double c = 0.0;
     double bw = 0.0;
     const QStringList stored = AppSettings::instance()
@@ -4544,7 +4558,9 @@ void MainWindow::ztbActivate(const QString& panId, bool store)
         if (locked || !(c > 0.0) || std::abs(f - c) >= bw * 0.45)
             c = f;
     } else {
-        if (band == QLatin1String("GEN"))
+        // Build 950: a broadcast band with nothing stored as GEN -- no band
+        // plan region to zoom to.
+        if (band == QLatin1String("GEN") || BandSettings::isSwlBand(band))
             return;
         const BandDef& def = BandSettings::bandDef(band);
         double lo = def.lowMhz;
@@ -4690,6 +4706,26 @@ void MainWindow::selectBand(const QString& panId, const QString& bandName, doubl
             << " pan=" << panId
             << " freq_mhz=" << QString::number(freqMhz, 'f', 6)
             << " mode=" << mode;
+        return;
+    }
+
+    // ANAN fork build 950: a broadcast (SWL) band has no Flex band-stack key;
+    // the panadapter's receiver is tuned to the button's frequency and mode
+    // directly (no band memory on this path).
+    if (BandSettings::isSwlBand(bandName)) {
+        const PanadapterApplet* swlApplet = m_panStack ? m_panStack->panadapter(panId) : nullptr;
+        SliceModel* s = DisplaySquelchRouting::displaySlice(
+            m_radioModel.slices(), panId, activeSlice(),
+            swlApplet ? swlApplet->titleSliceId() : -1);
+        if (!s) {
+            statusBar()->showMessage(tr("No receiver on this panadapter to tune"), 4000);
+            return;
+        }
+        m_bandSettings.setCurrentBand(bandName);
+        if (!mode.isEmpty())
+            s->setMode(mode);
+        s->setFrequency(freqMhz);
+        m_radioModel.requestPanCenter(panId, freqMhz);
         return;
     }
 

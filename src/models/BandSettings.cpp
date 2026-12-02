@@ -19,6 +19,33 @@ QString BandSettings::bandForFrequency(double freqMhz)
     return QStringLiteral("GEN");
 }
 
+QString BandSettings::swlBandForFrequency(double freqMhz)
+{
+    for (const BandDef& d : kSwlBands) {
+        if (freqMhz >= d.lowMhz && freqMhz <= d.highMhz)
+            return QString::fromLatin1(d.name);
+    }
+    return QString();
+}
+
+const BandDef* BandSettings::swlBandDef(const QString& name)
+{
+    for (const BandDef& d : kSwlBands) {
+        if (name == QLatin1String(d.name))
+            return &d;
+    }
+    return nullptr;
+}
+
+QString BandSettings::memoryBandForFrequency(double freqMhz)
+{
+    const QString band = bandForFrequency(freqMhz);
+    if (!s_swlEnabled || band != QLatin1String("GEN"))
+        return band;
+    const QString swl = swlBandForFrequency(freqMhz);
+    return swl.isEmpty() ? band : swl;
+}
+
 const BandDef& BandSettings::bandDef(const QString& name)
 {
     if (name == "WWV") return kWwvBand;

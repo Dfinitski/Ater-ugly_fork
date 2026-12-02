@@ -1581,6 +1581,11 @@ MainWindow::MainWindow(QWidget* parent)
     , m_radioModel(m_session->radioModel())
 {
     m_splitQsySettings = AetherSDR::SplitQsySettings::load();
+    // ANAN fork build 950: Appearance > Title Bar > Show SWL Button, before
+    // the band panels and the Band applet are built (they read it).
+    BandSettings::setSwlEnabled(AppSettings::instance()
+                                    .value(QStringLiteral("ShowSwlButton"), QStringLiteral("False"))
+                                    .toString() == QLatin1String("True"));
 
     // Status bar is the only top-level shell besides the spectrum / applet
     // rail / titlebar that the operator can directly retheme.  Declare its

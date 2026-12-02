@@ -46,6 +46,21 @@ public:
     // Band name → BandDef. Returns kGenBand if not found.
     static const BandDef& bandDef(const QString& name);
 
+    // ANAN fork build 950: the broadcast (SWL) bands (kSwlBands).
+    // The SWL button is shown (Appearance > Title Bar > Show SWL Button):
+    // set by MainWindow at start and when the box changes; read by the band
+    // panel, the Band applet and the band memory. GUI thread only.
+    static bool swlEnabled() { return s_swlEnabled; }
+    static void setSwlEnabled(bool on) { s_swlEnabled = on; }
+    // The SWL band holding the frequency, or "" (amateur bands not checked).
+    static QString swlBandForFrequency(double freqMhz);
+    // The kSwlBands entry of that name, or nullptr.
+    static const BandDef* swlBandDef(const QString& name);
+    static bool isSwlBand(const QString& name) { return swlBandDef(name) != nullptr; }
+    // The band whose memory a frequency belongs to: bandForFrequency(), and
+    // where that is GEN, the SWL band while the SWL button is shown.
+    static QString memoryBandForFrequency(double freqMhz);
+
     // Save/load a single band's state in memory.
     void saveBandState(const QString& bandName, const BandSnapshot& snap);
     BandSnapshot loadBandState(const QString& bandName) const;
@@ -61,6 +76,7 @@ public:
     void setCurrentBand(const QString& band) { m_currentBand = band; }
 
 private:
+    static inline bool s_swlEnabled = false;   // build 950
     QMap<QString, BandSnapshot> m_bandStates;
     QString m_currentBand;
 };

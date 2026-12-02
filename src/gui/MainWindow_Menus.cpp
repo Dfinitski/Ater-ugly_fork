@@ -20,6 +20,9 @@
 #endif
 #include "AetherialAudioStrip.h"
 #include "AppletPanel.h"
+#include "BandApplet.h"   // build 950
+#include "SpectrumOverlayMenu.h"   // build 950
+#include "models/BandSettings.h"   // build 950
 #include "core/ForkName.h"
 #ifdef HAVE_RADE
 #include "RadeApplet.h"   // build 400
@@ -1819,6 +1822,31 @@ void MainWindow::buildMenuBar()
             st.setValue(QStringLiteral("ShowAppletsWhenMinimized"),
                         on ? QStringLiteral("True") : QStringLiteral("False"));
             st.save();
+        });
+        // Build 950 (operator, 1.12): the SWL button in the panadapters' band
+        // panels and in the Band applet (the broadcast bands, as Thetis).
+        auto* swlBtn = new QCheckBox(QStringLiteral("Show SWL Button"), titleGroup);
+        swlBtn->setObjectName(QStringLiteral("appearanceShowSwlButtonCheck"));
+        swlBtn->setToolTip(QStringLiteral(
+            "A yellow SWL button beside GEN in the band panel and the Band applet. It shows the\n"
+            "broadcast bands (LMF, 120 ... 11 m, as Thetis) in place of the band buttons; HF brings\n"
+            "them back. Each broadcast band keeps its own memory, as a band does (no transmit settings)."));
+        swlBtn->setChecked(BandSettings::swlEnabled());
+        titleLay->addWidget(swlBtn);
+        connect(swlBtn, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowSwlButton"),
+                        on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            BandSettings::setSwlEnabled(on);
+            if (m_panStack) {
+                for (auto* applet : m_panStack->allApplets()) {
+                    if (applet && applet->spectrumWidget() && applet->spectrumWidget()->overlayMenu())
+                        applet->spectrumWidget()->overlayMenu()->setSwlButtonShown(on);
+                }
+            }
+            if (m_appletPanel && m_appletPanel->bandApplet())
+                m_appletPanel->bandApplet()->setSwlButtonShown(on);
         });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left

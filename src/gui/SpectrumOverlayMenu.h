@@ -22,6 +22,7 @@ class QDoubleSpinBox;
 class QSpinBox;
 class QScrollArea;
 class QHBoxLayout;
+class QGridLayout;
 
 namespace AetherSDR {
 
@@ -200,6 +201,13 @@ public:
     // it could reach. Pass (0, 0) for "not reported" — every button is enabled,
     // which is the pre-existing behaviour and what a Flex gets.
     void setTuningRangeMhz(double minMhz, double maxMhz);
+
+    // ANAN fork build 950 (operator, 1.12): Appearance > Title Bar > Show SWL
+    // Button. Shown: a yellow SWL button beside GEN; a click puts the
+    // broadcast bands (kSwlBands) in place of the band buttons -- the
+    // transverter and other buttons hide, GEN stays -- and the button reads
+    // HF; HF brings the band buttons back. Rebuilds the band panel.
+    void setSwlButtonShown(bool on);
 
     // Bands the radio itself declared (optional "bands=" discovery/status
     // key, names from BandDefs).  Non-empty: the band grid is built from
@@ -403,6 +411,15 @@ private:
     bool m_daxStreamsAvailable{true};
     void applyTuningRangeToBandButtons();
     void updateActiveBandHighlight();
+
+    // Build 950: the SWL page of the band panel (setSwlButtonShown).
+    int addSwlBandButtons(QGridLayout* grid, int row);   // returns its rows
+    QPushButton* makeSwlToggleButton();
+    void applySwlPage();
+    bool m_swlShown{false};                  // BandSettings::swlEnabled()
+    bool m_swlPage{false};                   // the broadcast bands are shown
+    QPushButton* m_swlToggleBtn{nullptr};    // on m_bandPanel (rebuilt with it)
+    QVector<QPushButton*> m_bandSwlOnly;     // the broadcast-band buttons
 
     // Cached state for band-panel rebuilds — setXvtrBands() and
     // setRadioCapabilities() each store their argument and trigger

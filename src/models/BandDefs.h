@@ -54,4 +54,29 @@ inline constexpr int kBandCount = static_cast<int>(std::size(kBands));
 inline constexpr BandDef kWwvBand = {"WWV", 0.0, 0.0, 10.000, "AM"};
 inline constexpr BandDef kGenBand = {"GEN", 0.0, 54.0, 0.500, "AM"};
 
+// ANAN fork build 950: the broadcast (SWL) bands of the band panel's SWL page,
+// as Thetis has them (clsBandStackManager.cs: frequencyData() for the regions
+// other than US / Extended; the default frequency is the first entry of each
+// band in AddBandStackSWL(), all SAM). Receive only. Not auto-detected by
+// BandSettings::bandForFrequency(); BandSettings::memoryBandForFrequency()
+// gives them, below the amateur bands, while the SWL button is shown.
+inline constexpr BandDef kSwlBands[] = {
+    {"LMF",   0.200,  1.800,  0.560, "SAM"},
+    {"120m",  2.300,  3.000,  2.400, "SAM"},
+    {"90m",   3.000,  3.500,  3.300, "SAM"},
+    {"61m",   4.100,  5.060,  4.700, "SAM"},
+    {"49m",   5.060,  7.200,  5.600, "SAM"},
+    {"41m",   7.200,  9.000,  7.310, "SAM"},
+    {"31m",   9.000,  9.990,  9.100, "SAM"},
+    {"25m",  11.600, 13.570, 11.700, "SAM"},
+    {"22m",  13.570, 13.870, 13.600, "SAM"},
+    {"19m",  15.100, 17.000, 15.200, "SAM"},
+    {"16m",  17.000, 18.000, 17.500, "SAM"},
+    {"14m",  18.000, 21.000, 18.900, "SAM"},
+    {"13m",  21.000, 25.000, 21.500, "SAM"},
+    {"11m",  25.000, 28.000, 25.700, "SAM"},
+};
+
+inline constexpr int kSwlBandCount = static_cast<int>(std::size(kSwlBands));
+
 } // namespace AetherSDR
