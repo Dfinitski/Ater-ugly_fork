@@ -265,6 +265,11 @@ public:
     AudioEngine* audioEngine() const { return m_audio; }
     QsoRecorder* qsoRecorder() const { return m_qsoRecorder; }  // automation bridge
     Q_INVOKABLE void showConnectionDialog();
+    // ANAN fork build 953: Minimize from a popped-out panadapter's menu
+    // (SpectrumWidget, build 949). With Show Applets when minimized on, the
+    // popped-out applets are handed to their own owner first, then
+    // showMinimized() -- they stay on screen as with the title-bar button.
+    Q_INVOKABLE void minimizeKeepingApplets();
     Q_INVOKABLE void hideConnectionDialog();
     // fireShortcutAction result codes. Plain ints (not enum class) because the
     // value crosses QMetaObject::invokeMethod as an int return.
@@ -390,6 +395,7 @@ protected:
     // shown one to a hidden owner of its own (it stays on screen, still off
     // the taskbar) and restoring gives it back. Windows only.
     void keepFloatingAppletsOnMinimize();
+    void handOffFloatingApplets();   // build 953: the hand-over itself (option on)
     QWindow* m_minimizedAppletOwner{nullptr};
     QList<QPair<QPointer<QWidget>, quintptr>> m_appletsKeptOnMinimize;   // window, its owner before
     void resizeEvent(QResizeEvent* event) override;

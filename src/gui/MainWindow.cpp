@@ -4768,10 +4768,25 @@ void MainWindow::updateStatusBarMinimumWidth()
     setMinimumSize(boundedMinWidth, qMax(400, minimumHeight()));
 }
 
-void MainWindow::keepFloatingAppletsOnMinimize()
+// ANAN fork build 953 (operator, 1.12: "with Show Applets when minimized on,
+// Minimize in the right-click menu minimizes the popped-out applets too --
+// yet it is the same as the window's minimize button"). OUR ERROR: the menu
+// item minimized the main window from inside the popped-out panadapter's menu
+// (another window active), and the hand-over done afterwards, on the state
+// change, did not bring the applets back. Now the menu calls this, after the
+// menu has closed: the applets are handed over BEFORE the main window
+// minimizes, so Windows never hides them; the state change then finds them
+// handed over already.
+void MainWindow::minimizeKeepingApplets()
+{
+    handOffFloatingApplets();
+    showMinimized();
+}
+
+void MainWindow::handOffFloatingApplets()
 {
 #ifdef Q_OS_WIN
-    if (windowState().testFlag(Qt::WindowMinimized)) {
+    {
         if (AppSettings::instance().value(QStringLiteral("ShowAppletsWhenMinimized"), QStringLiteral("False"))
                 .toString() != QLatin1String("True"))
             return;
@@ -4796,6 +4811,15 @@ void MainWindow::keepFloatingAppletsOnMinimize()
             // on screen, not activated.
             ShowWindow(h, SW_SHOWNOACTIVATE);
         }
+    }
+#endif
+}
+
+void MainWindow::keepFloatingAppletsOnMinimize()
+{
+#ifdef Q_OS_WIN
+    if (windowState().testFlag(Qt::WindowMinimized)) {
+        handOffFloatingApplets();   // build 953: the hand-over moved there
         return;
     }
     if (m_appletsKeptOnMinimize.isEmpty())
