@@ -23,7 +23,7 @@ unpack the whole archive.
 - **View → Appearance → Title Bar → Show SWL Button** (off by default): a yellow **SWL** button
   beside GEN in every panadapter's band panel and in the Band applet. A click shows the
   broadcast bands in place of the band buttons -- **LMF, 120, 90, 61, 49, 41, 31, 25, 22, 19,
-  16, 14, 13, 11 m**, as Thetis has them (its ranges and default frequencies, SAM) -- and the
+  16, 14, 13, 11 m** (each with its default frequency, SAM) -- and the
   button reads **HF**; HF brings the band buttons back. The transverter, WWV, 2200 / 630 and
   XVTR buttons hide on that page, GEN stays. The broadcast band the receiver is in is lit.
 - **View → Appearance → Bottom Panel → Show SWL Bands** (off by default): the same 14
@@ -91,7 +91,6 @@ or 2 (or USB for the Micron-TRX), which model is selected in Setup -> Radio, and
 
 Source: https://github.com/Dfinitski/Ater-ugly_fork at tag `build-953`. License: GPL v3.
 Micron-TRX support: the USB transport follows MicronSDR's MicronTrx (N7DDC), GPL v3.
-Broadcast band ranges and defaults: Thetis (`clsBandStackManager.cs`), GPL.
 Vintage meter photo: "S-Meter (ICOM IC-732 HF Transceiver)" by Chaz360, Wikimedia Commons
 (https://commons.wikimedia.org/wiki/File:ICOM_IC-732_S-Meter.jpg), licensed CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/); modified: the needle retouched out (the

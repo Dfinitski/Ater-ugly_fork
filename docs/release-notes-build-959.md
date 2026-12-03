@@ -61,7 +61,6 @@ or 2 (or USB for the Micron-TRX), which model is selected in Setup -> Radio, and
 
 Source: https://github.com/Dfinitski/Ater-ugly_fork at tag `build-959`. License: GPL v3.
 Micron-TRX support: the USB transport follows MicronSDR's MicronTrx (N7DDC), GPL v3.
-Broadcast band ranges and defaults: Thetis (`clsBandStackManager.cs`), GPL.
 Vintage meter photo: "S-Meter (ICOM IC-732 HF Transceiver)" by Chaz360, Wikimedia Commons
 (https://commons.wikimedia.org/wiki/File:ICOM_IC-732_S-Meter.jpg), licensed CC BY-SA 4.0
 (https://creativecommons.org/licenses/by-sa/4.0/); modified: the needle retouched out (the

@@ -16591,6 +16591,16 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 `main` = `micronsdr` = 959. Тег `build-959`, релиз на GitHub, установщик, AppImage и dmg — оператор.
 
+### Релиз 959 — без упоминания Thetis
+
+Оператор, 03.12: «убери упоминание тетис».
+- Из `docs/release-notes-build-959.md` и `docs/release-notes-build-953.md` убрана строка-атрибуция «Broadcast band ranges and defaults: Thetis (`clsBandStackManager.cs`), GPL.».
+- В 953 вместо «as Thetis has them (its ranges and default frequencies, SAM)» теперь «(each with its default frequency, SAM)».
+- Архив `AetherSDR-ANAN-build959-win64-portable.zip` пересобран: изменился только `README-build959.md` (= новые release notes), остальные 92 записи прежние.
+  - 93 записи, 164 284 555 байт, SHA-256 `3e7db427c034135b98367d3768b9f0ae43dc883dfe9f38e75f01e0be420e21b4`.
+  - Перезаписан в `Desktop\AetherSDR-Release`, считан обратно, хеш совпал.
+- Прежние упоминания Thetis в README (описание возможностей ANAN из старых сборок) не трогались.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
