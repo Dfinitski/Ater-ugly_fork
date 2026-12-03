@@ -47,6 +47,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace AetherSDR {
 
@@ -407,6 +408,10 @@ void MainWindow::wireDspApplets()
         } else {
             m_appletPanel->phoneCwApplet()->resetAlcGain();
         }
+        // ANAN fork build 958: the multi meter's ALC row shows it too (a green
+        // line from 0 dB leftwards); no reading -- no line.
+        if (auto* mm = m_appletPanel->ananMultiMeter())
+            mm->setAlcGain(live ? gainDb : std::numeric_limits<float>::quiet_NaN());
     });
     // Client-side PC mic metering — radio CODEC meters only see hardware mics.
     // Apply VU-style ballistics: fast attack, slow decay (~20 dB/sec).

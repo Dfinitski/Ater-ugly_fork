@@ -39,6 +39,14 @@ struct Palette {
     QColor ink, sub, red, accent, pointer, bar, frame;
 };
 
+// Build 958: the ALC gain line's colour -- a green ink on the paper (it is
+// printed in the Multiply mode), a bright green on the dark face.
+QColor alcGainColour(AnanMultiMeterWidget::Face face)
+{
+    return face == AnanMultiMeterWidget::Face::Light ? QColor(0x1e, 0x7a, 0x2e) : QColor(0x3c, 0xd0, 0x6a);
+}
+constexpr double kAlcGainLineW = 3.0;   // build 958 (design units)
+
 Palette paletteFor(AnanMultiMeterWidget::Face face)
 {
     // Build 736: on paper, dark opaque inks (drawn in the Multiply mode).
@@ -214,6 +222,12 @@ void AnanMultiMeterWidget::setMaxPower(float watts)
 void AnanMultiMeterWidget::setAlcLevel(float dbfs) { if (std::isfinite(dbfs)) m_alcDbfs = dbfs; }
 void AnanMultiMeterWidget::setCompression(float db) { if (std::isfinite(db)) m_compDb = std::max(0.0f, db); }
 
+void AnanMultiMeterWidget::setAlcGain(float db)
+{
+    // Build 958: NaN (no reading) and anything above unity read as 0 -- no line.
+    m_alcGainDb = std::isfinite(db) ? std::min(db, 0.0f) : 0.0f;
+}
+
 void AnanMultiMeterWidget::setShadowTxScales(bool on)
 {
     if (m_shadowTx == on)
@@ -230,6 +244,7 @@ void AnanMultiMeterWidget::setTransmitting(bool transmitting)
     // Build 857: power and SWR start each over (and end it) from nothing.
     m_fwdWatts = 0.0f;
     m_swr = 1.0f;
+    m_alcGainDb = 0.0f;   // build 958: the ALC gain line too
     update();
 }
 
@@ -371,6 +386,15 @@ void AnanMultiMeterWidget::tick()
         float& shown = m_shown[int(row)];
         const float target = float(position(row, reading(row)));
         shown += (target - shown) * (target > shown ? 0.55f : 0.22f);
+    }
+    // Build 958: the ALC gain line, on the ALC scale's -20..0, measured from
+    // the right; quick to grow (the ALC biting), slower back.
+    {
+        const float target = m_transmitting
+            ? float(1.0 - linear(double(m_alcGainDb), -20.0, 0.0)) : 0.0f;
+        m_shownAlcGain += (target - m_shownAlcGain) * (target > m_shownAlcGain ? 0.55f : 0.22f);
+        if (m_shownAlcGain < 0.002f && target == 0.0f)
+            m_shownAlcGain = 0.0f;
     }
     update();
 }
@@ -581,6 +605,18 @@ void AnanMultiMeterWidget::drawDynamic(QPainter& p, const QRectF& meter)
         p.setOpacity(rowActive(row) ? 1.0 : (m_face == Face::Light ? 0.55 : 0.38));
         const double y = rowLineY(i, step);
         const double f = std::clamp(double(m_shown[i]), 0.0, 1.0);
+        // ANAN fork build 958 (operator, 02.12: "show the ALC Gain on the
+        // multimeter's ALC scale -- a green line from 0 at the right going
+        // left as the gain works"). On the ALC row, just above the scale
+        // line (among the ticks, under the figures), from X(1) = 0 dB to the
+        // ALC's gain on the same -20..0 scale; nothing while the ALC does not
+        // act. The post-ALC peak keeps its bar and pointer under the line.
+        if (row == Row::Alc && m_shownAlcGain > 0.0f) {
+            const double g = std::clamp(double(m_shownAlcGain), 0.0, 1.0);
+            const double gy = y - kLineW / 2.0 - kAlcGainLineW / 2.0 - 1.0;
+            p.setPen(QPen(alcGainColour(m_face), kAlcGainLineW, Qt::SolidLine, Qt::FlatCap));
+            p.drawLine(QPointF(X(1.0 - g), gy), QPointF(X(1.0), gy));
+        }
         // The bar up to the pointer.
         const double barFrom = scaleOf(row).reversed ? X(1.0) : X(0.0);   // build 739
         p.fillRect(QRectF(std::min(barFrom, X(f)), y + kLineW / 2.0 + 1.0,

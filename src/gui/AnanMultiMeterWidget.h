@@ -65,6 +65,10 @@ public slots:
     void setAlcLevel(float dbfs);                 // post-ALC peak level
     // Build 739: the compression the mic applet's gauge shows (dB, >= 0).
     void setCompression(float db);
+    // ANAN fork build 958 (operator, 02.12): the ALC's own gain (TX:ALCGAIN,
+    // dB <= 0; 0 = not working) as a green line on the ALC row, from 0 at the
+    // right towards the left. NaN = no reading (receive, no meter).
+    void setAlcGain(float db);
     void setSwrValid(bool valid);                 // build 738: the radio measured an SWR
 
 protected:
@@ -112,6 +116,8 @@ private:
     float m_maxPower{100.0f};
     float m_alcDbfs{-30.0f};
     float m_compDb{0.0f};
+    float m_alcGainDb{0.0f};      // build 958: <= 0; 0 also when there is no reading
+    float m_shownAlcGain{0.0f};   // build 958: the line's length, 0..1 of the scale (smoothed)
     bool m_shadowTx{true};
     // What the pointers show (smoothed), one per Row.
     float m_shown[kRows]{};
