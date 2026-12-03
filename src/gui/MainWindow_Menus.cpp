@@ -1828,7 +1828,7 @@ void MainWindow::buildMenuBar()
         swlBtn->setObjectName(QStringLiteral("appearanceShowSwlButtonCheck"));
         swlBtn->setToolTip(QStringLiteral(
             "A yellow SWL button beside GEN in the band panel and the Band applet. It shows the\n"
-            "broadcast bands (LMF, 120 ... 11 m, as Thetis) in place of the band buttons; HF brings\n"
+            "broadcast bands (LMF, 120 ... 11 m) in place of the band buttons; HF brings\n"
             "them back. Each broadcast band keeps its own memory, as a band does (no transmit settings)."));
         swlBtn->setChecked(BandSettings::swlEnabled());
         titleLay->addWidget(swlBtn);
@@ -1885,7 +1885,7 @@ void MainWindow::buildMenuBar()
             // Build 951 (operator, 1.12).
             {"swl", "Show SWL Bands", "BottomPanelShowSwlBands", false,
              "appearanceShowSwlBandsCheck",
-             "Small buttons for the broadcast bands (LMF, 120 ... 11 m, as Thetis), as the HAM bands;\n"
+             "Small buttons for the broadcast bands (LMF, 120 ... 11 m), as the HAM bands;\n"
              "the broadcast band the active receiver is on is lit. Each keeps its own band memory."},
             {"modes", "Show Modes", "BottomPanelShowModes", false, "appearanceShowModesCheck",
              "The active receiver's flag mode buttons, small, in two rows of four (they mirror the flag)."},

@@ -621,6 +621,9 @@ private:
     [[nodiscard]] bool ananOwnsAtt(int rx) const;
     void ananPushAttenuators();
     void ananSyncUiState();
+    // ANAN fork build 960: the applet's transmit graphic EQ to the TXA
+    // equaliser when it changed (or the TX DSP is new).
+    void ananPushTxGraphicEq();
     int m_ananAdc[2] = {0, 0};
     bool m_ananAutoOn[2] = {false, false};
     int m_ananAutoAtt[2] = {0, 0};

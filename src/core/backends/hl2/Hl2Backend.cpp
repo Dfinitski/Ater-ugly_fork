@@ -13494,8 +13494,33 @@ void Hl2Backend::ananPushAttenuators()
     }
 }
 
+// ANAN fork build 960 (operator, 03.12: "users complain that the applet's
+// equaliser does not work on transmit -- changes are not taken until it goes
+// back to receive; it must act at once"). OUR ERROR, of build 717: the
+// transmit side was sent from ananNoiseLineStep(), which runs on the
+// receiver's spectrum frames -- and there are none to the noise line while
+// transmitting, so a change waited for receive. Now also from
+// ananSyncUiState() on the 300 ms UI timer, which runs on transmit as well;
+// the version check sends each change once.
+void Hl2Backend::ananPushTxGraphicEq()
+{
+    if (!m_txDsp)
+        return;
+    const auto& ui = anan::AnanUiState::instance();
+    if (m_txDsp == m_txGeqDsp && ui.graphicEqVersion == m_txGeqVersion)
+        return;
+    m_txGeqDsp = m_txDsp;
+    m_txGeqVersion = ui.graphicEqVersion;
+    Hl2TxDsp* tx = m_txDsp;
+    const bool on = ui.graphicEqOn[1];
+    const std::array<double, 8> db = ui.graphicEqDb[1];
+    QMetaObject::invokeMethod(tx, [tx, on, db] { tx->setGraphicEq(on, db); },
+                              Qt::QueuedConnection);
+}
+
 void Hl2Backend::ananSyncUiState()
 {
+    ananPushTxGraphicEq();   // build 960: on transmit too
     auto& ui = anan::AnanUiState::instance();
     ui.panRx.clear();
     ui.panOwnsAtt.clear();
@@ -13700,18 +13725,8 @@ void Hl2Backend::ananNoiseLineStep(int rx, const std::vector<float>& rawDbfs, do
         }
     }
     // Build 717: and the transmit side, to the TXA equaliser.
-    if (rx == 0 && m_txDsp) {
-        const auto& ui = anan::AnanUiState::instance();
-        if (m_txDsp != m_txGeqDsp || ui.graphicEqVersion != m_txGeqVersion) {
-            m_txGeqDsp = m_txDsp;
-            m_txGeqVersion = ui.graphicEqVersion;
-            Hl2TxDsp* tx = m_txDsp;
-            const bool on = ui.graphicEqOn[1];
-            const std::array<double, 8> db = ui.graphicEqDb[1];
-            QMetaObject::invokeMethod(tx, [tx, on, db] { tx->setGraphicEq(on, db); },
-                                      Qt::QueuedConnection);
-        }
-    }
+    if (rx == 0)
+        ananPushTxGraphicEq();   // build 960: also from the 300 ms UI timer
     if (rx < 2)
         ananOwnNoiseCaptureStep(rx, t);
 
