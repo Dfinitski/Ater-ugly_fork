@@ -100,6 +100,10 @@ struct P1CcState {
     std::uint8_t alex2Hpf = 0;             // ORION MkII: the ADC1 band-pass bank (C0 0x24)
     bool rx2GroundOnTx = false;
     bool paEnabled = false;
+    // ANAN fork build 961: C0 0x12 C2 bit 3 (Thetis EnableApolloTuner, 0x08)
+    // and bit 4 (EnableApolloAutoTune, 0x10), both while the operator's TUNE
+    // is on (the operator: "the tuner always on while Tune is pressed").
+    bool apolloTune = false;
     bool xvtrEnable = false;               // C0 0x24 C2 bit 0 (build 637, Thetis xvtr_enable)
     std::uint8_t micControl = 0;           // C0 0x14 C1 bits 4-6: TRS, bias, PTT
     int lineInGain = 0;

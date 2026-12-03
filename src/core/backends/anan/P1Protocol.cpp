@@ -253,7 +253,11 @@ hl2::Cc p1Cc(int index, const P1CcState& s) noexcept
         c[0] |= 0x12;
         c[1] = static_cast<std::uint8_t>(std::clamp(s.driveLevel, 0, 255));
         // Bit 6: the Alex filters are selected by the host (C3 / C4).
-        c[2] = static_cast<std::uint8_t>(((s.micBoost ? 0x01 : 0) | (s.lineIn ? 0x02 : 0) | 0x40) & 0x7F);
+        // Build 961: bits 3 / 4, Thetis' Apollo tuner enable and auto-tune
+        // (networkproto1.c case 10: ApolloTuner 0x08 | ApolloATU 0x10), set
+        // while TUNE is on (P1State::apolloTune).
+        c[2] = static_cast<std::uint8_t>(((s.micBoost ? 0x01 : 0) | (s.lineIn ? 0x02 : 0)
+                                          | (s.apolloTune ? 0x18 : 0) | 0x40) & 0x7F);
         c[3] = static_cast<std::uint8_t>((s.alexHpf & 0x7F) | (s.paEnabled ? 0x80 : 0));
         c[4] = static_cast<std::uint8_t>(s.alexLpf & 0x7F);
         break;

@@ -552,8 +552,10 @@ struct HighPriorityOptions {
     // Sending silent speaker audio leaves the amplifier running and hissing.
     // Byte 1400's bit 0 (XVTR route on PTT) and bit 2 (tuner start) stay clear.
     bool muteSpeakerAmp = false;
-    // ANAN-100D port: byte 1400 bit 2, the tuner start line, held while the
-    // operator's TUNE is on (Hl2Backend::setTune).
+    // ANAN-100D port: byte 1400 bit 2, the ATU line (Thetis atu_tune, "J16
+    // pin 10 on the Orion MkII board"). Build 961: as Thetis drives it -- high
+    // at rest, low for 1 s at the start of a TUNE to start the tuner, then
+    // high again (P2Transport::setTunerStart). The field is the bit's value.
     bool tunerStart = false;
     // ANAN fork build 637: byte 1400 bit 0, the transverter T/R relay (Thetis
     // SetXVTREnable), while the TX transverter is set Disable PA.

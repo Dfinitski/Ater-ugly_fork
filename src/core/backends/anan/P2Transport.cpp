@@ -832,7 +832,9 @@ void P2Transport::sendHighPriority(bool run)
     o.driveLevel = cwDemoActive() ? 0 : m_drive;   // CW demo: no RF
     o.paEnabled = paEffective();
     o.rxAntenna = m_rxAnt;
-    o.tunerStart = m_tunerStart;
+    // Build 961: the ATU line as Thetis drives it -- high, low for the first
+    // second of a TUNE (setTunerStart).
+    o.tunerStart = !m_atuPulseLow;
     o.xvtrEnable = m_xvtrTx;   // build 637
     o.alexPreamp = m_lna;
     o.txAntenna = m_txAnt;
@@ -1995,12 +1997,37 @@ void P2Transport::setRxAntenna(int antenna)
         sendHighPriority(true);
 }
 
+// ANAN fork build 961 (operator, 03.12: "the program does not drive the
+// tuner enable bit -- an ANAN-100D, protocol unknown. We must always switch
+// the tuner on while Tune is pressed; for both protocols, the way Thetis does
+// it"). Before: Protocol 1 sent no tuner bit at all; Protocol 2 held byte 1400
+// bit 2 HIGH for the whole TUNE, the opposite of Thetis' line. Now, on every
+// TUNE (not only with Thetis' Apollo / Andromeda options):
+//  - Protocol 1: C0 0x12 C2 bits 3 + 4 -- Thetis' Apollo "Enable Tuner"
+//    (0x08) and auto-tune (0x10, Thetis raises it for the TUN) -- for the
+//    whole TUNE (P1State::apolloTune);
+//  - Protocol 2: byte 1400 bit 2, Thetis' atu_tune (ATUTune()): the line
+//    rests high, goes low for 1 s at the TUNE's start, then high again; the
+//    TUNE ending early puts it back high at once.
 void P2Transport::setTunerStart(bool on)
 {
     if (on == m_tunerStart)
         return;
     m_tunerStart = on;
-    qCInfo(lcAnanP2T) << "ANAN: tuner start bit" << (on ? "ON" : "off");
+    ++m_atuPulseGen;
+    m_atuPulseLow = on;
+    qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner" << (on ? "ON (P1 C2 0x18; P2 ATU line low 1 s)" : "off");
+    if (on) {
+        const quint32 gen = m_atuPulseGen;
+        QTimer::singleShot(1000, this, [this, gen] {
+            if (gen != m_atuPulseGen || !m_atuPulseLow)
+                return;
+            m_atuPulseLow = false;
+            qCInfo(lcAnanP2T) << "ANAN: ATU line back high (1 s start pulse done)";
+            if (m_run && m_configured)
+                sendHighPriority(true);
+        });
+    }
     if (m_run && m_configured)
         sendHighPriority(true);
 }
@@ -3740,6 +3767,7 @@ P1CcState P2Transport::p1State() const
     s.random = (m_randomMask & 1) != 0;
     s.antenna = m_mox ? m_txAnt : m_rxAnt;
     s.duplex = true;
+    s.apolloTune = m_tunerStart;   // build 961: C0 0x12 C2 0x18 while TUNE
     // With PureSignal on, ADC0's transmit attenuation is the feedback
     // attenuator (Thetis SetTxAttenData from the PS auto-attenuate).
     // Build 561: "Full ATT RX1 when TX" off -- ADC0's receive attenuation.
