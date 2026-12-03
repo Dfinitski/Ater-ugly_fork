@@ -334,9 +334,12 @@ inline constexpr std::uint16_t kWidebandBasePort = 1027;
 inline constexpr int kWidebandSamplesPerPacket = 512;
 inline constexpr int kWidebandPacketBytes = 4 + 2 * kWidebandSamplesPerPacket;   // 1028
 
+// Build 962: `apolloAtu` sets byte 58 bit[1], "enables the Apollo automatic
+// ATU if fitted" (spec v4.4 p.23); P2Transport sets it for the TUNE.
 std::array<std::uint8_t, 60> buildGeneral(std::uint8_t alexEnableMask = 0,
                                           bool paEnable = false,
-                                          const WidebandOptions& wideband = {}) noexcept;
+                                          const WidebandOptions& wideband = {},
+                                          bool apolloAtu = false) noexcept;
 
 // One wideband packet: sequence number and 512 raw ADC samples scaled to
 // [-1, 1). False for anything that is not exactly kWidebandPacketBytes.
@@ -556,7 +559,13 @@ struct HighPriorityOptions {
     // pin 10 on the Orion MkII board"). Build 961: as Thetis drives it -- high
     // at rest, low for 1 s at the start of a TUNE to start the tuner, then
     // high again (P2Transport::setTunerStart). The field is the bit's value.
+    // The spec (v4.4 p.35) lists bit 2 as not assigned: firmware outside
+    // Thetis' Andromeda / Aries wiring ignores it.
     bool tunerStart = false;
+    // Build 962: bytes 1396-1397, ClientControl (spec v4.4 pp.33, 35): bit [0] =
+    // TUNE, "1 when a TUNE TX operation is in progress", for the firmware's
+    // accessory (tuner) control. Set for the whole TUNE.
+    bool clientTune = false;
     // ANAN fork build 637: byte 1400 bit 0, the transverter T/R relay (Thetis
     // SetXVTREnable), while the TX transverter is set Disable PA.
     bool xvtrEnable = false;

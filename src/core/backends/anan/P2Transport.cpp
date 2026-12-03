@@ -784,7 +784,8 @@ void P2Transport::sendGeneral()
 {
     if (m_p1)
         return;   // Protocol 1: the C&C rotation carries the state
-    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb);
+    // Build 962: byte 58 bit[1] (Apollo automatic ATU) for the TUNE.
+    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb, m_tunerStart);
     sendDatagram(*m_sock, pkt, m_txHost, kRadioPort, m_counters.txBytes, m_counters.txPackets);
 }
 
@@ -835,6 +836,7 @@ void P2Transport::sendHighPriority(bool run)
     // Build 961: the ATU line as Thetis drives it -- high, low for the first
     // second of a TUNE (setTunerStart).
     o.tunerStart = !m_atuPulseLow;
+    o.clientTune = m_tunerStart;   // build 962: ClientControl TUNE bit (spec v4.4)
     o.xvtrEnable = m_xvtrTx;   // build 637
     o.alexPreamp = m_lna;
     o.txAntenna = m_txAnt;
@@ -2009,6 +2011,9 @@ void P2Transport::setRxAntenna(int antenna)
 //  - Protocol 2: byte 1400 bit 2, Thetis' atu_tune (ATUTune()): the line
 //    rests high, goes low for 1 s at the TUNE's start, then high again; the
 //    TUNE ending early puts it back high at once.
+//  Build 962, Protocol 2 as the spec v4.4 has it, for the whole TUNE:
+//    General byte 58 bit[1] (Apollo automatic ATU enable) and the High
+//    Priority ClientControl word, bytes 1396-1397, bit [0] = TUNE.
 void P2Transport::setTunerStart(bool on)
 {
     if (on == m_tunerStart)
@@ -2016,7 +2021,9 @@ void P2Transport::setTunerStart(bool on)
     m_tunerStart = on;
     ++m_atuPulseGen;
     m_atuPulseLow = on;
-    qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner" << (on ? "ON (P1 C2 0x18; P2 ATU line low 1 s)" : "off");
+    qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner"
+                      << (on ? "ON (P1 C2 0x18; P2 General 58 bit1, ClientControl TUNE, ATU line low 1 s)"
+                             : "off");
     if (on) {
         const quint32 gen = m_atuPulseGen;
         QTimer::singleShot(1000, this, [this, gen] {
@@ -2028,8 +2035,11 @@ void P2Transport::setTunerStart(bool on)
                 sendHighPriority(true);
         });
     }
-    if (m_run && m_configured)
+    if (m_run && m_configured) {
+        if (!m_p1)
+            sendGeneral();   // build 962: byte 58 bit[1]
         sendHighPriority(true);
+    }
 }
 
 void P2Transport::setXvtrTx(bool on)

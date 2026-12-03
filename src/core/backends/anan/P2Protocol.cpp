@@ -397,12 +397,15 @@ std::array<std::uint8_t, 1444> buildDucIq(std::uint32_t seq,
 }
 
 std::array<std::uint8_t, 60> buildGeneral(std::uint8_t alexEnableMask, bool paEnable,
-                                          const WidebandOptions& wideband) noexcept
+                                          const WidebandOptions& wideband,
+                                          bool apolloAtu) noexcept
 {
     std::array<std::uint8_t, 60> pkt{};
     // Bytes 40/41 stay 0: the RGMII delay control of the test firmware v4..v7
     // is gone in v8 (the delays are fixed in the firmware).
     pkt[58] = paEnable ? 0x01 : 0x00;   // bit[0] = PA enable (spec p.21)
+    if (apolloAtu)   // build 962: bit[1] enables the Apollo automatic ATU (spec v4.4 p.23)
+        pkt[58] |= 0x02;
     pkt[4] = 0x00;  // Command byte for the General Packet (spec p.19)
     // Bytes 5-22 (port table) left zero: "if set to zero the default port
     // will be used" (p.19-20). No renegotiation in Phase 1b.
@@ -739,6 +742,8 @@ std::array<std::uint8_t, 1444> buildHighPriority(bool run,
             pkt[1400] |= std::uint8_t(1u << 2);
         if (opts.xvtrEnable)   // build 637
             pkt[1400] |= std::uint8_t(1u << 0);
+        if (opts.clientTune)   // build 962: ClientControl [0] = TUNE (spec v4.4)
+            pkt[1397] = 0x01;
         // User Out / open collectors (spec p.27, Thetis network.c).
         pkt[1401] = std::uint8_t((opts.openCollector << 1) & 0xfe);
         pkt[1443] = static_cast<std::uint8_t>(
@@ -809,6 +814,8 @@ std::array<std::uint8_t, 1444> buildHighPriority(bool run,
             pkt[1400] |= std::uint8_t(1u << 2);
         if (opts.xvtrEnable)   // build 637
             pkt[1400] |= std::uint8_t(1u << 0);
+        if (opts.clientTune)   // build 962: ClientControl [0] = TUNE (spec v4.4)
+            pkt[1397] = 0x01;
         pkt[1401] = std::uint8_t((opts.openCollector << 1) & 0xfe);
         pkt[1443] = static_cast<std::uint8_t>(
             std::clamp(adc0AttenuationDb, 0, kMaxStepAttenuationDb));
@@ -843,6 +850,8 @@ std::array<std::uint8_t, 1444> buildHighPriority(bool run,
         pkt[1400] |= std::uint8_t(1u << 2);
     if (opts.xvtrEnable)   // build 637
         pkt[1400] |= std::uint8_t(1u << 0);
+    if (opts.clientTune)   // build 962: ClientControl [0] = TUNE (spec v4.4)
+        pkt[1397] = 0x01;
     pkt[1401] = std::uint8_t((opts.openCollector << 1) & 0xfe);
     // Step attenuators, pp.34,36: byte 1443 = ADC0, byte 1442 = ADC1, 0-31 dB.
     pkt[1443] = static_cast<std::uint8_t>(
