@@ -39,11 +39,15 @@ namespace AetherSDR {
 
 // The ALC Gain gauge's face, named because two places need the SAME numbers
 // and one of them is "no reading" (resetAlcGain()). The HL2 ALC only reduces
-// (Hl2TxAlc caps its target at unity), so readings stay at or below 0 dB and
-// the face above 0 is never reached; Hl2Backend declares TX:ALCGAIN -20..0.
-// -20 is a presentation floor: a deeper reduction clamps to it.
+// (Hl2TxAlc caps its target at unity), so readings stay at or below 0 dB;
+// Hl2Backend declares TX:ALCGAIN -20..0. -20 is a presentation floor: a
+// deeper reduction clamps to it.
+// ANAN fork build 957 (operator, 02.12: "why does the ALC Gain scale go up to
+// +30 when it always sits at 0 on transmit?" -- then "make it -20..0"): the
+// face is the reading's own range, -20..0 dB; the +10..+40 half (upstream's
+// face) was never reached on these radios.
 static constexpr float kAlcGainGaugeMinDb = -20.0f;
-static constexpr float kAlcGainGaugeMaxDb = 40.0f;
+static constexpr float kAlcGainGaugeMaxDb = 0.0f;
 
 // ── Style constants ──────────────────────────────────────────────────────────
 
@@ -396,13 +400,15 @@ void PhoneCwApplet::buildPhonePanel()
     vbox->addWidget(m_compGauge);
 
     // ALC Gain gauge, beside Compression: both show how much the chain changes
-    // the audio, while a post-ALC level meter sits near target. Readings stay
-    // at or below 0 dB (see kAlcGainGaugeMaxDb), so the yellow (+20) and red
-    // (+30) zones are not reached; the reduction side is uncoloured.
-    m_alcGainGauge = new HGauge(kAlcGainGaugeMinDb, kAlcGainGaugeMaxDb, 30.0f,
+    // the audio, while a post-ALC level meter sits near target. Build 957:
+    // the face is -20..0 dB, the reading's range (kAlcGainGaugeMaxDb); no
+    // coloured zone -- the yellow and red starts lie 1 dB above the top,
+    // where no reading goes (at 0 itself the "0" label would turn red).
+    constexpr float kNoZoneDb = kAlcGainGaugeMaxDb + 1.0f;
+    m_alcGainGauge = new HGauge(kAlcGainGaugeMinDb, kAlcGainGaugeMaxDb, kNoZoneDb,
         "ALC Gain", "dB",
-        {{-20, "-20dB"}, {-10, "-10"}, {0, "0"}, {10, "+10"}, {20, "+20"},
-         {30, "+30"}, {40, "+40"}}, nullptr, 20.0f);
+        {{-20, "-20dB"}, {-15, "-15"}, {-10, "-10"}, {-5, "-5"}, {0, "0"}},
+        nullptr, kNoZoneDb);
     m_alcGainGauge->setObjectName(QStringLiteral("phoneAlcGainGauge"));
     // The floor, not 0: see resetAlcGain(). A gauge built hidden must not be
     // holding a third-full bar for the moment it is revealed.
