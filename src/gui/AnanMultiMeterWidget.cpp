@@ -45,7 +45,6 @@ QColor alcGainColour(AnanMultiMeterWidget::Face face)
 {
     return face == AnanMultiMeterWidget::Face::Light ? QColor(0x1e, 0x7a, 0x2e) : QColor(0x3c, 0xd0, 0x6a);
 }
-constexpr double kAlcGainLineW = 3.0;   // build 958 (design units)
 
 Palette paletteFor(AnanMultiMeterWidget::Face face)
 {
@@ -607,15 +606,41 @@ void AnanMultiMeterWidget::drawDynamic(QPainter& p, const QRectF& meter)
         const double f = std::clamp(double(m_shown[i]), 0.0, 1.0);
         // ANAN fork build 958 (operator, 02.12: "show the ALC Gain on the
         // multimeter's ALC scale -- a green line from 0 at the right going
-        // left as the gain works"). On the ALC row, just above the scale
-        // line (among the ticks, under the figures), from X(1) = 0 dB to the
-        // ALC's gain on the same -20..0 scale; nothing while the ALC does not
+        // left as the gain works"), the ALC's gain on the row's own -20..0
+        // scale, from X(1) = 0 dB leftwards; nothing while the ALC does not
         // act. The post-ALC peak keeps its bar and pointer under the line.
+        // Build 959 (operator: "on the scale itself, the line repainted green
+        // as it goes; the 0 stays red"): the scale line itself turns green
+        // over that length -- its ink part at the line's width, its red part
+        // (-3..0) at the red part's width and place -- painted over the
+        // printed line (SourceOver, not the paper's Multiply, which would mix
+        // green into the red); then the ticks under it are drawn again on
+        // top in their own colours, the 0 one red.
         if (row == Row::Alc && m_shownAlcGain > 0.0f) {
             const double g = std::clamp(double(m_shownAlcGain), 0.0, 1.0);
-            const double gy = y - kLineW / 2.0 - kAlcGainLineW / 2.0 - 1.0;
-            p.setPen(QPen(alcGainColour(m_face), kAlcGainLineW, Qt::SolidLine, Qt::FlatCap));
-            p.drawLine(QPointF(X(1.0 - g), gy), QPointF(X(1.0), gy));
+            const double from = 1.0 - g;
+            const Scale s = scaleOf(row);
+            const double redFrom = std::min(s.redFrom, 1.0);
+            const QColor gc = alcGainColour(m_face);
+            p.save();
+            p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            if (from < redFrom) {
+                p.setPen(QPen(gc, kLineW, Qt::SolidLine, Qt::FlatCap));
+                p.drawLine(QPointF(X(from), y), QPointF(X(redFrom), y));
+            }
+            if (s.redFrom <= 1.0) {
+                const double ry = y - (kRedW - kLineW) / 2.0;
+                p.setPen(QPen(gc, kRedW, Qt::SolidLine, Qt::FlatCap));
+                p.drawLine(QPointF(X(std::max(from, redFrom)), ry), QPointF(X(1.0), ry));
+            }
+            for (const Mark& m : s.marks) {
+                if (m.pos < from - 1e-6)
+                    continue;
+                const bool red = s.redFrom <= 1.0 && m.pos >= redFrom - 1e-6;
+                p.setPen(QPen(red ? c.red : c.ink, kTickW, Qt::SolidLine, Qt::FlatCap));
+                p.drawLine(QPointF(X(m.pos), y - kTickLen), QPointF(X(m.pos), y));
+            }
+            p.restore();
         }
         // The bar up to the pointer.
         const double barFrom = scaleOf(row).reversed ? X(1.0) : X(0.0);   // build 739
