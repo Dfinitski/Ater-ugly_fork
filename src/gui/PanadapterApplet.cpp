@@ -604,8 +604,10 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
 
 void PanadapterApplet::setMultiPanMode(bool multi)
 {
-    // In single-pan mode, hide all decorations — nothing to pop out, maximize, or close
-    if (m_popOutBtn) m_popOutBtn->setVisible(multi);
+    // In single-pan mode, hide the maximize and close decorations. ANAN fork
+    // build 965 (operator, 03.12): the pop-out arrow stays, so a single
+    // docked panadapter pops out from its corner too, as from its menu.
+    if (m_popOutBtn) m_popOutBtn->setVisible(true);
     if (m_maxBtn) m_maxBtn->setVisible(multi);
     setCloseButtonVisible(multi);
 }
