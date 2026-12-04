@@ -3675,6 +3675,13 @@ void P2Transport::pushTxScopePreCorrection(const std::complex<float>* iq, int n)
         emitTxScopeFrame(static_cast<double>(m_txHz ? m_txHz : m_rxHz[0]));
 }
 
+void P2Transport::txTestTone(double& offsetHz, double& amplitude)
+{
+    std::lock_guard<std::mutex> lock(m_txMutex);
+    offsetHz = m_toneHz;
+    amplitude = (m_mox && !m_cwMode) ? m_toneAmp : 0.0;
+}
+
 void P2Transport::flushTxIq()
 {
     std::lock_guard<std::mutex> lock(m_txMutex);

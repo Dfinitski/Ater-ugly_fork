@@ -136,6 +136,8 @@ private:
     std::vector<float> m_monOut;
     std::vector<std::complex<float>> m_zeros;
     std::vector<std::complex<float>> m_preIq;   // build 970: before the PS correction
+    std::vector<std::complex<float>> m_monTone;   // build 976: TUNE's tone for MON
+    double m_monTonePhase = 0.0;
     bool m_fdvWarned = false;
     bool m_raised = false;
 };

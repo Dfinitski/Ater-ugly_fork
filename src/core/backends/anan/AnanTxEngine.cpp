@@ -50,8 +50,31 @@ void AnanTxEngine::onIq(const std::vector<std::complex<float>>& iq, const TxCoor
     // MON (operator, 01.11: "the sound that goes to the transmitter"): this
     // very IQ, demodulated -- every mode, every source.
     if (m_monWanted.load(std::memory_order_relaxed) && onMonitor) {
+        // ANAN fork build 976 (operator, 04.12: the TUNE carrier, now 700 Hz
+        // inside the SSB passband, "should be heard too"). The transport puts
+        // TUNE's tone in place of this IQ, after the modulator, so MON heard
+        // nothing of it: while the tone is on, MON demodulates the same tone
+        // (192 kHz, the transport's offset and amplitude) instead.
+        double toneHz = 0.0, toneAmp = 0.0;
+        m_transport->txTestTone(toneHz, toneAmp);
+        const std::complex<float>* src = iq.data();
+        if (toneAmp > 0.0) {
+            constexpr double kTwoPi = 6.283185307179586;
+            const double step = kTwoPi * toneHz / 192000.0;
+            m_monTone.resize(iq.size());
+            for (auto& v : m_monTone) {
+                v = {static_cast<float>(toneAmp * std::cos(m_monTonePhase)),
+                     static_cast<float>(toneAmp * std::sin(m_monTonePhase))};
+                m_monTonePhase += step;
+                if (m_monTonePhase > kTwoPi)
+                    m_monTonePhase -= kTwoPi;
+                else if (m_monTonePhase < 0.0)
+                    m_monTonePhase += kTwoPi;
+            }
+            src = m_monTone.data();
+        }
         m_monOut.clear();
-        m_mon.process(iq.data(), iq.size(), m_txDsp->txMode(), m_monOut);
+        m_mon.process(src, iq.size(), m_txDsp->txMode(), m_monOut);
         if (!m_monOut.empty())
             onMonitor(m_monOut);
     }

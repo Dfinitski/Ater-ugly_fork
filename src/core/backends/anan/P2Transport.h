@@ -167,6 +167,10 @@ public:
     // correction (Hl2TxDsp's pre-correction tap) for the TX panorama while
     // PureSignal is on. Any thread (the transmit thread, AnanTxEngine).
     void pushTxScopePreCorrection(const std::complex<float>* iq, int n);
+    // ANAN fork build 976: the TUNE tone the transport puts in place of the
+    // modulator's IQ (offset Hz, amplitude; amplitude 0 when none), for MON.
+    // Any thread.
+    void txTestTone(double& offsetHz, double& amplitude);
     Q_INVOKABLE void flushTxIq() override;
     void setTxTestTone(double offsetHz, double amplitude,
                        const TxCoordinator::Operation& operation) override;
