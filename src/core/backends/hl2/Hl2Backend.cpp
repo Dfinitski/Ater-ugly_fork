@@ -6215,7 +6215,22 @@ ReceiveDispatch Hl2Backend::requestTransmitControl(const TransmitControlRequest&
     case Field::MicInput:
         return std::get<QString>(request.value) == QLatin1String("PC")
             ? ReceiveDispatch::LocalOnly : ReceiveDispatch::Unsupported;
-    case Field::TuneMode: case Field::MicAccessory: case Field::Dax:
+    case Field::TuneMode: {
+        // ANAN fork build 975 (operator, 04.12: "the two-tone in the TUNE
+        // button's right-click options does not work -- fix it"): it was
+        // refused here (a Flex radio setting). Kept for the next TUNE and
+        // echoed so the menu's check marks follow.
+        const auto* mode = std::get_if<QString>(&request.value);
+        if (!mode)
+            return ReceiveDispatch::Unsupported;
+        m_tuneTwoTone = (*mode == QLatin1String("two_tone"));
+        qInfo() << "Hl2Backend: ANAN TUNE mode" << (m_tuneTwoTone ? "two-tone" : "single carrier");
+        TransmitDelta delta;
+        delta.tuneMode = m_tuneTwoTone ? QStringLiteral("two_tone") : QStringLiteral("single_tone");
+        emit transmitChanged(delta);
+        return ReceiveDispatch::LocalOnly;
+    }
+    case Field::MicAccessory: case Field::Dax:
     case Field::VoxEnabled:
     case Field::VoxLevel: case Field::VoxDelay: case Field::MicBoost:
     case Field::MicBias: case Field::AmCarrier: case Field::ExpanderEnabled:
@@ -8493,6 +8508,10 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         if (m_metis)
             QMetaObject::invokeMethod(m_metis, "setTunerStart", Qt::QueuedConnection,
                                       Q_ARG(bool, false));
+        // Build 975: a two-tone TUNE ended any way -- the generator off, or
+        // the next voice over would carry the tones.
+        if (m_tuneTwoToneActive)
+            ananTuneTwoTone(false);
     }
     if (m_metis) {
         QMetaObject::invokeMethod(m_metis, [metis = m_metis, key, operation, cwBreakIn] {
@@ -10518,6 +10537,23 @@ void Hl2Backend::setTxAudioMonitor(bool on)
     }
 }
 
+// ANAN fork build 975: the TUNE's two-tone -- the TXA's generator after the
+// ALC (Hl2TxDsp::setTwoTone, the tones on the transmit sideband), with the
+// PureSignal panel's frequencies and level, as its own 2 Tone button.
+void Hl2Backend::ananTuneTwoTone(bool on)
+{
+    if (on == m_tuneTwoToneActive)
+        return;
+    m_tuneTwoToneActive = on;
+    if (m_ps) {
+        m_ps->setTwoTone(on);
+    } else if (m_txDsp) {
+        QMetaObject::invokeMethod(m_txDsp, "setTwoTone", Qt::QueuedConnection,
+                                  Q_ARG(bool, on), Q_ARG(double, 700.0),
+                                  Q_ARG(double, 1900.0), Q_ARG(double, 0.49));
+    }
+}
+
 void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoordinator::Operation& operation, const AetherSDR::TxCoordinator::Completion& completion)
 {
     if (!TxCoordinator::Command{operation, on}.permitsDispatch(TxCoordinator::monotonicMs())) {
@@ -10548,7 +10584,30 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
             applyDrive(tunePowerPercent);
             m_rfDriveOwed = true;
         }
-        setTxTestTone(0.0, kHl2CarrierAmplitude, operation);
+        // ANAN fork build 975 (operator, 04.12: "TUNE sends its tone on the
+        // centre frequency -- in SSB that gives no audible tone; offset it by
+        // 700 Hz so the carrier is seen and heard; and make the right-click
+        // two-tone work"). USB / LSB: the carrier 700 Hz inside the passband
+        // (+700 USB, -700 LSB, the wire's handedness), or, with Two Tone
+        // chosen, the TXA two-tone instead of the carrier. Other modes keep
+        // the carrier on the frequency.
+        {
+            const Receiver* txr = rx(m_txDdc);
+            const QString mode = txr ? txr->mode.toUpper() : QString();
+            const bool usb = mode == QLatin1String("USB");
+            const bool lsb = mode == QLatin1String("LSB");
+            if (m_tuneTwoTone && (usb || lsb)) {
+                setTxTestTone(0.0, 0.0, operation);   // the transport's carrier stays off
+                ananTuneTwoTone(true);
+            } else {
+                const double offsetHz = usb ? 700.0 : (lsb ? -700.0 : 0.0);
+                setTxTestTone(offsetHz, kHl2CarrierAmplitude, operation);
+            }
+            qInfo() << "Hl2Backend: ANAN TUNE in" << mode << "->"
+                    << (m_tuneTwoToneActive ? "two-tone"
+                                            : (usb ? "carrier +700 Hz"
+                                                   : (lsb ? "carrier -700 Hz" : "carrier on the frequency")));
+        }
         m_toneFromTune = true;   // set AFTER: setTxTestTone clears the flag
         // ANAN-100D port: the protocol's tuner start bit, held for the TUNE.
         if (m_metis)
@@ -10558,6 +10617,8 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
     } else {
         setKeying(false, operation, completion);   // clears m_tuning and restores the operator's RF power
         setTxTestTone(0.0, 0.0, operation);
+        if (m_tuneTwoToneActive)
+            ananTuneTwoTone(false);   // build 975
         ananPushCwKeyer();   // build 668: the FPGA keyer back (CW) after the carrier
         if (m_metis)
             QMetaObject::invokeMethod(m_metis, "setTunerStart", Qt::QueuedConnection,

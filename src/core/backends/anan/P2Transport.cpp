@@ -3005,6 +3005,8 @@ void P2Transport::fillTxPacketSource(std::complex<float>* out, int n)
             m_tonePhase += step;
             if (m_tonePhase > 2.0 * std::numbers::pi)
                 m_tonePhase -= 2.0 * std::numbers::pi;
+            else if (m_tonePhase < 0.0)   // build 975: the LSB TUNE's -700 Hz
+                m_tonePhase += 2.0 * std::numbers::pi;
         }
         return;
     }

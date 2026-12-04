@@ -2047,6 +2047,12 @@ private:
     // from the reading's stamp instead; healthSnapshot() feeds it to adcPairing().
     hl2::SliceSamplingGate m_sliceSampling;
     bool m_toneFromTune = false;
+    // ANAN fork build 975 (operator, 04.12): the TUNE button's right-click
+    // "Two Tone" (tune_mode) -- the next TUNE in USB / LSB sends the TXA
+    // two-tone (PureSignal's settings, 700 + 1900 Hz) instead of the carrier.
+    bool m_tuneTwoTone = false;
+    bool m_tuneTwoToneActive = false;   // this TUNE turned the two-tone on
+    void ananTuneTwoTone(bool on);
     // Last setTxPower() drive, restored after TUNE. Seeded to TransmitModel's
     // rfPower default so an early TUNE restores something sane.
     int m_rfPowerPercent = 100;
