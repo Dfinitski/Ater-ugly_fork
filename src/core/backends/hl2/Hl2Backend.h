@@ -911,6 +911,9 @@ private:
     void ananUpdateMonWanted();
     std::atomic<float> m_monGainIo{0.0f};
     std::atomic<bool> m_keyedIo{false};   // m_keyed for the transmit thread
+    // Build 971: a receiver stays audible through this over (Auto Mute off,
+    // build 881) -- decided at the key edge; read by the I/O-thread codec mixer.
+    std::atomic<bool> m_rxAudibleOnTxIo{false};
     // ANAN-100D port (01.11): the transmit thread (AnanTxEngine + Hl2TxDsp),
     // time critical, clocked by the radio's microphone packets.
     QThread* m_txThread = nullptr;
@@ -2134,6 +2137,17 @@ private:
     // for the I/O-thread codec mixer; guarded by m_codecMixMutex.
     std::deque<float> m_monFifo;
     bool m_monPrimed = false;   // under m_codecMixMutex
+    // ANAN fork build 971 (operator, 03.12: MON on the radio's speaker "does
+    // not react" during the over): what the codec path did with MON this
+    // over, logged at the unkey. Under m_codecMixMutex.
+    std::size_t m_monCodecPushed = 0;    // samples into the FIFO (transmit thread)
+    std::size_t m_monCodecTrimmed = 0;   // dropped at the FIFO cap
+    std::size_t m_monCodecPlayed = 0;    // frames mixed into the codec
+    std::size_t m_monCodecStarved = 0;   // codec blocks with MON wanted but not primed
+    std::size_t m_monCodecUnprimes = 0;
+    std::size_t m_monCodecFeedBlocks = 0;   // blocks through the AetherRX feed path
+    std::size_t m_monCodecRawBlocks = 0;    // blocks through the raw mix path
+    float m_monCodecPk = 0.0f;
     // ANAN-100D port: smoothed supply rail (publishTelemetry).
     double m_supplyVolts = 0.0;
     bool m_haveSupplyVolts = false;

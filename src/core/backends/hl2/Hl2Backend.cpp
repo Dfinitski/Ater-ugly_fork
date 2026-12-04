@@ -8340,6 +8340,9 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
             for (std::size_t i = 0; i < m_rx.size(); ++i)
                 audibleOnTx[i] = ananRxAudibleOnTx(static_cast<int>(i));
         }
+        // Build 971: for the codec mixer (MON alone on the radio's speaker).
+        m_rxAudibleOnTxIo.store(key && (m_txMonitor || ananAnyRxAudibleOnTx()),
+                                std::memory_order_relaxed);
         auto agcHold = [this, key, audibleOnTx] {
             for (std::size_t i = 0; i < m_rx.size(); ++i) {   // full duplex: AGC held, all else runs
                 const Receiver& r = m_rx[i];
@@ -8373,12 +8376,24 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
                               << ", to " << (m_codecIoMixActive ? "codec + PC" : "PC");
             m_monDiagN = 0;
             m_monDiagPk = 0.0f;
-        } else if (m_monEnabled) {
+        } else if (m_monEnabled || m_monDiagN > 0 || m_monCodecPushed > 0) {
+            // Build 971: also when MON was switched off before the unkey,
+            // and what the radio's codec got of it.
             qInfo().nospace() << "Hl2Backend: ANAN MON this over: " << m_monDiagN
                               << " samples (24 kHz), peak "
                               << (m_monDiagPk > 0.0f ? 20.0f * std::log10(m_monDiagPk) : -140.0f)
-                              << " dBFS after the MON level";
+                              << " dBFS after the MON level; codec: " << m_monCodecPushed
+                              << " in, " << m_monCodecPlayed << " played, peak "
+                              << (m_monCodecPk > 0.0f ? 20.0f * std::log10(m_monCodecPk) : -140.0f)
+                              << " dBFS, " << m_monCodecTrimmed << " trimmed, "
+                              << m_monCodecStarved << " blocks starved, " << m_monCodecUnprimes
+                              << " re-primes, blocks via AetherRX feed " << m_monCodecFeedBlocks
+                              << " / raw mix " << m_monCodecRawBlocks;
         }
+        m_monCodecPushed = m_monCodecTrimmed = m_monCodecPlayed = 0;
+        m_monCodecStarved = m_monCodecUnprimes = 0;
+        m_monCodecFeedBlocks = m_monCodecRawBlocks = 0;
+        m_monCodecPk = 0.0f;
     }
     // Manual PTT is already mirrored optimistically by RadioModel, but CW
     // break-in keys inside this backend. Publish that edge so the TX
@@ -9368,12 +9383,22 @@ void Hl2Backend::ananIoCodecAudio(const void* dsp, const std::vector<float>& pcm
         // blocks do not alternate with gaps (crackle).
         if (!m_monPrimed && m_monFifo.size() >= 960)
             m_monPrimed = true;
-        if (m_monPrimed && m_monFifo.size() < n / 2)
+        if (m_monPrimed && m_monFifo.size() < n / 2) {
             m_monPrimed = false;
+            ++m_monCodecUnprimes;   // build 971
+        }
         const std::size_t monFrames = m_monPrimed ? std::min(n / 2, m_monFifo.size()) : 0;
         for (std::size_t f = 0; f < monFrames; ++f) {
             m_ioMonOut[f] = m_monFifo.front();
+            m_monCodecPk = std::max(m_monCodecPk, std::abs(m_ioMonOut[f]));
             m_monFifo.pop_front();
+        }
+        // Build 971: diagnostics (logged at the unkey).
+        if (m_monGainIo.load(std::memory_order_relaxed) > 0.0f
+            && m_keyedIo.load(std::memory_order_relaxed)) {
+            m_monCodecPlayed += monFrames;
+            if (monFrames == 0)
+                ++m_monCodecStarved;
         }
     }
     // Speaker capture (diagnostics): receivers (left channel) and MON
@@ -9413,11 +9438,30 @@ void Hl2Backend::ananIoCodecAudio(const void* dsp, const std::vector<float>& pcm
         || nowMs - m_codecRxReleaseMs.load(std::memory_order_relaxed) < 1500;
     const bool useFeed = p.aetherRx && (feed.live() || (m_ioFeedUsed && overWindow));
     m_ioFeedUsed = useFeed;
+    // ANAN fork build 971 (operator, 03.12: MON on the radio's speaker comes
+    // and goes during the over). MON reached the codec TWICE here: straight
+    // from the transmit thread (m_ioMonOut, the radio's clock) and once more
+    // inside the AetherRX feed -- the computer's loudspeaker copy of it
+    // (Hl2AudioMixer::passthrough) goes through AudioEngine, whose output is
+    // this feed, tens of ms later and with the feed's own priming and
+    // underruns. Two copies of one voice a varying delay apart comb-filter
+    // each other. While keyed with MON on and no receiver kept audible on the
+    // over, the feed carries only silence or that second copy: the codec
+    // plays MON alone, from m_ioMonOut.
+    const bool monWantedNow = m_monGainIo.load(std::memory_order_relaxed) > 0.0f
+                              && m_keyedIo.load(std::memory_order_relaxed);
+    const bool monAlone = monWantedNow && !m_rxAudibleOnTxIo.load(std::memory_order_relaxed);
+    if (monWantedNow) {
+        std::lock_guard<std::mutex> lock(m_codecMixMutex);
+        ++(useFeed ? m_monCodecFeedBlocks : m_monCodecRawBlocks);
+    }
     if (useFeed) {
         const std::size_t frames24 = n / 2;
         const std::size_t frames48 = frames24 * 2;
         m_ioProcOut.resize(frames48 * 2);
         feed.take(m_ioProcOut.data(), frames48);
+        if (monAlone)
+            std::fill(m_ioProcOut.begin(), m_ioProcOut.end(), 0.0f);   // build 971
         float monPrev = m_ioMonPrev;
         for (std::size_t f = 0; f < frames24; ++f) {
             const float mon = m_ioMonOut[f];
@@ -9722,9 +9766,12 @@ void Hl2Backend::ananMonToCodec(const std::vector<float>& mono)
         return;
     for (float v : mono)
         m_monFifo.push_back(std::clamp(v * g, -1.0f, 1.0f));
+    m_monCodecPushed += mono.size();   // build 971
     constexpr std::size_t kMonFifoMax = 4800;   // 200 ms at 24 kHz
-    while (m_monFifo.size() > kMonFifoMax)
+    while (m_monFifo.size() > kMonFifoMax) {
         m_monFifo.pop_front();
+        ++m_monCodecTrimmed;
+    }
 }
 
 void Hl2Backend::setCodecMicContext(const TxCoordinator::Context& context)
