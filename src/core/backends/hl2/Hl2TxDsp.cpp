@@ -927,6 +927,19 @@ void Hl2TxDsp::processAudioBlock(const std::vector<float>& mono,
     alc.targetPeak = m_config.alcTargetPeak;
     alc.releaseSec = m_config.alcReleaseSec;
     alc.sampleRateHz = static_cast<double>(m_config.inputSampleRateHz);
+#if AETHER_HL2_TX_TXA
+    // ANAN fork build 969 (operator, 03.12: "harmonics on the output when the
+    // mic is driven to the limit and beyond -- the ALC should not allow it").
+    // With this stage's ALC off (ANAN, build of 31.10) the clamp at full
+    // scale flat-topped every peak the MIC gain (up to +40 dB) put over 1.0,
+    // ahead of WDSP: harmonics that WDSP's ALC, standing after the transmit
+    // filter, can only scale. WDSP takes the samples as they are (floats into
+    // fexchange2, double inside) and its ALC limits the envelope -- the mic
+    // gain reaches TXA unclipped, as Thetis' panel gain does. The ceiling
+    // left (+36 dBFS) only guards against absurd values.
+    if (!alc.enabled)
+        alc.offCeiling = 64.0;
+#endif
     const Hl2TxAlc::Levels levels = m_alc.process(
         std::span<const float>(m_inBuffer.data(), consumed), micGain, alc,
         std::span<float>(m_levelled.data(), consumed));

@@ -19,6 +19,11 @@ public:
         double targetPeak = 0.85;
         double releaseSec = 0.500;
         double sampleRateHz = 24000.0;
+        // ANAN fork build 969: the clamp's level while the ALC is off. 1.0
+        // (full scale) by default; the WDSP TXA build on the ANAN raises it
+        // (Hl2TxDsp::processAudioBlock), so an overdriven mic is not
+        // flat-topped here, ahead of WDSP's own ALC.
+        double offCeiling = 1.0;
     };
     struct Levels {
         float micPeak = 0.0f;    // after mic gain, before the ALC
@@ -67,6 +72,9 @@ public:
             }
         }
 
+        const float ceiling = settings.enabled
+            ? 1.0f
+            : static_cast<float>(std::max(1.0, settings.offCeiling));
         std::size_t k = 0;
         for (std::size_t s = 0; s < n; ++s) {
             const double x = static_cast<double>(s);
@@ -78,7 +86,10 @@ public:
                 const Knot& b = m_knots[k + 1];
                 g = a.g + (b.g - a.g) * (x - a.x) / (b.x - a.x);
             }
-            out[s] = std::clamp(static_cast<float>(out[s] * g), -1.0f, 1.0f);
+            // Build 969: the ceiling is full scale, or offCeiling while the
+            // ALC is off; a NaN / inf sample becomes silence, not a clamp.
+            const float v = static_cast<float>(out[s] * g);
+            out[s] = std::isfinite(v) ? std::clamp(v, -ceiling, ceiling) : 0.0f;
             levels.postPeak = std::max(levels.postPeak, std::fabs(out[s]));
         }
         return levels;
