@@ -16669,6 +16669,19 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `P2Protocol.h/.cpp`, `P2Transport.cpp`, `ForkBuild.h`.
 
+### Сборка 963 — тюнер строго по протоколу: включён по умолчанию, бит управления по Tune
+
+Оператор, 03.12: «сделай строго по протоколу, тюнер по умолчанию включен, бит управления управляется по тюне»; на вопрос о Protocol 1 — «Да, и P1 так же».
+
+- **Protocol 2** (openHPSDR Ethernet Protocol v4.4):
+  - General packet, байт 58, бит 1 (Apollo automatic ATU enable, стр. 23) теперь стоит всегда, с первого General packet. При нажатии Tune General packet больше не отправляется.
+  - High Priority, байты 1396–1397 (ClientControl), бит 0 = TUNE (стр. 33, 35) — только на время Tune (как в 962).
+  - Байт 1400, бит 2 («not assigned» в спецификации) больше не трогается: импульс Thetis из 961 удалён вместе с таймером (`m_atuPulseLow`, `m_atuPulseGen`, поле `HighPriorityOptions::tunerStart`).
+- **Protocol 1**, C0 0x12, C2: бит 3 (0x08, Apollo tuner enable) стоит всегда; бит 4 (0x10, Apollo auto tune) — только на время Tune. Раньше (961) оба были только на время Tune. Ветка Hermes-Lite 2 не менялась.
+- Строка в логе: `ANAN: TUNE -> tuner control bit ON (P1 C2 0x10; P2 ClientControl TUNE)`.
+
+Файлы: `P1Protocol.h/.cpp`, `P2Protocol.h/.cpp`, `P2Transport.h/.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

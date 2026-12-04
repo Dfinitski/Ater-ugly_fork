@@ -625,10 +625,6 @@ private:
     int m_filterOwnerRx = -1;   // build 388, I/O thread
     int m_rxAnt = 0;   // 0..2 = ANT1..ANT3
     bool m_tunerStart = false;
-    // Build 961: the Protocol 2 ATU line's start pulse (byte 1400 bit 2 low
-    // for 1 s from the TUNE's start); the generation drops a stale timer.
-    bool m_atuPulseLow = false;
-    quint32 m_atuPulseGen = 0;
     bool m_xvtrTx = false;   // build 637
     bool m_lna = false;
     OcMatrix m_oc;

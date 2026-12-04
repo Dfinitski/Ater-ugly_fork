@@ -784,8 +784,9 @@ void P2Transport::sendGeneral()
 {
     if (m_p1)
         return;   // Protocol 1: the C&C rotation carries the state
-    // Build 962: byte 58 bit[1] (Apollo automatic ATU) for the TUNE.
-    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb, m_tunerStart);
+    // Build 963: byte 58 bit[1] (Apollo automatic ATU) always set -- the
+    // tuner enabled by default, as the spec has it; the TUNE is ClientControl.
+    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb, true);
     sendDatagram(*m_sock, pkt, m_txHost, kRadioPort, m_counters.txBytes, m_counters.txPackets);
 }
 
@@ -833,9 +834,6 @@ void P2Transport::sendHighPriority(bool run)
     o.driveLevel = cwDemoActive() ? 0 : m_drive;   // CW demo: no RF
     o.paEnabled = paEffective();
     o.rxAntenna = m_rxAnt;
-    // Build 961: the ATU line as Thetis drives it -- high, low for the first
-    // second of a TUNE (setTunerStart).
-    o.tunerStart = !m_atuPulseLow;
     o.clientTune = m_tunerStart;   // build 962: ClientControl TUNE bit (spec v4.4)
     o.xvtrEnable = m_xvtrTx;   // build 637
     o.alexPreamp = m_lna;
@@ -2005,41 +2003,23 @@ void P2Transport::setRxAntenna(int antenna)
 // it"). Before: Protocol 1 sent no tuner bit at all; Protocol 2 held byte 1400
 // bit 2 HIGH for the whole TUNE, the opposite of Thetis' line. Now, on every
 // TUNE (not only with Thetis' Apollo / Andromeda options):
-//  - Protocol 1: C0 0x12 C2 bits 3 + 4 -- Thetis' Apollo "Enable Tuner"
-//    (0x08) and auto-tune (0x10, Thetis raises it for the TUN) -- for the
-//    whole TUNE (P1State::apolloTune);
-//  - Protocol 2: byte 1400 bit 2, Thetis' atu_tune (ATUTune()): the line
-//    rests high, goes low for 1 s at the TUNE's start, then high again; the
-//    TUNE ending early puts it back high at once.
-//  Build 962, Protocol 2 as the spec v4.4 has it, for the whole TUNE:
-//    General byte 58 bit[1] (Apollo automatic ATU enable) and the High
-//    Priority ClientControl word, bytes 1396-1397, bit [0] = TUNE.
+//  Build 963 (operator, 03.12: "strictly by the protocol: the tuner enabled
+//  by default, the control bit follows the TUNE"):
+//  - Protocol 1: C0 0x12 C2 bit 3 (0x08, Apollo tuner enable) always set,
+//    bit 4 (0x10, Apollo auto tune) for the whole TUNE (P1State::apolloTune);
+//  - Protocol 2 (spec v4.4): General byte 58 bit[1] (Apollo automatic ATU
+//    enable) always set (sendGeneral), High Priority ClientControl bytes
+//    1396-1397 bit [0] = TUNE for the whole TUNE. Byte 1400 bit 2 ("not
+//    assigned" in the spec) is no longer driven.
 void P2Transport::setTunerStart(bool on)
 {
     if (on == m_tunerStart)
         return;
     m_tunerStart = on;
-    ++m_atuPulseGen;
-    m_atuPulseLow = on;
-    qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner"
-                      << (on ? "ON (P1 C2 0x18; P2 General 58 bit1, ClientControl TUNE, ATU line low 1 s)"
-                             : "off");
-    if (on) {
-        const quint32 gen = m_atuPulseGen;
-        QTimer::singleShot(1000, this, [this, gen] {
-            if (gen != m_atuPulseGen || !m_atuPulseLow)
-                return;
-            m_atuPulseLow = false;
-            qCInfo(lcAnanP2T) << "ANAN: ATU line back high (1 s start pulse done)";
-            if (m_run && m_configured)
-                sendHighPriority(true);
-        });
-    }
-    if (m_run && m_configured) {
-        if (!m_p1)
-            sendGeneral();   // build 962: byte 58 bit[1]
+    qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner control bit"
+                      << (on ? "ON (P1 C2 0x10; P2 ClientControl TUNE)" : "off");
+    if (m_run && m_configured)
         sendHighPriority(true);
-    }
 }
 
 void P2Transport::setXvtrTx(bool on)
@@ -3777,7 +3757,7 @@ P1CcState P2Transport::p1State() const
     s.random = (m_randomMask & 1) != 0;
     s.antenna = m_mox ? m_txAnt : m_rxAnt;
     s.duplex = true;
-    s.apolloTune = m_tunerStart;   // build 961: C0 0x12 C2 0x18 while TUNE
+    s.apolloTune = m_tunerStart;   // build 963: C0 0x12 C2 0x10 while TUNE
     // With PureSignal on, ADC0's transmit attenuation is the feedback
     // attenuator (Thetis SetTxAttenData from the PS auto-attenuate).
     // Build 561: "Full ATT RX1 when TX" off -- ADC0's receive attenuation.
