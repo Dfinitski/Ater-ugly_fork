@@ -35,6 +35,7 @@
 #include <QTextEdit>
 #include <QTextCharFormat>
 #include <QWindow>
+#include <QApplication>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QAccessible>
@@ -115,7 +116,9 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     m_popOutBtn = header.popOut;  // hidden in single-pan mode
     connect(m_popOutBtn, &QPushButton::clicked, this, [this]() {
         if (m_isFloating) {
-            emit dockClicked();
+            // Build 964: minimize / restore the main window; docking is in
+            // the right-click menu.
+            toggleMainWindowMinimized();
         } else {
             emit popOutClicked();
         }
@@ -621,19 +624,89 @@ void PanadapterApplet::setOnCanvas(bool on)
     }
 }
 
+namespace {
+// The application's main window (the one top-level MainWindow), or nullptr.
+QWidget* findAppMainWindow()
+{
+    const QWidgetList tops = QApplication::topLevelWidgets();
+    for (QWidget* t : tops) {
+        if (t && t->inherits("AetherSDR::MainWindow"))
+            return t;
+    }
+    return nullptr;
+}
+} // namespace
+
 void PanadapterApplet::setFloatingState(bool floating)
 {
     m_isFloating = floating;
+    // Build 964: a floated panadapter's corner button folds and unfolds the
+    // main window, so the main window's state changes are watched.
+    if (m_watchedMainWin) {
+        m_watchedMainWin->removeEventFilter(this);
+        m_watchedMainWin.clear();
+    }
+    if (floating) {
+        if (QWidget* mw = findAppMainWindow()) {
+            m_watchedMainWin = mw;
+            mw->installEventFilter(this);
+        }
+    }
     if (m_popOutBtn) {
-        const QString actionName = floating ? tr("Dock panadapter")
-                                            : tr("Pop out panadapter");
-        m_popOutBtn->setText(floating ? "\u21a9" : "\u2b08");  // ↩ or ⬈
-        m_popOutBtn->setAccessibleName(actionName);
-        m_popOutBtn->setToolTip(actionName);
+        if (floating) {
+            updateFloatingCornerButton();
+        } else {
+            const QString actionName = tr("Pop out panadapter");
+            m_popOutBtn->setText("\u2b08");  // ⬈
+            m_popOutBtn->setAccessibleName(actionName);
+            m_popOutBtn->setToolTip(actionName);
+        }
         m_popOutBtn->setVisible(true);  // always visible when floating
     }
     // When floating, always show close (to dock via window close)
     if (floating) setCloseButtonVisible(true);
+}
+
+// ANAN fork build 964 (operator, 03.12: "remove Minimize / Maximize from the
+// popped-out panadapter's right-click menu; the arrow button in the top right
+// corner does it -- the arrow down-left while it minimizes, as now, up-right
+// while it maximizes; docking is in the menu anyway").
+void PanadapterApplet::updateFloatingCornerButton()
+{
+    if (!m_popOutBtn || !m_isFloating)
+        return;
+    const bool mainMinimized = m_watchedMainWin && m_watchedMainWin->isMinimized();
+    const QString actionName = mainMinimized ? tr("Maximize the main window")
+                                             : tr("Minimize the main window");
+    m_popOutBtn->setText(mainMinimized ? "\u2b08" : "\u21a9");  // ⬈ or ↩
+    m_popOutBtn->setAccessibleName(actionName);
+    m_popOutBtn->setToolTip(actionName);
+}
+
+void PanadapterApplet::toggleMainWindowMinimized()
+{
+    if (!m_watchedMainWin) {
+        if (QWidget* mw = findAppMainWindow()) {
+            m_watchedMainWin = mw;
+            mw->installEventFilter(this);
+        }
+    }
+    QWidget* mw = m_watchedMainWin.data();
+    if (!mw)
+        return;
+    if (mw->isMinimized()) {
+        // Back to the state it had (maximized or normal).
+        mw->setWindowState((mw->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+        mw->show();
+        mw->raise();
+        mw->activateWindow();
+    } else {
+        // Build 953: through MainWindow, queued -- the popped-out applets are
+        // handed over before it minimizes (Show Applets when minimized).
+        if (!QMetaObject::invokeMethod(mw, "minimizeKeepingApplets", Qt::QueuedConnection))
+            mw->showMinimized();
+    }
+    updateFloatingCornerButton();
 }
 
 void PanadapterApplet::setSliceId(int id, const QString& perClientLetter)
@@ -1066,6 +1139,14 @@ void PanadapterApplet::layoutHeader()
 
 bool PanadapterApplet::eventFilter(QObject* obj, QEvent* ev)
 {
+    // Build 964: the main window minimized or restored -- swap the floated
+    // panadapter's corner arrow. Never consumed.
+    if (m_watchedMainWin && obj == m_watchedMainWin.data()) {
+        if (ev->type() == QEvent::WindowStateChange || ev->type() == QEvent::Show
+            || ev->type() == QEvent::Hide)
+            updateFloatingCornerButton();
+        return false;
+    }
     // ANAN fork build 891: at the bottom of the waterfall the grip and title
     // sit on the zoom group's backdrop (SpectrumWidget::drawZoomCornerBackdrop:
     // 14,18,26 at alpha 150, radius 4). Painted under the header's own

@@ -12062,51 +12062,9 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
                                               Q_ARG(bool, on));
                 });
             }
-            // ANAN fork build 949 (operator, 1.12: "with the panadapter popped
-            // out, the right-click menu ends with Minimize while the main
-            // window is shown, Maximize while it is minimized -- to fold and
-            // unfold the main window at once"). Floated panadapters only (the
-            // floated window has no owner, so it stays on screen while the
-            // main window is minimized).
-            if (floating) {
-                QWidget* mainWin = nullptr;
-                const QWidgetList tops = QApplication::topLevelWidgets();
-                for (QWidget* t : tops) {
-                    if (t && t->inherits("AetherSDR::MainWindow")) {
-                        mainWin = t;
-                        break;
-                    }
-                }
-                if (mainWin) {
-                    menu.addSeparator();
-                    const bool mainMinimized = mainWin->isMinimized();
-                    QAction* mainAction = menu.addAction(mainMinimized ? QStringLiteral("Maximize")
-                                                                       : QStringLiteral("Minimize"));
-                    mainAction->setObjectName(QStringLiteral("panMainWindowMinMax"));
-                    mainAction->setToolTip(mainMinimized
-                        ? QStringLiteral("Bring the main window back as it was")
-                        : QStringLiteral("Minimize the main window"));
-                    const QPointer<QWidget> mw(mainWin);
-                    connect(mainAction, &QAction::triggered, this, [mw, mainMinimized]() {
-                        if (!mw)
-                            return;
-                        if (mainMinimized) {
-                            // Back to the state it had (maximized or normal).
-                            mw->setWindowState((mw->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
-                            mw->show();
-                            mw->raise();
-                            mw->activateWindow();
-                        } else {
-                            // Build 953: through MainWindow, once the menu has
-                            // closed -- the popped-out applets are handed over
-                            // before it minimizes (Show Applets when minimized).
-                            if (!QMetaObject::invokeMethod(mw.data(), "minimizeKeepingApplets",
-                                                           Qt::QueuedConnection))
-                                mw->showMinimized();
-                        }
-                    });
-                }
-            }
+            // Build 964: the main window's Minimize / Maximize moved from
+            // here to the floated panadapter's corner button
+            // (PanadapterApplet::toggleMainWindowMinimized).
         }
 
         ev->accept();

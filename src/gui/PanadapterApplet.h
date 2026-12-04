@@ -3,6 +3,7 @@
 #include "CanonSurface.h"
 
 #include <QPoint>
+#include <QPointer>
 #include <QWidget>
 
 class QComboBox;
@@ -183,6 +184,12 @@ private:
     QPushButton*    m_popOutBtn{nullptr};
     QPushButton*    m_maxBtn{nullptr};
     bool            m_isFloating{false};
+    // ANAN fork build 964: while floating, the corner button minimizes and
+    // restores the main window (docking stays in the right-click menu). The
+    // main window is watched for its state changes to swap the arrow.
+    QPointer<QWidget> m_watchedMainWin;
+    void toggleMainWindowMinimized();
+    void updateFloatingCornerButton();
 
     // Canvas-item state (RFC #4887 phase 4).
     bool   m_onCanvas{false};
