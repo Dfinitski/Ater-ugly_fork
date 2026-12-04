@@ -632,6 +632,9 @@ void P2Transport::configureSession(const BoardProfile& profile, bool fromReply)
             m_spkQueue.clear();
         }
         m_spkCv.notify_one();   // the speaker thread stands aside (it waits on m_p1Atomic)
+        // Build 974: as on Protocol 2 (973), no session starts with the tuner
+        // bit up (C0 0x12 C2 0x10, the open collector's TUNE output).
+        m_tunerStart = false;
         sendP1Start();
         m_keepalive->start();
         m_meterTimer->start();   // build 231
