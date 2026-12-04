@@ -1423,3 +1423,19 @@ stages (`nbp0` with the notches, `bpsnba`, `bp1`), the input and output
 resamplers, the ANF / ANR delay lines and the AGC look-ahead ring; the AGC
 level (patch 24), the meters and NR2 (patch 30, frozen) are kept. The host
 calls it once its blanked IQ tail of the over has been taken in.
+
+## Patch 33 — `TXAGetaSipStream()`: the TX signal before the PureSignal correction
+
+`upstream/siphon.h`, `upstream/siphon.c`, `include/aether_wdsp.h` (ANAN fork
+build 970, 03.12.2026). The operator: with PureSignal on, the TX panadapter
+shows "who knows what, not the signal". The host showed the coupler feedback
+while PureSignal ran, because the DUC IQ carries the predistortion. The TXA
+siphon `sip1` sits after the ALC and the generators and before `iqc` and the
+CFIR -- the signal as meant, whatever the correction does -- but upstream only
+offers its latest N samples (`TXAGetaSipF1`), not a stream. The siphon now
+counts what it takes in mode 0 (`aether_total`, under its `update` lock); when
+one block fills the whole ring it sets `idx` to 0, so the newest sample is
+always just before `idx`. `TXAGetaSipStream(channel, &cursor, out, max)`
+copies the samples written since `cursor` and advances it; a first call or a
+reader more than the ring behind starts at the oldest sample still held. The
+display path (`TXAGetaSipF1`, mode 1) is unchanged.

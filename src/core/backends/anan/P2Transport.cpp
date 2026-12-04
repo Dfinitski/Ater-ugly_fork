@@ -2814,8 +2814,7 @@ void P2Transport::applyMox(bool keyed, std::unique_lock<std::mutex>& txLock)
         m_hwDucN = m_hwFbN = 0;
         m_hwDucPrev = m_hwFbPrev = 0.0;   // build 955
         m_hwDucSteady.store(false, std::memory_order_relaxed);
-        m_scopeFbPk = m_scopeFbGain = 0.0;
-        m_scopeFromFb.store(false, std::memory_order_relaxed);
+        m_scopeFromPre.store(false, std::memory_order_relaxed);   // build 970
         {
             std::lock_guard<std::mutex> lock(m_ducSnapMutex);
             m_ducSnapFill = 0;
@@ -3268,12 +3267,16 @@ void P2Transport::accountTxSamples(const std::complex<float>* buf, int n)
         m_ducSnapFill = std::min(kDucSnap, m_ducSnapFill + n);
     }
     // The TX panorama shows exactly these samples (TxScope applies the
-    // same clamp as buildDucIq), whatever produced them.
-    if (m_scopeFromFb.load(std::memory_order_relaxed)
-        && (!m_psEnabled || steadyMs() - m_scopeFbMs.load(std::memory_order_relaxed) > 200))
-        m_scopeFromFb.store(false, std::memory_order_relaxed);   // the feedback stopped: back to the DUC IQ
+    // same clamp as buildDucIq), whatever produced them -- unless PureSignal
+    // is on and the TXA's signal before its correction is arriving (build
+    // 970, pushTxScopePreCorrection()). TUNE's tone and the host CW are made
+    // here, after the TXA and without the correction: shown from here.
+    if (m_scopeFromPre.load(std::memory_order_relaxed)
+        && (!m_psEnabled || m_cwMode || m_toneAmp > 0.0
+            || steadyMs() - m_scopePreMs.load(std::memory_order_relaxed) > 200))
+        m_scopeFromPre.store(false, std::memory_order_relaxed);   // back to the DUC IQ
     m_txScope.setAverageMs(m_txScopeAvgMs.load(std::memory_order_relaxed));   // build 346
-    if (!m_scopeFromFb.load(std::memory_order_relaxed)
+    if (!m_scopeFromPre.load(std::memory_order_relaxed)
         && m_txScope.push(buf, n, m_txScopeBins)) {
         emitTxScopeFrame(static_cast<double>(m_txHz));
     }
@@ -3633,6 +3636,29 @@ void P2Transport::queueTxIq(std::span<const std::complex<float>> iq,
         m_txQueue.push_back(s);
     while (m_txQueue.size() > kTxQueueMax)
         m_txQueue.pop_front();
+}
+
+// ANAN fork build 970 (operator, 03.12: with PureSignal on, the TX panorama
+// "shows who knows what, not the signal"; option 1: always the signal before
+// the PS correction). The TXA's samples before iqc and the CFIR (WDSP patch
+// 33, Hl2TxDsp::readPreCorrection), 192 ksps like the DUC IQ and on its scale
+// (the CFIR's gain is made up in Hl2TxDsp). Used while PureSignal is on and
+// the TXA makes the signal (voice, digital, 2-TONE); TUNE's tone and the host
+// CW stay from the DUC (accountTxSamples). Transmit thread.
+void P2Transport::pushTxScopePreCorrection(const std::complex<float>* iq, int n)
+{
+    if (!iq || n <= 0)
+        return;
+    std::lock_guard<std::mutex> lock(m_txMutex);   // m_txScope is TX state
+    if (!m_mox || !m_psEnabled || m_cwMode || m_toneAmp > 0.0) {
+        m_scopeFromPre.store(false, std::memory_order_relaxed);
+        return;
+    }
+    m_scopeFromPre.store(true, std::memory_order_relaxed);
+    m_scopePreMs.store(steadyMs(), std::memory_order_relaxed);
+    m_txScope.setAverageMs(m_txScopeAvgMs.load(std::memory_order_relaxed));
+    if (m_txScope.push(iq, n, m_txScopeBins))
+        emitTxScopeFrame(static_cast<double>(m_txHz ? m_txHz : m_rxHz[0]));
 }
 
 void P2Transport::flushTxIq()
@@ -4122,9 +4148,6 @@ void P2Transport::deliverPsPairs()
         const double p = m_psTxBuf[std::size_t(2 * i)] * m_psTxBuf[std::size_t(2 * i)]
                          + m_psTxBuf[std::size_t(2 * i + 1)] * m_psTxBuf[std::size_t(2 * i + 1)];
         m_hwFbPk = std::max(m_hwFbPk, p);
-        const double pr = m_psRxBuf[std::size_t(2 * i)] * m_psRxBuf[std::size_t(2 * i)]
-                          + m_psRxBuf[std::size_t(2 * i + 1)] * m_psRxBuf[std::size_t(2 * i + 1)];
-        m_scopeFbPk = std::max(m_scopeFbPk, pr);
         if (++m_hwFbN == kPsFeedbackRateKsps * 500) {   // 0.5 s
             // Only on a strong signal (>= -6 dBFS sent), so the
             // ratio is not noise over noise.
@@ -4145,34 +4168,17 @@ void P2Transport::deliverPsPairs()
             if (ducLast >= 0.25) {
                 if (ducSteady && fbSteady)
                     hwPeak = std::sqrt(m_hwFbPk / ducLast);
-                if (m_scopeFbPk > 1e-12)
-                    m_scopeFbGain = std::sqrt(ducLast / m_scopeFbPk);
             }
             m_hwFbPrev = m_hwFbPk;
             m_hwFbPk = 0.0;
-            m_scopeFbPk = 0.0;
             m_hwFbN = 0;
         }
     }
     m_psSink(m_psTxBuf.data(), m_psRxBuf.data(), pairs, hwPeak);
-    // ANAN-100D port (operator, 01.11: two tones "with intermods"
-    // on the TX panorama): the DUC IQ carries the PureSignal
-    // predistortion -- by design it holds the products that cancel
-    // the amplifier's. While PureSignal feeds, the TX panorama
-    // shows the coupler instead (DDC0, the RF actually sent), at
-    // the DUC level (the peaks matched every 0.5 s).
-    if (m_scopeFbGain > 0.0) {
-        m_scopeFbBuf.resize(std::size_t(pairs));
-        const float g = static_cast<float>(m_scopeFbGain);
-        for (int i = 0; i < pairs; ++i)
-            m_scopeFbBuf[std::size_t(i)] = {g * float(m_psRxBuf[std::size_t(2 * i)]),
-                                            g * float(m_psRxBuf[std::size_t(2 * i + 1)])};
-        m_scopeFromFb.store(true, std::memory_order_relaxed);
-        m_scopeFbMs.store(steadyMs(), std::memory_order_relaxed);
-        std::lock_guard<std::mutex> txLock(m_txMutex);   // m_txScope is TX state
-        if (m_txScope.push(m_scopeFbBuf.data(), pairs, m_txScopeBins))
-            emitTxScopeFrame(static_cast<double>(m_txHz ? m_txHz : m_rxHz[0]));
-    }
+    // Build 970: the TX panorama no longer shows the coupler feedback while
+    // PureSignal feeds (01.11) -- with a poor feedback it showed "who knows
+    // what, not the signal" (operator, 03.12). It shows the transmit signal
+    // before the correction instead (pushTxScopePreCorrection()).
 }
 
 // Build 469 (a user's homebrew transceiver, board id 1 = HERMES, gateware 29,

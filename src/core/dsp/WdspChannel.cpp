@@ -518,6 +518,24 @@ bool WdspChannel::outputReady() noexcept
     return ready;
 }
 
+std::size_t WdspChannel::readTxSiphon(float* interleavedIq, std::size_t maxSamples) noexcept
+{
+    if (m_config.direction != Direction::Transmit || !interleavedIq || maxSamples == 0)
+        return 0;
+    if (m_controlOperation.load(std::memory_order_seq_cst)) {
+        return 0;
+    }
+    m_callbacksInFlight.fetch_add(1, std::memory_order_seq_cst);
+    if (m_controlOperation.load(std::memory_order_seq_cst)) {
+        m_callbacksInFlight.fetch_sub(1, std::memory_order_seq_cst);
+        return 0;
+    }
+    const int max = static_cast<int>(std::min<std::size_t>(maxSamples, 1u << 20));
+    const int n = TXAGetaSipStream(m_channelId, &m_txSiphonCursor, interleavedIq, max);
+    m_callbacksInFlight.fetch_sub(1, std::memory_order_seq_cst);
+    return n > 0 ? static_cast<std::size_t>(n) : 0;
+}
+
 WdspChannel::ProcessResult WdspChannel::processIq(std::span<const float> inputI,
                                                   std::span<const float> inputQ,
                                                   std::span<float> outputLeft,

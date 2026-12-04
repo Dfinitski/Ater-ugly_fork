@@ -216,6 +216,7 @@ void Hl2TxDsp::resetModulatorState()
     if (m_exchangeTimer) {
         m_exchangeTimer->stop();
     }
+    m_preIq.clear();   // build 970: the next over's panorama starts clean
 }
 
 void Hl2TxDsp::modulate(std::span<const float> audio)
@@ -445,6 +446,8 @@ void Hl2TxDsp::exchangeDueBlocks()
             // here would put every SSB mode on the wrong sideband.
             m_iq.emplace_back(m_outI[k], m_outQ[k]);
         }
+        if (m_preTap)
+            readPreCorrection();   // build 970
         off += block;
     }
     if (off > 0) {
@@ -475,6 +478,34 @@ void Hl2TxDsp::exchangeDueBlocks()
     if (!m_exchangeTimer->isActive()) {
         m_exchangeTimer->start(1);
     }
+}
+
+// Build 970 (operator, 03.12: with PureSignal on, the TX panadapter showed
+// "who knows what, not the signal" -- the coupler feedback; option 1, "always
+// the signal before the PS correction"). The TXA siphon sits after the ALC
+// and the generators, before iqc and the CFIR, at the DSP rate (the DUC's):
+// read as a stream (WDSP patch 33) after every exchange. The CFIR's make-up
+// above is not applied: the siphon is already on the wire's scale before the
+// CFIR (build 436).
+void Hl2TxDsp::readPreCorrection()
+{
+    if (!m_channel)
+        return;
+    constexpr std::size_t kChunk = 4096;
+    if (m_preScratch.size() < 2 * kChunk)
+        m_preScratch.resize(2 * kChunk);
+    for (int guard = 0; guard < 8; ++guard) {
+        const std::size_t n = m_channel->readTxSiphon(m_preScratch.data(), kChunk);
+        for (std::size_t k = 0; k < n; ++k)
+            m_preIq.emplace_back(m_preScratch[2 * k], m_preScratch[2 * k + 1]);
+        if (n < kChunk)
+            break;
+    }
+    // Nobody taking it (not an ANAN transmit path): keep the newest 64 k only.
+    constexpr std::size_t kMax = 65536;
+    if (m_preIq.size() > kMax)
+        m_preIq.erase(m_preIq.begin(),
+                      m_preIq.begin() + static_cast<std::ptrdiff_t>(m_preIq.size() - kMax));
 }
 
 void Hl2TxDsp::onExchangeTimer()
@@ -801,6 +832,12 @@ void Hl2TxDsp::setLeveler(bool on, double topDb)
         qCWarning(lcTxMod) << "HL2 TXA modulator: leveler setting refused";
 #endif
     qCInfo(lcTxMod) << "HL2 TXA modulator: leveler" << (on ? "on" : "off") << topDb << "dB";
+}
+
+void Hl2TxDsp::takePreCorrectionIq(std::vector<std::complex<float>>& out)
+{
+    out.clear();
+    out.swap(m_preIq);
 }
 
 void Hl2TxDsp::setMicGain(double linear)

@@ -307,6 +307,13 @@ public:
     // good. Same thread and fence as processIq(); false during a control
     // operation. Local WDSP patch 15.
     [[nodiscard]] bool outputReady() noexcept;
+    // ANAN fork build 970 (WDSP patch 33): the TXA siphon as a stream -- the
+    // transmit signal after the ALC and the generators, BEFORE the PureSignal
+    // correction and the CFIR, at the DSP rate. Copies up to maxSamples new
+    // samples (interleaved I/Q) since the last call and returns how many; 0
+    // on a receive channel or during a control operation. Same fence as
+    // outputReady(); call from the thread that runs processIq().
+    [[nodiscard]] std::size_t readTxSiphon(float* interleavedIq, std::size_t maxSamples) noexcept;
 
     // Start/stop — the T/R call, not teardown. Stop runs the mute envelope down and
     // flushes, keeping FFTW plans, masks, notches, AGC/shift and the blanker; no
@@ -713,6 +720,7 @@ private:
     // different atomic across threads, and both sides could then proceed at once.
     std::atomic<unsigned> m_callbacksInFlight {0};
     std::atomic<bool> m_controlOperation {false};
+    long long m_txSiphonCursor = 0;   // build 970: readTxSiphon()'s stream position
     // setFilterLive() in progress (build 208); see beginControlOperation().
     std::atomic<bool> m_liveSetter {false};
     bool m_open = false;

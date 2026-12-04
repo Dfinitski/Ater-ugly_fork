@@ -135,6 +135,7 @@ private:
     AnanTxMonitor m_mon;
     std::vector<float> m_monOut;
     std::vector<std::complex<float>> m_zeros;
+    std::vector<std::complex<float>> m_preIq;   // build 970: before the PS correction
     bool m_fdvWarned = false;
     bool m_raised = false;
 };

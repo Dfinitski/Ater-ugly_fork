@@ -107,8 +107,13 @@ void xsiphon (SIPHON a, int pos)
 		switch (a->mode)
 		{
 		case 0:
+			// AetherSDR patch 33: count what is siphoned (TXAGetaSipStream).
+			a->aether_total += a->insize;
 			if (a->insize >= a->sipsize)
+			{
 				memcpy (a->sipbuff, &(a->in[2 * (a->insize - a->sipsize)]), a->sipsize * sizeof (complex));
+				a->idx = 0;		// AetherSDR patch 33: the newest sample is the last of the buffer
+			}
 			else
 			{
 				if (a->insize > (a->sipsize - a->idx))
@@ -263,6 +268,41 @@ void TXAGetaSipF (int channel, float* out, int size)
 	{
 		out[i] = (float)a->sipout[2 * i + 0];
 	}
+}
+
+// AetherSDR patch 33 (ANAN fork build 970): the TXA siphon (after the ALC and
+// the generators, BEFORE the PureSignal correction iqc and the CFIR) read as a
+// stream. *cursor is the caller's count of samples taken (0 to start); up to
+// maxSize new samples are copied as interleaved I/Q floats and the count of
+// them is returned. A caller that fell more than the ring (sipsize) behind, or
+// a first call, starts at the oldest sample the ring still holds.
+PORT
+int TXAGetaSipStream (int channel, long long* cursor, float* out, int maxSize)
+{
+	SIPHON a = txa[channel].sip1.p;
+	long long avail;
+	int i, j, n, mask;
+	if (!a || !cursor || !out || maxSize <= 0)
+		return 0;
+	EnterCriticalSection (&a->update);
+	mask = a->sipsize - 1;
+	avail = a->aether_total - *cursor;
+	if (avail < 0 || avail > a->sipsize)
+	{
+		avail = a->aether_total < a->sipsize ? a->aether_total : a->sipsize;
+		*cursor = a->aether_total - avail;
+	}
+	n = (int)(avail < maxSize ? avail : maxSize);
+	j = (a->idx - (int)avail) & mask;
+	for (i = 0; i < n; i++)
+	{
+		out[2 * i + 0] = (float)a->sipbuff[2 * j + 0];
+		out[2 * i + 1] = (float)a->sipbuff[2 * j + 1];
+		j = (j + 1) & mask;
+	}
+	*cursor += n;
+	LeaveCriticalSection (&a->update);
+	return n;
 }
 
 PORT

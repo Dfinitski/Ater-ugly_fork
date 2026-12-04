@@ -163,6 +163,10 @@ public:
     Q_INVOKABLE void setCwPaddleBits(bool dot, bool dash);
     void queueTxIq(std::span<const std::complex<float>> iq,
                    const TxCoordinator::Context& context) override;
+    // ANAN fork build 970: the transmit signal before the PureSignal
+    // correction (Hl2TxDsp's pre-correction tap) for the TX panorama while
+    // PureSignal is on. Any thread (the transmit thread, AnanTxEngine).
+    void pushTxScopePreCorrection(const std::complex<float>* iq, int n);
     Q_INVOKABLE void flushTxIq() override;
     void setTxTestTone(double offsetHz, double amplitude,
                        const TxCoordinator::Operation& operation) override;
@@ -655,12 +659,11 @@ private:
     int m_hwDucN = 0, m_hwFbN = 0;
     std::vector<double> m_psTxBuf, m_psRxBuf;
     quint64 m_psPackets = 0;
-    // TX panorama from the PureSignal feedback (see the port 1035 branch).
-    double m_scopeFbPk = 0.0, m_scopeFbGain = 0.0;
-    // Set by the PS code (I/O thread), read by the DUC sender.
-    std::atomic<bool> m_scopeFromFb{false};
-    std::atomic<qint64> m_scopeFbMs{0};
-    std::vector<std::complex<float>> m_scopeFbBuf;
+    // Build 970: the TX panorama from the signal before the PureSignal
+    // correction (pushTxScopePreCorrection()) instead of the DUC IQ; set by
+    // the transmit thread, read by the DUC sender.
+    std::atomic<bool> m_scopeFromPre{false};
+    std::atomic<qint64> m_scopePreMs{0};
     std::array<QVector<float>, 2> m_wbBuf;
     std::array<bool, 2> m_wbLogged{{false, false}};
     std::array<qint64, 2> m_wbNext{{-1, -1}};

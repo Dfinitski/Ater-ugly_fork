@@ -78,6 +78,11 @@ void SetRXAEMNRFreeze(int channel, int freeze);
 // AetherSDR patch 31 (ANAN fork build 601): the receive filters emptied at
 // the end of a transmission (RXA.c).
 void RXAFlushFilters(int channel);
+// AetherSDR patch 33 (ANAN fork build 970): the TXA siphon (sip1: after the
+// ALC and the generators, before the PureSignal correction and the CFIR) as a
+// stream -- up to maxSize new interleaved I/Q samples since *cursor (0 to
+// start); returns how many. siphon.c.
+int TXAGetaSipStream(int channel, long long* cursor, float* out, int maxSize);
 // Broadcast decoder controls, WDSP Guide section 5.3.10. The local patch
 // applies deemphasis to both live filters; indicator readback is an atomic
 // latest-completed-block observation. The caller must own channel lifetime.

@@ -104,6 +104,14 @@ public:
     // ANAN fork build 418: linear-phase transmit filter (FreeDV, FTX, DIGU /
     // DIGL) instead of minimum phase. Kept across channel rebuilds.
     Q_INVOKABLE void setLinearPhase(bool on);
+    // ANAN fork build 970: collect the transmit signal BEFORE the PureSignal
+    // correction (the TXA siphon, WDSP patch 33) with every exchanged block,
+    // for the TX panadapter. Set once before the thread starts (AnanTxEngine).
+    void setPreCorrectionTap(bool on) noexcept { m_preTap = on; }
+    // What was collected since the last call (DSP rate, the wire's
+    // handedness), moved into `out`; empty in the phasing build. Same thread
+    // as processAudioBlock().
+    void takePreCorrectionIq(std::vector<std::complex<float>>& out);
     // The TX mode in force (I/O thread, like every member here).
     [[nodiscard]] WdspChannel::Mode txMode() const noexcept { return m_config.mode; }
     [[nodiscard]] double micGain() const noexcept { return m_micGain; }
@@ -235,6 +243,11 @@ private:
     // across calls so the real-time path does not allocate per block.
     std::vector<float> m_levelled;
     std::vector<std::complex<float>> m_iq;
+    // Build 970: the pre-correction tap (setPreCorrectionTap()).
+    bool m_preTap = false;
+    std::vector<std::complex<float>> m_preIq;
+    std::vector<float> m_preScratch;
+    void readPreCorrection();
 
 #if AETHER_HL2_TX_TXA
     std::unique_ptr<WdspChannel> m_channel;

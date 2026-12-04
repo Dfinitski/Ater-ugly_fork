@@ -52,6 +52,7 @@ typedef struct _siphon
 	int n_alloc_disps;			// number of additional allocated displays for this channel
 	int* alloc_run;				// vector of corresponding 'run' variables for the additional allocated disps
 	int* alloc_disp;			// vector of 'disp' identifiers for the additional allocated disps
+	long long aether_total;		// AetherSDR patch 33: samples siphoned in mode 0, ever (under 'update')
 } siphon, *SIPHON;
 
 extern SIPHON create_siphon (int run, int position, int mode, int disp, int insize, double* in, int sipsize, 

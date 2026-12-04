@@ -22,6 +22,9 @@ AnanTxEngine::AnanTxEngine(P2Transport* transport, hl2::Hl2TxDsp* txDsp)
 
 void AnanTxEngine::wire()
 {
+    // Build 970: the TX panadapter shows the signal before the PureSignal
+    // correction (P2Transport::pushTxScopePreCorrection).
+    m_txDsp->setPreCorrectionTap(true);
     // Same thread (both live on "anan-tx"): a direct call from inside
     // Hl2TxDsp::processAudioBlock().
     connect(m_txDsp, &hl2::Hl2TxDsp::iqReady, this,
@@ -39,6 +42,11 @@ void AnanTxEngine::onIq(const std::vector<std::complex<float>>& iq, const TxCoor
         return;
     }
     m_transport->queueTxIq(iq, context);
+    // Build 970: the same blocks before the PureSignal correction, for the TX
+    // panadapter while PureSignal runs (the transport decides).
+    m_txDsp->takePreCorrectionIq(m_preIq);
+    if (!m_preIq.empty())
+        m_transport->pushTxScopePreCorrection(m_preIq.data(), static_cast<int>(m_preIq.size()));
     // MON (operator, 01.11: "the sound that goes to the transmitter"): this
     // very IQ, demodulated -- every mode, every source.
     if (m_monWanted.load(std::memory_order_relaxed) && onMonitor) {

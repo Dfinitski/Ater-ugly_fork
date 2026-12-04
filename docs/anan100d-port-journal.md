@@ -16756,6 +16756,19 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `Hl2TxAlc.h`, `Hl2TxDsp.cpp`, `ForkBuild.h`.
 
+### Сборка 970 — панорама передачи с PureSignal: сигнал до коррекции (WDSP патч 33)
+
+Оператор, 03.12: «при нажатии кнопки PS панорама передачи показывает неизвестно что, но не сигнал»; из трёх вариантов выбран 1 — всегда показывать передаваемый сигнал до коррекции PS.
+
+- Было (с 01.11, раздел 68): пока PureSignal подаёт обратную связь, панорама TX показывала DDC0 (ответвитель), приведённый к уровню DUC. При плохой обратной связи (не тот вход, ослабление, нет ответвителя) — мусор.
+- **WDSP патч 33** (`siphon.h/.c`, `aether_wdsp.h`, `AETHERSDR-PATCHES.md`): сифон TXA `sip1` стоит после ALC и генераторов, перед `iqc` (коррекция PS) и CFIR. Сифон теперь считает принятые отсчёты (`aether_total`, под его блокировкой); если блок заполняет кольцо целиком, `idx = 0`. Новая `TXAGetaSipStream(channel, &cursor, out, max)` отдаёт отсчёты, записанные после `cursor`, как поток. Режим дисплея (`TXAGetaSipF1`) не менялся.
+- `WdspChannel::readTxSiphon()` — тот же забор, что `outputReady()`; только TX-канал.
+- `Hl2TxDsp`: `setPreCorrectionTap()` / `takePreCorrectionIq()`; после каждого обмена `readPreCorrection()` дочитывает сифон (192 кГц, масштаб провода до CFIR — компенсация CFIR и так в Hl2TxDsp). Очищается при сбросе модулятора; без забирающего держит не больше 64 k отсчётов.
+- `AnanTxEngine`: включает отвод в `wire()`, в `onIq()` после `queueTxIq` отдаёт блок в `P2Transport::pushTxScopePreCorrection()`.
+- `P2Transport`: при MOX, включённом PS и сигнале из TXA (не TUNE-тон и не CW хоста, которые делаются в транспорте после TXA без коррекции) TxScope кормится сигналом до коррекции; DUC-путь в это время не толкает панораму; через 200 мс без данных — обратно на DUC IQ. Показ обратной связи на панораме удалён (`m_scopeFb*`). Линия пика огибающей теперь тоже от сигнала до коррекции.
+
+Файлы: `third_party/wdsp/upstream/siphon.h/.c`, `third_party/wdsp/include/aether_wdsp.h`, `third_party/wdsp/AETHERSDR-PATCHES.md`, `WdspChannel.h/.cpp`, `Hl2TxDsp.h/.cpp`, `AnanTxEngine.h/.cpp`, `P2Transport.h/.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
