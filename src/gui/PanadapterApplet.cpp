@@ -127,6 +127,24 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     connect(m_maxBtn, &QPushButton::clicked, this, [this]() {
         emit maximizeRequested(m_panId);
     });
+    // ANAN fork build 967 (operator, 03.12: "right of the pop-out button on a
+    // docked panadapter, one more -- an arrow curving from left to right; a
+    // press pops the panadapter out and minimizes the main window"). Shown
+    // while docked, hidden while floating.
+    m_popOutMinBtn = new QPushButton(QStringLiteral("\u21aa"));   // ↪
+    m_popOutMinBtn->setObjectName(QStringLiteral("panFloatAndMinimize"));
+    {
+        const QString name = tr("Pop out panadapter and minimize the main window");
+        m_popOutMinBtn->setAccessibleName(name);
+        m_popOutMinBtn->setToolTip(name);
+    }
+    m_popOutMinBtn->setFixedSize(18, 18);
+    m_popOutMinBtn->setCursor(Qt::PointingHandCursor);
+    buttonLayout->insertWidget(buttonLayout->indexOf(m_popOutBtn) + 1, m_popOutMinBtn);
+    m_popOutMinBtn->setVisible(true);
+    connect(m_popOutMinBtn, &QPushButton::clicked, this, [this]() {
+        popOutAndMinimizeMain();
+    });
 
     // The canon close button, moved into the header at its 18 px (it is
     // 26 px in a corner); hidden in single-pan mode.
@@ -613,6 +631,7 @@ void PanadapterApplet::setMultiPanMode(bool multi)
     // build 965 (operator, 03.12): the pop-out arrow stays, so a single
     // docked panadapter pops out from its corner too, as from its menu.
     if (m_popOutBtn) m_popOutBtn->setVisible(true);
+    if (m_popOutMinBtn) m_popOutMinBtn->setVisible(!m_isFloating);   // build 967
     if (m_maxBtn) m_maxBtn->setVisible(multi);
     setCloseButtonVisible(multi);
 }
@@ -629,6 +648,8 @@ void PanadapterApplet::setOnCanvas(bool on)
         // stack's next setMultiPanMode() re-applies its economy.
         m_popOutBtn->setVisible(true);
     }
+    if (on && m_popOutMinBtn)
+        m_popOutMinBtn->setVisible(!m_isFloating);   // build 967
 }
 
 namespace {
@@ -670,6 +691,8 @@ void PanadapterApplet::setFloatingState(bool floating)
         }
         m_popOutBtn->setVisible(true);  // always visible when floating
     }
+    if (m_popOutMinBtn)
+        m_popOutMinBtn->setVisible(!floating);   // build 967: docked only
     // When floating, always show close (to dock via window close)
     if (floating) setCloseButtonVisible(true);
 }
@@ -688,6 +711,19 @@ void PanadapterApplet::updateFloatingCornerButton()
     m_popOutBtn->setText(mainMinimized ? "\u2b08" : "\u21a9");  // ⬈ or ↩
     m_popOutBtn->setAccessibleName(actionName);
     m_popOutBtn->setToolTip(actionName);
+}
+
+void PanadapterApplet::popOutAndMinimizeMain()
+{
+    // Build 967: pop out first (MainWindow floats the panadapter at once),
+    // then minimize the main window once this click has finished -- through
+    // MainWindow, so the popped-out applets are handed over (build 953).
+    emit popOutClicked();
+    QWidget* mw = findAppMainWindow();
+    if (!mw || mw->isMinimized())
+        return;
+    if (!QMetaObject::invokeMethod(mw, "minimizeKeepingApplets", Qt::QueuedConnection))
+        mw->showMinimized();
 }
 
 void PanadapterApplet::toggleMainWindowMinimized()

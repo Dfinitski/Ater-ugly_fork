@@ -191,6 +191,10 @@ private:
     // main window is watched for its state changes to swap the arrow.
     QPointer<QWidget> m_watchedMainWin;
     void toggleMainWindowMinimized();
+    // Build 967: right of the pop-out button while docked: pop out, then
+    // minimize the main window.
+    QPushButton*    m_popOutMinBtn{nullptr};
+    void popOutAndMinimizeMain();
     void updateFloatingCornerButton();
 
     // Canvas-item state (RFC #4887 phase 4).
