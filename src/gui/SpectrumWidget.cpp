@@ -8718,6 +8718,7 @@ void SpectrumWidget::setSpectrumFrac(float f)
     if (width() >= 100 && spectrumPixelHeight() >= 20) {
         emit dimensionsChanged(width(), spectrumPixelHeight());
     }
+    bottomCornerAreaMaybeChanged();   // build 966: the waterfall's top moved
     markOverlayDirty();
 }
 
@@ -12695,6 +12696,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
         // Clamp the divider position: 10%–90% of content area
         float frac = static_cast<float>(y) / contentH;
         m_spectrumFrac = std::clamp(frac, 0.10f, 0.90f);
+        bottomCornerAreaMaybeChanged();   // build 966: the waterfall's top moved
         // Rebuild waterfall image for new size. Uses the shared helper (which
         // reads the m_spectrumFrac just assigned above) so the row count matches
         // paintEvent's destination rect exactly — truncating
@@ -14259,8 +14261,10 @@ int SpectrumWidget::rateGroupWidth() const
 {
     // Build 570: hidden under a flag, the group keeps its place.
     if (m_micronRateGroup && m_zoomLabel) {
-        // Build 932: the band scope button alone.
-        return (m_zoomLabel->isVisible() || m_rateGroupCovered) ? m_zoomLabel->width() + 8 : 0;
+        // Build 932: the band scope button; build 966: between [-] and [+].
+        return (m_zoomLabel->isVisible() || m_rateGroupCovered)
+            ? m_rateDownBtn->width() + 4 + m_zoomLabel->width() + 4 + m_rateUpBtn->width() + 8
+            : 0;
     }
     if (!m_rateLabel || (!m_rateLabel->isVisible() && !m_rateGroupCovered))
         return 0;
@@ -14289,9 +14293,17 @@ void SpectrumWidget::refreshRateLabel()
             m_micronRateGroup = micron;
             m_rateStage = -1;   // decided again for the new arrangement
             m_rateGroupCovered = false;
-            m_rateDownBtn->setVisible(!micron);
+            // Build 966: the [-] [+] buttons stay on the Micron (they step
+            // the view's width there); the rate label does not.
+            m_rateDownBtn->setVisible(true);
             m_rateLabel->setVisible(!micron);
-            m_rateUpBtn->setVisible(!micron);
+            m_rateUpBtn->setVisible(true);
+            m_rateDownBtn->setToolTip(micron
+                ? tr("Narrower view: the next width down of 24, 48, 96, 192 ... kHz")
+                : tr("Narrower panadapter / receiver bandwidth"));
+            m_rateUpBtn->setToolTip(micron
+                ? tr("Wider view: the next width up of 24, 48, 96, 192 ... kHz")
+                : tr("Wider panadapter / receiver bandwidth"));
             if (m_zoomLabel) {
                 m_zoomLabel->setText(QString());   // the text is set again below
                 m_zoomLabel->setAccessibleName(micron ? QStringLiteral("View width (click: zoom to band)")
@@ -14450,9 +14462,9 @@ void SpectrumWidget::updateRateGroupCover()
     m_rateStage = stage;
     const bool hidden = stage == 2;
     m_rateGroupCovered = hidden;
-    m_rateDownBtn->setVisible(!hidden && !m_micronRateGroup);   // build 932: not on the Micron
+    m_rateDownBtn->setVisible(!hidden);   // build 966: on the Micron too
     m_rateLabel->setVisible(!hidden && !m_micronRateGroup);
-    m_rateUpBtn->setVisible(!hidden && !m_micronRateGroup);
+    m_rateUpBtn->setVisible(!hidden);
     if (m_zoomLabel)
         m_zoomLabel->setVisible(!hidden && m_zoomLabelWanted);
     placeRateGroup();
@@ -14614,20 +14626,33 @@ void SpectrumWidget::rateGroupGeometry(bool twoRows, QRect& zoom, QRect& down,
 {
     // MicronSDR branch, build 932: the band scope button alone, one line, at
     // the group's right end (the rate parts: empty, hidden).
+    // Build 966: [-] width [+] -- the buttons step the view's width
+    // (stepMicronViewWidth()); the rate label stays hidden.
     if (m_micronRateGroup && m_zoomLabel) {
         const QSize zs = m_zoomLabel->size();
+        const QSize ds = m_rateDownBtn->size();
+        const QSize us = m_rateUpBtn->size();
+        const int rowH = std::max({zs.height(), ds.height(), us.height()});
+        const int total = ds.width() + 4 + zs.width() + 4 + us.width();
         int x = 0;
-        int y = 4;
+        int rowY = 4;
         if (const int corner = zoomCorner(); corner != 0) {
             const bool zoomButtonsShown = m_zoomSegBtn && !m_zoomSegBtn->isHidden();
             x = corner == 1 ? (zoomButtonsShown ? 4 + 22 + 2 + 22 + 10 : 4 + 5)
-                            : width() - DBM_STRIP_W - 6 - zs.width();
-            y = height() - 4 - zs.height();
+                            : width() - DBM_STRIP_W - 6 - total;
+            rowY = bottomCornerEdge(rowH + 8) - 4 - rowH;   // build 966
         } else {
-            x = width() - std::max(DBM_STRIP_W, m_topRightReserve) - 6 - zs.width();
+            x = width() - std::max(DBM_STRIP_W, m_topRightReserve) - 6 - total;
         }
-        zoom = QRect(QPoint(x, y), zs);
-        down = label = up = QRect();
+        auto at = [rowY, rowH](int px, const QSize& s) {
+            return QRect(QPoint(px, rowY + (rowH - s.height()) / 2), s);
+        };
+        down = at(x, ds);
+        x += ds.width() + 4;
+        zoom = at(x, zs);
+        x += zs.width() + 4;
+        up = at(x, us);
+        label = QRect();
         (void)twoRows;
         return;
     }
@@ -14637,7 +14662,7 @@ void SpectrumWidget::rateGroupGeometry(bool twoRows, QRect& zoom, QRect& down,
         const bool zoomOn = m_zoomLabel && m_zoomLabelWanted;
         const int rowH = std::max({m_rateUpBtn->height(), m_rateLabel->height(),
                                    m_rateDownBtn->height(), zoomOn ? zs.height() : 0});
-        const int rowY = height() - 4 - rowH;
+        const int rowY = bottomCornerEdge(rowH + 8) - 4 - rowH;   // build 966: above the CW panel
         const int total = (zoomOn ? zs.width() + 4 : 0) + m_rateDownBtn->width() + 4
                           + m_rateLabel->width() + 4 + m_rateUpBtn->width();
         // Bottom left: at the left edge, its backdrop 4 px in (build 871,
@@ -14705,6 +14730,10 @@ void SpectrumWidget::placeRateGroup()
 
 void SpectrumWidget::stepReceiverRate(int direction)
 {
+    if (m_micronRateGroup) {   // build 966: the Micron's view width
+        stepMicronViewWidth(direction);
+        return;
+    }
     // Next rate on the ladder from the current rate, within the backend's limits.
     const int ananRateHz = AetherSDR::anan::AnanUiState::instance().sampleRateHz;
     const double curKhz = ananRateHz > 0 ? ananRateHz / 1000.0 : m_bandwidthMhz * 1000.0;
@@ -14725,6 +14754,34 @@ void SpectrumWidget::stepReceiverRate(int direction)
         return;
     }
     if (!(m_bandwidthMhz > 0.0) || !m_rateStepZoom)
+        return;
+    m_rateStepZoom((target / 1000.0) / m_bandwidthMhz);
+    refreshRateLabel();
+}
+
+void SpectrumWidget::stepMicronViewWidth(int direction)
+{
+    if (!(m_bandwidthMhz > 0.0) || !m_rateStepZoom)
+        return;
+    const double curKhz = m_bandwidthMhz * 1000.0;
+    const double minKhz = m_minBwMhz * 1000.0 - 0.5;
+    const double maxKhz = m_maxBwMhz * 1000.0 + 0.5;
+    double target = 0.0;
+    // The series 24, 48, 96 ... kHz up to the zoom's upper limit; the 1 %
+    // margin keeps a width already on the series from being chosen again.
+    for (double w = 24.0; w <= maxKhz; w *= 2.0) {
+        if (w < minKhz)
+            continue;
+        if (direction > 0) {
+            if (w > curKhz * 1.01) {
+                target = w;
+                break;
+            }
+        } else if (w < curKhz * 0.99) {
+            target = w;   // the largest below the current width
+        }
+    }
+    if (!(target > 0.0))
         return;
     m_rateStepZoom((target / 1000.0) / m_bandwidthMhz);
     refreshRateLabel();
@@ -20447,6 +20504,39 @@ void SpectrumWidget::setTopRightReserve(int px)
     positionZoomButtons();   // ANAN-100D port: the rate group sits left of it
     markOverlayDirty("topRightReserve");
     update();
+}
+
+void SpectrumWidget::setBottomOverlayReserve(int px)
+{
+    px = std::max(0, px);
+    if (px == m_bottomOverlayReserve)
+        return;
+    m_bottomOverlayReserve = px;
+    m_rateStage = -1;   // the stage is decided again at the new place
+    positionZoomButtons();
+    markOverlayDirty("bottomOverlayReserve");
+    update();
+    emit bottomCornerAreaChanged();
+}
+
+int SpectrumWidget::bottomCornerEdge(int itemH) const
+{
+    // Build 966: above the host's overlay (the CW decode panel), but the item
+    // stays on the waterfall: its top no higher than the waterfall's top.
+    const int wfTop = spectrumPixelHeight() + DIVIDER_H + freqScaleH();
+    const int edge = std::max(wfTop + itemH, height() - m_bottomOverlayReserve);
+    return std::min(height(), edge);
+}
+
+void SpectrumWidget::bottomCornerAreaMaybeChanged()
+{
+    // Only an overlay at the bottom lets the waterfall's top move the
+    // bottom-corner items (bottomCornerEdge()).
+    if (m_bottomOverlayReserve <= 0)
+        return;
+    m_rateStage = -1;
+    positionZoomButtons();
+    emit bottomCornerAreaChanged();
 }
 
 void SpectrumWidget::drawDbmScaleChrome(QPainter& p, const QRect& specRect)

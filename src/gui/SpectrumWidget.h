@@ -718,6 +718,14 @@ public:
     // buttons): the top-right text ends left of it when it is wider than the
     // dBm strip.
     void setTopRightReserve(int px);
+    // ANAN fork build 966 (operator, 03.12: "the SliceN and zoom buttons, when
+    // drawn at the bottom, must allow for the CW decoder panel opened over it
+    // and stay on the waterfall"). Height at the bottom covered by the host's
+    // overlay (the CW decode panel); the bottom-corner controls sit above it.
+    void setBottomOverlayReserve(int px);
+    // The bottom edge for a bottom-corner item of height itemH: above the
+    // host's overlay, and never so high that the item leaves the waterfall.
+    [[nodiscard]] int bottomCornerEdge(int itemH) const;
     QColor backgroundFillColor() const { return m_bgFillColor; }
     bool showBandPlan() const { return m_bandPlanFontSize > 0; }
     int  bandPlanFontSize() const { return m_bandPlanFontSize; }
@@ -1103,6 +1111,9 @@ signals:
     // recalls the view stored for the receiver's band (else zooms to the
     // band), a right click stores the view (MainWindow::ztbActivate).
     void ztbRequested(bool store);
+    // Build 966: the waterfall's top or the bottom overlay moved -- the host
+    // places its bottom-corner title again (bottomCornerEdge()).
+    void bottomCornerAreaChanged();
     // Emitted when a slice drag (in-window tune or edge auto-pan) starts (true)
     // and ends (false), so Pan Follow can stand down for the drag's duration and
     // recenter once on release. (user-reported)
@@ -2274,6 +2285,8 @@ private:
 
     int     m_topInset{0};   // setTopInset()
     int     m_topRightReserve{0};   // setTopRightReserve()
+    int     m_bottomOverlayReserve{0};   // build 966, setBottomOverlayReserve()
+    void    bottomCornerAreaMaybeChanged();   // build 966
 
     // Background image
     QImage  m_bgImage;
@@ -2545,6 +2558,11 @@ private:
     void drawZoomCornerBackdrop(QPainter& p, const QRect& stripPlace) const;
     [[nodiscard]] QRect rateGroupRowRect() const;
     void stepReceiverRate(int direction);
+    // MicronSDR branch, build 966 (operator, 03.12: "give the zoom its + and -
+    // back on the Micron; a press sets the panorama's width to the nearest
+    // standard value of 24, 48, 96, 192 ..."): the next width of that series
+    // (24 kHz x 2^n) above or below the view's, within the zoom's limits.
+    void stepMicronViewWidth(int direction);
     // ANAN-100D port: "Zoom xN.N" (magnification) left of the rate group.
     QPushButton* m_zoomLabel{nullptr};   // build 661: a button (click: zoom x1.0)
     void refreshRateLabel();

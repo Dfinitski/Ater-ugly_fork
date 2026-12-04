@@ -131,6 +131,11 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     // The canon close button, moved into the header at its 18 px (it is
     // 26 px in a corner); hidden in single-pan mode.
     placeCloseButtonIn(buttonLayout);
+    // Build 966: the waterfall's top or the CW panel moved -- the slice
+    // title at the bottom is placed again.
+    connect(m_spectrum, &SpectrumWidget::bottomCornerAreaChanged, this, [this]() {
+        layoutHeader();
+    });
     closeButton()->setFixedSize(18, 18);
     AetherSDR::ThemeManager::instance().applyStyleSheet(closeButton(),
                                                         PanadapterHeader::styleSheet());
@@ -777,6 +782,7 @@ void PanadapterApplet::setCwPanelVisible(bool visible)
     m_cwPanel->setVisible(visible);
     if (visible)
         m_cwPanel->raise();
+    updateCwBottomReserve();   // build 966
 }
 
 void PanadapterApplet::placeCwPanel()
@@ -790,6 +796,17 @@ void PanadapterApplet::placeCwPanel()
     m_cwPanel->setGeometry(s.x(), s.y() + s.height() - h, s.width(), h);
     if (m_cwPanel->isVisible())
         m_cwPanel->raise();
+    updateCwBottomReserve();
+}
+
+// ANAN fork build 966 (operator, 03.12): the bottom-corner slice title and
+// zoom group move above the CW decode panel while it is open.
+void PanadapterApplet::updateCwBottomReserve()
+{
+    if (!m_spectrum)
+        return;
+    const int reserve = (m_cwPanel && !m_cwPanel->isHidden()) ? m_cwPanel->height() : 0;
+    m_spectrum->setBottomOverlayReserve(reserve);   // emits bottomCornerAreaChanged on a change
 }
 
 #ifdef AETHER_ASR_ENABLED
@@ -1134,8 +1151,11 @@ void PanadapterApplet::layoutHeader()
     // they end where the visible buttons begin. Not raised: built after the
     // spectrum's overlay menu, the header sits above it, while the slice
     // flags, created and raised later, ride over the header.
+    // Build 966: at the bottom, above the CW decode panel and on the
+    // waterfall (SpectrumWidget::bottomCornerEdge()).
     m_spectrum->setTopRightReserve(header.place(
-        m_spectrum->width(), sliceOnBottom() ? m_spectrum->height() : -1));
+        m_spectrum->width(),
+        sliceOnBottom() ? m_spectrum->bottomCornerEdge(PanadapterHeader::kHeight + 4) : -1));
     m_titleBar->update();   // build 891: the backdrop follows the setting
 }
 

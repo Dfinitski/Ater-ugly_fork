@@ -167,6 +167,8 @@ private:
     // ANAN fork build 333: the CW decode panel lies over the bottom of the
     // spectrum widget (the waterfall) instead of taking layout height.
     void placeCwPanel();
+    // Build 966: tells the spectrum how much of its bottom the CW panel covers.
+    void updateCwBottomReserve();
     // Re-apply the decoded-text stylesheet at the current font size (#3628).
     void applyCwFont();
     // Change the decoded-text font size by `delta` px, clamp, and persist (#3628).
