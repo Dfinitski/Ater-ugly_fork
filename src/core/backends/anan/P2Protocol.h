@@ -335,8 +335,8 @@ inline constexpr int kWidebandSamplesPerPacket = 512;
 inline constexpr int kWidebandPacketBytes = 4 + 2 * kWidebandSamplesPerPacket;   // 1028
 
 // Build 962: `apolloAtu` sets byte 58 bit[1], "enables the Apollo automatic
-// ATU if fitted" (spec v4.4 p.23). Build 963: P2Transport sets it always (the
-// tuner enabled by default); the TUNE goes in ClientControl.
+// ATU if fitted" (spec v4.4 p.23). Build 972: P2Transport sets it for the
+// TUNE (a user's radio drives its TUNE output from it).
 std::array<std::uint8_t, 60> buildGeneral(std::uint8_t alexEnableMask = 0,
                                           bool paEnable = false,
                                           const WidebandOptions& wideband = {},

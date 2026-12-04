@@ -784,9 +784,11 @@ void P2Transport::sendGeneral()
 {
     if (m_p1)
         return;   // Protocol 1: the C&C rotation carries the state
-    // Build 963: byte 58 bit[1] (Apollo automatic ATU) always set -- the
-    // tuner enabled by default, as the spec has it; the TUNE is ClientControl.
-    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb, true);
+    // Build 972 (operator, 04.12: a user's Protocol 2 radio drives its TUNE
+    // output from Apollo_enable, byte 58 bit [1] of this packet, and the TUNE
+    // never reached it -- 963 held the bit up for good): bit [1] follows the
+    // TUNE again (962), the packet is resent at each TUNE edge (setTunerStart).
+    const auto pkt = buildGeneral(m_profile.alexEnableMask, paEffective(), m_wb, m_tunerStart);
     sendDatagram(*m_sock, pkt, m_txHost, kRadioPort, m_counters.txBytes, m_counters.txPackets);
 }
 
@@ -2007,19 +2009,25 @@ void P2Transport::setRxAntenna(int antenna)
 //  by default, the control bit follows the TUNE"):
 //  - Protocol 1: C0 0x12 C2 bit 3 (0x08, Apollo tuner enable) always set,
 //    bit 4 (0x10, Apollo auto tune) for the whole TUNE (P1State::apolloTune);
-//  - Protocol 2 (spec v4.4): General byte 58 bit[1] (Apollo automatic ATU
-//    enable) always set (sendGeneral), High Priority ClientControl bytes
-//    1396-1397 bit [0] = TUNE for the whole TUNE. Byte 1400 bit 2 ("not
-//    assigned" in the spec) is no longer driven.
+//  - Protocol 2 (spec v4.4): High Priority ClientControl bytes 1396-1397
+//    bit [0] = TUNE for the whole TUNE. Byte 1400 bit 2 ("not assigned" in
+//    the spec) is no longer driven.
+//  Build 972 (operator, 04.12: the user's Protocol 2 radio switches its TUNE
+//  output with Apollo_enable, General byte 58 bit [1]): that bit follows the
+//  TUNE too -- the General packet goes out at each edge, ahead of the High
+//  Priority one.
 void P2Transport::setTunerStart(bool on)
 {
     if (on == m_tunerStart)
         return;
     m_tunerStart = on;
     qCInfo(lcAnanP2T) << "ANAN: TUNE -> tuner control bit"
-                      << (on ? "ON (P1 C2 0x10; P2 ClientControl TUNE)" : "off");
-    if (m_run && m_configured)
+                      << (on ? "ON (P1 C2 0x10; P2 General 58 bit1 + ClientControl TUNE)" : "off");
+    if (m_run && m_configured) {
+        if (!m_p1)
+            sendGeneral();   // build 972: byte 58 bit [1]
         sendHighPriority(true);
+    }
 }
 
 void P2Transport::setXvtrTx(bool on)
