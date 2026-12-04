@@ -651,6 +651,7 @@ void P2Transport::configureSession(const BoardProfile& profile, bool fromReply)
     // Thetis' SendStart() (ChannelMaster network.c): General (1024), DDC
     // Specific (1025), Transmitter Specific (1026), High Priority with run = 1
     // (1027) -- the same four, in that order, at every start.
+    m_tunerStart = false;   // build 973: no session starts with the tuner bit up
     sendGeneral();
     sendDdcSpecific();
     sendTransmitSpecific();

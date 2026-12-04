@@ -8484,6 +8484,15 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         // request left standing is a bit the radio re-reads on the next key —
         // a tuner that starts on the operator's next voice transmission.
         applyAtuTuneRequest(false);
+        // ANAN fork build 973 (operator, 04.12: "is it set back to 0 when the
+        // button is released, and does the packet go out again?"): the same
+        // for the ANAN tuner bits (P2 General byte 58 bit 1 + ClientControl,
+        // P1 C2 0x10). setTune(false) clears them, but a TUNE ended by the TX
+        // watchdog, the MOX / PTT coordinator or a key verb comes straight
+        // here. No-op when already clear (P2Transport::setTunerStart).
+        if (m_metis)
+            QMetaObject::invokeMethod(m_metis, "setTunerStart", Qt::QueuedConnection,
+                                      Q_ARG(bool, false));
     }
     if (m_metis) {
         QMetaObject::invokeMethod(m_metis, [metis = m_metis, key, operation, cwBreakIn] {
