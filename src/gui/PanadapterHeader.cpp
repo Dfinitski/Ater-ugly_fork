@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMargins>
 #include <QPushButton>
 #include <QString>
 #include <QWidget>
@@ -98,7 +99,7 @@ PanadapterHeader PanadapterHeader::build(QWidget* host)
     return h;
 }
 
-int PanadapterHeader::place(int hostWidth, int hostHeight) const
+int PanadapterHeader::place(int hostWidth, int hostHeight, int rightStripW) const
 {
     // ANAN fork build 891: at the bottom left of the waterfall, 4 px in from
     // the left and 2 px up from the bottom (its backdrop is painted by the
@@ -111,7 +112,16 @@ int PanadapterHeader::place(int hostWidth, int hostHeight) const
         const int titleW = std::min(titleBar->sizeHint().width(), hostWidth);
         titleBar->setGeometry(0, 0, titleW, kHeight);
     }
-    const int buttonsW = buttons->sizeHint().width();
+    // Build 968: the right margin is the 4 px of before, or what centres the
+    // buttons over the right strip (never below 0: they stay inside).
+    const QMargins m = buttonRow->contentsMargins();
+    const int contentW = std::max(0, buttons->sizeHint().width() - m.left() - m.right());
+    const int rightGap = rightStripW > 0
+        ? std::max(0, rightStripW / 2 - (contentW + 1) / 2)
+        : 4;
+    if (m.left() != 0 || m.right() != rightGap || m.top() != 0 || m.bottom() != 0)
+        buttonRow->setContentsMargins(0, 0, rightGap, 0);
+    const int buttonsW = contentW + rightGap;
     buttons->setGeometry(hostWidth - buttonsW, 0, buttonsW, kHeight);
 
     for (int i = 0; i < buttonRow->count(); ++i) {

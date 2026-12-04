@@ -195,6 +195,10 @@ private:
     // minimize the main window.
     QPushButton*    m_popOutMinBtn{nullptr};
     void popOutAndMinimizeMain();
+    // Build 968: on the floated panadapter the same button restores the main
+    // window (if minimized) and docks; the glyph is mirrored while docked.
+    void restoreMainAndDock();
+    void updateFloatMinButton();
     void updateFloatingCornerButton();
 
     // Canvas-item state (RFC #4887 phase 4).

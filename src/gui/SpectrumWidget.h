@@ -718,6 +718,9 @@ public:
     // buttons): the top-right text ends left of it when it is wider than the
     // dBm strip.
     void setTopRightReserve(int px);
+    // ANAN fork build 968: the dBm scale strip's width (the pan header centres
+    // its buttons over it).
+    static constexpr int dbmStripWidth() { return DBM_STRIP_W; }
     // ANAN fork build 966 (operator, 03.12: "the SliceN and zoom buttons, when
     // drawn at the bottom, must allow for the CW decoder panel opened over it
     // and stay on the waterfall"). Height at the bottom covered by the host's

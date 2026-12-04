@@ -129,21 +129,23 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     });
     // ANAN fork build 967 (operator, 03.12: "right of the pop-out button on a
     // docked panadapter, one more -- an arrow curving from left to right; a
-    // press pops the panadapter out and minimizes the main window"). Shown
-    // while docked, hidden while floating.
-    m_popOutMinBtn = new QPushButton(QStringLiteral("\u21aa"));   // ↪
+    // press pops the panadapter out and minimizes the main window"). Build
+    // 968 (operator: "mirrored while docked; on the floated panadapter the
+    // same curved arrow restores the main window if it is minimized and docks
+    // the panadapter"): shown in both states, its glyph and action set by
+    // updateFloatMinButton().
+    m_popOutMinBtn = new QPushButton;
     m_popOutMinBtn->setObjectName(QStringLiteral("panFloatAndMinimize"));
-    {
-        const QString name = tr("Pop out panadapter and minimize the main window");
-        m_popOutMinBtn->setAccessibleName(name);
-        m_popOutMinBtn->setToolTip(name);
-    }
     m_popOutMinBtn->setFixedSize(18, 18);
     m_popOutMinBtn->setCursor(Qt::PointingHandCursor);
     buttonLayout->insertWidget(buttonLayout->indexOf(m_popOutBtn) + 1, m_popOutMinBtn);
     m_popOutMinBtn->setVisible(true);
+    updateFloatMinButton();
     connect(m_popOutMinBtn, &QPushButton::clicked, this, [this]() {
-        popOutAndMinimizeMain();
+        if (m_isFloating)
+            restoreMainAndDock();   // build 968
+        else
+            popOutAndMinimizeMain();
     });
 
     // The canon close button, moved into the header at its 18 px (it is
@@ -631,7 +633,7 @@ void PanadapterApplet::setMultiPanMode(bool multi)
     // build 965 (operator, 03.12): the pop-out arrow stays, so a single
     // docked panadapter pops out from its corner too, as from its menu.
     if (m_popOutBtn) m_popOutBtn->setVisible(true);
-    if (m_popOutMinBtn) m_popOutMinBtn->setVisible(!m_isFloating);   // build 967
+    if (m_popOutMinBtn) m_popOutMinBtn->setVisible(true);   // build 968: both states
     if (m_maxBtn) m_maxBtn->setVisible(multi);
     setCloseButtonVisible(multi);
 }
@@ -649,7 +651,7 @@ void PanadapterApplet::setOnCanvas(bool on)
         m_popOutBtn->setVisible(true);
     }
     if (on && m_popOutMinBtn)
-        m_popOutMinBtn->setVisible(!m_isFloating);   // build 967
+        m_popOutMinBtn->setVisible(true);   // build 968
 }
 
 namespace {
@@ -691,8 +693,10 @@ void PanadapterApplet::setFloatingState(bool floating)
         }
         m_popOutBtn->setVisible(true);  // always visible when floating
     }
-    if (m_popOutMinBtn)
-        m_popOutMinBtn->setVisible(!floating);   // build 967: docked only
+    if (m_popOutMinBtn) {
+        updateFloatMinButton();   // build 968: the glyph and action follow
+        m_popOutMinBtn->setVisible(true);
+    }
     // When floating, always show close (to dock via window close)
     if (floating) setCloseButtonVisible(true);
 }
@@ -711,6 +715,34 @@ void PanadapterApplet::updateFloatingCornerButton()
     m_popOutBtn->setText(mainMinimized ? "\u2b08" : "\u21a9");  // ⬈ or ↩
     m_popOutBtn->setAccessibleName(actionName);
     m_popOutBtn->setToolTip(actionName);
+}
+
+void PanadapterApplet::updateFloatMinButton()
+{
+    if (!m_popOutMinBtn)
+        return;
+    // Build 968: docked, the arrow curves right to left (the mirror of the
+    // floated one); floated, left to right.
+    const QString name = m_isFloating
+        ? tr("Restore the main window and dock the panadapter")
+        : tr("Pop out panadapter and minimize the main window");
+    m_popOutMinBtn->setText(m_isFloating ? QStringLiteral("\u21aa")    // ↪
+                                         : QStringLiteral("\u21a9"));  // ↩
+    m_popOutMinBtn->setAccessibleName(name);
+    m_popOutMinBtn->setToolTip(name);
+}
+
+void PanadapterApplet::restoreMainAndDock()
+{
+    // Build 968: the main window back first (if minimized), then the dock.
+    QWidget* mw = m_watchedMainWin ? m_watchedMainWin.data() : findAppMainWindow();
+    if (mw && mw->isMinimized()) {
+        mw->setWindowState((mw->windowState() & ~Qt::WindowMinimized) | Qt::WindowActive);
+        mw->show();
+        mw->raise();
+        mw->activateWindow();
+    }
+    emit dockClicked();
 }
 
 void PanadapterApplet::popOutAndMinimizeMain()
@@ -1189,9 +1221,11 @@ void PanadapterApplet::layoutHeader()
     // flags, created and raised later, ride over the header.
     // Build 966: at the bottom, above the CW decode panel and on the
     // waterfall (SpectrumWidget::bottomCornerEdge()).
+    // Build 968: the buttons centred over the dBm scale strip.
     m_spectrum->setTopRightReserve(header.place(
         m_spectrum->width(),
-        sliceOnBottom() ? m_spectrum->bottomCornerEdge(PanadapterHeader::kHeight + 4) : -1));
+        sliceOnBottom() ? m_spectrum->bottomCornerEdge(PanadapterHeader::kHeight + 4) : -1,
+        SpectrumWidget::dbmStripWidth()));
     m_titleBar->update();   // build 891: the backdrop follows the setting
 }
 
