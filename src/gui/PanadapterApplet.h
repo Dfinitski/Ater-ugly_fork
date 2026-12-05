@@ -186,20 +186,14 @@ private:
     QPushButton*    m_popOutBtn{nullptr};
     QPushButton*    m_maxBtn{nullptr};
     bool            m_isFloating{false};
-    // ANAN fork build 964: while floating, the corner button minimizes and
-    // restores the main window (docking stays in the right-click menu). The
-    // main window is watched for its state changes to swap the arrow.
-    QPointer<QWidget> m_watchedMainWin;
-    void toggleMainWindowMinimized();
-    // Build 967: right of the pop-out button while docked: pop out, then
-    // minimize the main window.
-    QPushButton*    m_popOutMinBtn{nullptr};
+    // ANAN fork build 977 (operator, 04.12): docked -- top row: the pop-out
+    // arrow (left), the close cross (right); below, centred, the curved arrow
+    // stretched 1.5x: pop out and minimize the main window. Floating -- the
+    // top row only, its first button an arrow down: restore the main window
+    // (if minimized) and dock.
+    QPushButton*    m_popOutMinBtn{nullptr};   // child of the spectrum, below the row
     void popOutAndMinimizeMain();
-    // Build 968: on the floated panadapter the same button restores the main
-    // window (if minimized) and docks; the glyph is mirrored while docked.
     void restoreMainAndDock();
-    void updateFloatMinButton();
-    void updateFloatingCornerButton();
 
     // Canvas-item state (RFC #4887 phase 4).
     bool   m_onCanvas{false};

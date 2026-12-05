@@ -11505,7 +11505,7 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
 
             if (primaryClick) {
                 // Arrow row (side by side: left = up, right = down)
-                const int arrowRowTop = dbmArrowRowTop(m_topInset, specH, DBM_ARROW_H);
+                const int arrowRowTop = dbmArrowRowTop(m_topInset + m_dbmArrowExtraTop, specH, DBM_ARROW_H);
                 if (y >= arrowRowTop && y < arrowRowTop + DBM_ARROW_H) {
                     const float bottom =
                         clampDbmBottom(m_refLevel - m_dynamicRange);
@@ -13072,7 +13072,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
 
             // Hovering over dBm scale strip
             if (mx >= stripX) {
-                const int arrowRowTop = dbmArrowRowTop(m_topInset, specH, DBM_ARROW_H);
+                const int arrowRowTop = dbmArrowRowTop(m_topInset + m_dbmArrowExtraTop, specH, DBM_ARROW_H);
                 if (y >= arrowRowTop && y < arrowRowTop + DBM_ARROW_H)
                     setSpectrumCursor(Qt::PointingHandCursor);
                 else
@@ -20519,6 +20519,16 @@ void SpectrumWidget::setBottomOverlayReserve(int px)
     emit bottomCornerAreaChanged();
 }
 
+void SpectrumWidget::setDbmArrowExtraTop(int px)
+{
+    px = std::max(0, px);
+    if (px == m_dbmArrowExtraTop)
+        return;
+    m_dbmArrowExtraTop = px;
+    markOverlayDirty("dbmArrowExtraTop");
+    update();
+}
+
 int SpectrumWidget::bottomCornerEdge(int itemH) const
 {
     // Build 966: above the host's overlay (the CW decode panel), but the item
@@ -20559,7 +20569,7 @@ void SpectrumWidget::drawDbmScaleChrome(QPainter& p, const QRect& specRect)
     const int upCx  = stripX + halfW / 2;       // left half center
     const int dnCx  = stripX + halfW + halfW / 2; // right half center
     const int arrowRowTop =
-        specRect.top() + dbmArrowRowTop(m_topInset, specRect.height(), DBM_ARROW_H);
+        specRect.top() + dbmArrowRowTop(m_topInset + m_dbmArrowExtraTop, specRect.height(), DBM_ARROW_H);
     const int arrowTop = arrowRowTop + 2;
     const int arrowBot = arrowRowTop + DBM_ARROW_H - 2;
 
@@ -20597,7 +20607,7 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
     const QFontMetrics fm(f);
 
     const int labelTop = specRect.top()
-        + dbmArrowRowTop(m_topInset, specRect.height(), DBM_ARROW_H) + DBM_ARROW_H + 4;
+        + dbmArrowRowTop(m_topInset + m_dbmArrowExtraTop, specRect.height(), DBM_ARROW_H) + DBM_ARROW_H + 4;
 
     // Use adaptive step: aim for ~4-6 labels
     float rawStep = rangeDb / 5.0f;

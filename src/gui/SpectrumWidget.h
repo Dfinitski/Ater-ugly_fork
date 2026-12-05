@@ -721,6 +721,9 @@ public:
     // ANAN fork build 968: the dBm scale strip's width (the pan header centres
     // its buttons over it).
     static constexpr int dbmStripWidth() { return DBM_STRIP_W; }
+    // ANAN fork build 977: extra room above the dBm strip's arrows (▲▼) for
+    // the pan header's second button row; 0 without it.
+    void setDbmArrowExtraTop(int px);
     // ANAN fork build 966 (operator, 03.12: "the SliceN and zoom buttons, when
     // drawn at the bottom, must allow for the CW decoder panel opened over it
     // and stay on the waterfall"). Height at the bottom covered by the host's
@@ -2289,6 +2292,7 @@ private:
     int     m_topInset{0};   // setTopInset()
     int     m_topRightReserve{0};   // setTopRightReserve()
     int     m_bottomOverlayReserve{0};   // build 966, setBottomOverlayReserve()
+    int     m_dbmArrowExtraTop{0};       // build 977, setDbmArrowExtraTop()
     void    bottomCornerAreaMaybeChanged();   // build 966
 
     // Background image
