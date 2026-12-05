@@ -1461,4 +1461,17 @@ Both run after the AE filter (`aether_mask_post`, the end of `calc_gain`), as
 in AetherSDR's NR2; the decision-directed memory (`prev_mask`) keeps the
 unsmoothed mask. `SetRXAEMNRaetherMask(channel, q, maskFloor, smoothTau)`
 sets all three under `csDSP`. Reduction (AetherSDR's mask ceiling) is not
-offered: EMNR's `gmax` stays upstream's.
+offered: EMNR's `gmax` stays upstream's (see patch 35).
+
+## Patch 35 — Reduction: EMNR's mask ceiling `g.gmax` from the host
+
+`upstream/emnr.h`, `upstream/emnr.c`, `include/aether_wdsp.h` (ANAN fork
+build 985, 05.12.2026). The operator, after patch 34: "yes, Reduction too".
+AetherSDR's Reduction is the ceiling of its gain mask; in EMNR that is
+`g.gmax`, fixed upstream at 10000 (in practice no ceiling) in `calc_emnr`.
+`SetRXAEMNRaetherMask` gains `gmax` (`(channel, q, gmax, maskFloor,
+smoothTau)`; 0.05 .. 100, 0 = upstream's 10000), kept in `aether_gmax` across
+`calc_emnr`. The gain laws clamp to it as before; `aether_mask_post` clamps
+the finished mask to it again (the Trained method's binary decision and the AE
+filter come after the laws' clamp) and keeps the floor not above it -- the
+mask between floor and ceiling, as in AetherSDR.

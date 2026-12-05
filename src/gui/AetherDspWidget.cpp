@@ -753,9 +753,9 @@ void AetherDspWidget::selectTab(const QString& name)
 
 void AetherDspWidget::setWdspNr2Mode(bool on)
 {
-    // Build 984: Reduction only (Naturalness, Smoothing, Threshold run on
-    // the radio's NR2 through WDSP patch 34); the Threshold row follows the
-    // radio's gain methods.
+    // Build 984 / 985: every MASK slider runs on the radio's NR2 (WDSP
+    // patches 34 / 35), so none is hidden any more; the Threshold row follows
+    // the radio's gain methods.
     if (m_wdspNr2Mode != on) {
         m_wdspNr2Mode = on;
         updateNr2ControlAvailability();
@@ -993,7 +993,6 @@ QWidget* AetherDspWidget::buildNr2Page()
     // Gain Max (reduction depth)
     {
         auto* lbl = new QLabel("Reduction:");
-        m_nr2MaskOnly << lbl;   // build 587
         styled(lbl, labelStyle);
         sliderGrid->addWidget(lbl, row, 0);
         m_nr2GainMaxSlider = new GuardedSlider(Qt::Horizontal);
@@ -1013,7 +1012,6 @@ QWidget* AetherDspWidget::buildNr2Page()
             "higher values retain more of the input level.");
         sliderGrid->addWidget(m_nr2GainMaxSlider, row, 1);
         m_nr2GainMaxLabel = new QLabel("1.00");
-        m_nr2MaskOnly << m_nr2GainMaxSlider << m_nr2GainMaxLabel;   // build 587
         styled(m_nr2GainMaxLabel, valStyle);
         m_nr2GainMaxLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         sliderGrid->addWidget(m_nr2GainMaxLabel, row, 2);

@@ -448,6 +448,7 @@ public:
         // Threshold (speech-presence q), Naturalness (mask floor), Smoothing
         // (mask time constant, s; 0 = off).
         double q = 0.2;
+        double gainMax = 0.0;      // build 985 (patch 35): Reduction; 0 = WDSP's 10000
         double maskFloor = 0.0;
         double smoothTau = 0.0;
         bool operator==(const EmnrSettings&) const = default;

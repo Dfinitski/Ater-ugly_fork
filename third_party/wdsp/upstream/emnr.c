@@ -326,12 +326,18 @@ static void aether_emnr_coefs (EMNR a)
 static void aether_mask_post (EMNR a)
 {
 	int k;
-	const double fl = a->aether_floor;
+	// AetherSDR patch 35: the ceiling (Reduction) over the finished mask too
+	// -- the Trained method's binary decision and the AE filter come after
+	// the gain law's own clamp -- and the floor never above it, as AetherSDR
+	// clamps the mask between the two.
+	const double gm = a->aether_gmax > 0.0 ? a->aether_gmax : 0.0;
+	const double fl = (gm > 0.0 && a->aether_floor > gm) ? gm : a->aether_floor;
 	const double c = a->aether_smooth;
 	const double cd = a->aether_smooth_dec;
 	for (k = 0; k < a->msize; k++)
 	{
 		double m = a->g.mask[k];
+		if (gm > 0.0 && m > gm) m = gm;   // patch 35
 		if (m < fl) m = fl;
 		if (c > 0.0)
 		{
@@ -423,6 +429,7 @@ void calc_emnr(EMNR a)
 		a->aether_smask[i] = 1.0;
 	aether_emnr_coefs (a);
 	a->g.gmax = 10000.0;
+	if (a->aether_gmax > 0.0) a->g.gmax = a->aether_gmax;   // AetherSDR patch 35
 	//
 	a->g.GG = (double *)malloc0(241 * 241 * sizeof(double));
 	a->g.GGS = (double *)malloc0(241 * 241 * sizeof(double));
@@ -1486,8 +1493,10 @@ double GetRXAEMNRGain(int channel)
 // AetherSDR patch 34: AetherSDR's NR2 mask controls -- q the speech-presence
 // threshold (0.01 .. 0.99; 0 = upstream's 0.2), maskFloor the lowest mask value
 // (0 .. 1), smoothTau the mask smoothing time constant in seconds (0 = off).
+// Patch 35: gmax the mask ceiling, AetherSDR's Reduction (0.05 .. 100;
+// 0 = upstream's 10000).
 PORT
-void SetRXAEMNRaetherMask(int channel, double q, double maskFloor, double smoothTau)
+void SetRXAEMNRaetherMask(int channel, double q, double gmax, double maskFloor, double smoothTau)
 {
 	EMNR a;
 	EnterCriticalSection (&ch[channel].csDSP);
@@ -1503,6 +1512,18 @@ void SetRXAEMNRaetherMask(int channel, double q, double maskFloor, double smooth
 	{
 		a->aether_q = 0.0;
 		a->g.q = 0.2;
+	}
+	if (gmax > 0.0)
+	{
+		if (gmax < 0.05) gmax = 0.05;
+		if (gmax > 100.0) gmax = 100.0;
+		a->aether_gmax = gmax;
+		a->g.gmax = gmax;
+	}
+	else
+	{
+		a->aether_gmax = 0.0;
+		a->g.gmax = 10000.0;
 	}
 	a->aether_floor = (maskFloor > 0.0) ? (maskFloor < 1.0 ? maskFloor : 1.0) : 0.0;
 	a->aether_smooth_tau = (smoothTau > 0.0) ? smoothTau : 0.0;

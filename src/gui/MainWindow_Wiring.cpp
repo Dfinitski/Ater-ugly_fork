@@ -1586,6 +1586,7 @@ void MainWindow::wireAetherDspWidget(AetherDspWidget* w)
     // half-second push).
     connect(w, &AetherDspWidget::dfnrAttenLimitChanged, this, [this](float) { ananEmnrPushAll(); });
     // Build 984: the NR2 MASK sliders on the radio's NR2 (WDSP patch 34) at once.
+    connect(w, &AetherDspWidget::nr2GainMaxChanged, this, [this](float) { ananEmnrPushAll(); });   // build 985
     connect(w, &AetherDspWidget::nr2GainFloorChanged, this, [this](float) { ananEmnrPushAll(); });
     connect(w, &AetherDspWidget::nr2GainSmoothChanged, this, [this](float) { ananEmnrPushAll(); });
     connect(w, &AetherDspWidget::nr2QsppChanged, this, [this](float) { ananEmnrPushAll(); });

@@ -1221,6 +1221,7 @@ bool WdspChannel::setEmnr(const EmnrSettings& in) noexcept
     s.post2Rate = std::isfinite(s.post2Rate) ? std::clamp(s.post2Rate, 0.2, 60.0) : 5.0;
     // Build 984 (WDSP patch 34).
     s.q = std::isfinite(s.q) ? std::clamp(s.q, 0.01, 0.99) : 0.2;
+    s.gainMax = std::isfinite(s.gainMax) && s.gainMax > 0.0 ? std::clamp(s.gainMax, 0.05, 100.0) : 0.0;   // build 985
     s.maskFloor = std::isfinite(s.maskFloor) ? std::clamp(s.maskFloor, 0.0, 1.0) : 0.0;
     s.smoothTau = std::isfinite(s.smoothTau) ? std::clamp(s.smoothTau, 0.0, 5.0) : 0.0;
     // Unchanged: no handshake (see setApf()). Off and staying off -- the
@@ -1244,7 +1245,7 @@ bool WdspChannel::setEmnr(const EmnrSettings& in) noexcept
         SetRXAEMNRpost2Taper(m_channelId, s.post2Taper);
         SetRXAEMNRpost2Rate(m_channelId, s.post2Rate);
         SetRXAEMNRpost2Run(m_channelId, s.post2Run ? 1 : 0);
-        SetRXAEMNRaetherMask(m_channelId, s.q, s.maskFloor, s.smoothTau);   // build 984
+        SetRXAEMNRaetherMask(m_channelId, s.q, s.gainMax, s.maskFloor, s.smoothTau);   // build 984 / 985
         SetRXAEMNRRun(m_channelId, s.run ? 1 : 0);
     }
     m_emnr = s;

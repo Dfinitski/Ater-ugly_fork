@@ -211,6 +211,7 @@ typedef struct _emnr
 	// mask (time constant in s; 0 = off), closing faster than it opens.
 	// Kept across calc_emnr (rate / size changes).
 	double aether_q;
+	double aether_gmax;         // patch 35: the mask ceiling (Reduction); 0 = upstream's 10000
 	double aether_floor;
 	double aether_smooth_tau;
 	double aether_smooth;       // per-frame coefficient, opening

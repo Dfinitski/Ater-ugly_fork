@@ -16947,6 +16947,22 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `emnr.h/.c`, `aether_wdsp.h`, `AETHERSDR-PATCHES.md`, `WdspChannel.h/.cpp`, `Hl2RxDsp.cpp`, `MainWindow.cpp`, `MainWindow_Wiring.cpp`, `AetherDspWidget.h/.cpp`, `ForkBuild.h`.
 
+### Сборка 985 — NR2 (WDSP EMNR): возвращён и Reduction
+
+Оператор, 05.12, на предложение после 984 вывести и Reduction: «да, давай».
+
+**Что это.** Reduction в NR2 AetherSDR — потолок маски шумодава (по умолчанию 1,00, от 0,50 до 2,00). В EMNR это `g.gmax`, а в WDSP он зашит на 10000, то есть потолка практически нет.
+
+**Сделано — патч WDSP 35.**
+- `SetRXAEMNRaetherMask(channel, q, gmax, maskFloor, smoothTau)`: `gmax` 0,05…100, 0 → 10000 как в WDSP. Хранится в `aether_gmax` и переживает `calc_emnr`.
+- Законы усиления ограничивают маску этим потолком, как и раньше. Готовая маска в `aether_mask_post` ограничивается ещё раз, потому что бинарное решение метода Trained и AE-фильтр идут после ограничения в законах. Пол маски не может быть выше потолка — маска между полом и потолком, как в AetherSDR.
+- `WdspChannel::EmnrSettings::gainMax`, `Hl2RxDsp::setEmnr` («gainMax»), `MainWindow::ananEmnrPushAll` (из `Nr2SettingsModel`). Ползунок шлётся в радио сразу (`MainWindow_Wiring`).
+- **AetherRX → NR2 → MASK:** на радио теперь видны все четыре ползунка — Reduction, Naturalness, Smoothing, Threshold.
+
+**К сведению.** При Reduction по умолчанию (1,00) маска больше не поднимается выше единицы. В WDSP без потолка законы Linear/Gamma на слабых бинах изредка давали усиление чуть больше 1, теперь его нет — как в NR2 AetherSDR. Значения выше 1,00 снова разрешают такое усиление, ниже 1,00 — дают более глубокое подавление.
+
+Файлы: `emnr.h/.c`, `aether_wdsp.h`, `AETHERSDR-PATCHES.md`, `WdspChannel.h/.cpp`, `Hl2RxDsp.cpp`, `MainWindow.cpp`, `MainWindow_Wiring.cpp`, `AetherDspWidget.h/.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

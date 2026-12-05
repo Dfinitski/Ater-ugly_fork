@@ -11427,6 +11427,7 @@ void MainWindow::ananEmnrPushAll()
                 // samples at 24 kHz (10.7 ms); WDSP gets the time constant,
                 // so the same slider value smooths alike at EMNR's frame.
                 {QStringLiteral("q"), double(cfg.qspp)},
+                {QStringLiteral("gainMax"), double(cfg.gainMax)},   // build 985: Reduction
                 {QStringLiteral("maskFloor"), double(cfg.gainFloor)},
                 {QStringLiteral("smoothTau"),
                  (cfg.gainSmooth > 0.0f && cfg.gainSmooth < 1.0f)
