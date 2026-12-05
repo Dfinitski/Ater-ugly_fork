@@ -373,6 +373,7 @@ bool MicronUsb::open(QString* info)
     }
     m_rx0Ring.reset();
     m_adcClip = false;
+    m_clipLatch = false;          // build 981
     resetResampler();             // keeps the clock mismatch estimate of the previous run
     m_lastSeq = -1;
     m_stRx0Packets = 0;
@@ -749,8 +750,10 @@ void MicronUsb::onRx0(const unsigned char* p)
     }
     m_lastSeq = seq;
     m_adcClip = (p[12] != 0);     // CLIP as it is (the FPGA makes its timing)
-    if (p[12])
+    if (p[12]) {
         ++m_stClip;
+        m_clipLatch = true;       // build 981: for the panadapter's overload warning
+    }
     ++m_stRx0Packets;
     ++m_rx0PacketsTotal;
     m_totalIn += kRxSamplesPerPacket;   // counted even with the ring full: the rate measurement

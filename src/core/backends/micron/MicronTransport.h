@@ -31,8 +31,10 @@
 //   band scope        build 925: the device's FFT frames (BS0, every 25 ms)
 //                     to Hl2Backend (micronScopeFrame), which makes the
 //                     panadapter and the waterfall of them;
-//   setLnaGainDb      the attenuator, UCP 34 (P2Transport's mapping:
-//                     RF gain = -attenuation, 0..31 dB);
+//   setLnaGainDb      build 981: not used in the Micron mode any more;
+//   setAdcAttenuation the attenuator, UCP 34, 0..31 dB -- ADC 0's value, as
+//                     Hl2Backend sends the ANAN's (ananPushAttenuators: the
+//                     manual setting, AUTO ATT, the own-noise capture);
 //   the rest          not done yet (one receiver, no TX): ignored.
 
 #include "core/backends/anan/P2Transport.h"
@@ -87,6 +89,18 @@ public:
     // The WB window's calls by name: on the Micron the BPF bypass is UCP 38
     // (any mask but 0 = on); the ANAN's wideband stream does not exist there.
     Q_INVOKABLE void setWbBypass(int adcMask);
+    // Build 981 (operator, 05.12: "for the Micron branch, hook up the
+    // attenuator automatic, the AGC and the overload indicator, the same
+    // sequence as on the ANAN"). Hl2Backend drives the ANAN's per-ADC
+    // attenuators by this name (ananPushAttenuators); the Micron has one ADC,
+    // so ADC 0's value is its attenuator. Kept across sessions (start() sends
+    // it), as P2Transport keeps the ANAN's; without the Micron mode the call
+    // goes on to P2Transport. I/O thread (queued by name).
+    Q_INVOKABLE void setAdcAttenuation(int adc, int db);
+    // Build 981: whether the device reported ADC CLIP since the last call
+    // (MicronUsb::takeClipLatch), as P2Transport::takeDisplayOverload's bit 0;
+    // 0 without the Micron mode. Any thread.
+    [[nodiscard]] unsigned takeMicronOverload();
     // Build 936: whether the sweep's frame holding the panadapter's band goes
     // to the panadapter (build 935); the WB window's "Pan" box.
     Q_INVOKABLE void setMicronSweepPanFeed(bool on);
@@ -187,6 +201,7 @@ private:
     std::uint32_t m_rx0Hz{0};
     std::uint32_t m_scopeHz{0};
     int m_scopeRate{3};                    // 384 kHz at the start (MicronSDR)
+    int m_micronAtt{-1};                   // build 981: ADC 0's attenuation, dB (-1: none sent yet)
     QElapsedTimer m_counterClock;          // the link readouts, once a second
     std::vector<float> m_i, m_q;
     std::vector<std::vector<std::complex<float>>> m_blocks;

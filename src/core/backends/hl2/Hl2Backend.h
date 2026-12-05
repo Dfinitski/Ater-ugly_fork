@@ -1479,6 +1479,15 @@ private:
     void micronCompose(double f0, double f1, std::size_t points, std::vector<float>& out) const;
     void micronPublishView(bool withRow);
     void micronPublishFloor(double f0, double f1);   // build 931
+    // Build 981 (operator, 05.12: AUTO ATT, Auto AGC and the overload
+    // indicator on the Micron, "the same sequence as on the ANAN"): the
+    // band scope floor (micronPublishFloor) as the ANAN's noise line
+    // (ananNoiseLineStep: the shown floor, Auto AGC, the AGC gate, the
+    // own-noise capture), and each band scope frame before smoothing as the
+    // AUTO attenuator's measurement (ananAutoAttStep).
+    void micronNoiseLineStep(double floorDispDbm);
+    void micronAutoAttFrame(const std::vector<float>& db, double centerHz, double spanHz,
+                            double f0, double f1);
     // Build 326: CTUN OFF -- the NCO for the passband's middle (see Receiver::ctunOff).
     [[nodiscard]] double ctunNcoHz(const Receiver& r) const noexcept;
     // Re-centre a CTUN-off receiver after a filter / mode change; one pan state.

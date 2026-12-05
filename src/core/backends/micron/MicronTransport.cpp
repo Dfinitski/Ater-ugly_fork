@@ -81,7 +81,11 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_usb->setRx0Freq(static_cast<qint64>(params.rxFrequencyHz));
     m_usb->setBs0(static_cast<qint64>(m_scopeHz), m_scopeRate);
     m_usb->setBs0Period(2);
-    m_usb->setAttLna(anan::P2Transport::attenuationForLnaGainDb(params.lnaGainDb), false);
+    // Build 981: the attenuation Hl2Backend sent last (setAdcAttenuation: the
+    // manual setting or AUTO ATT); the connect's LNA gain before any was sent.
+    m_usb->setAttLna(m_micronAtt >= 0 ? m_micronAtt
+                                      : anan::P2Transport::attenuationForLnaGainDb(params.lnaGainDb),
+                     false);
     QString info;
     if (!m_usb->open(&info)) {
         m_lastError = info;
@@ -667,11 +671,32 @@ void MicronTransport::setReceiverCount(int count)
 
 void MicronTransport::setLnaGainDb(int db)
 {
+    // Build 981: the attenuator follows setAdcAttenuation() in the Micron mode
+    // too -- this "LNA gain" is the manual setting alone, and sent here it
+    // would undo AUTO ATT (a band change re-applies the manual gain).
+    anan::P2Transport::setLnaGainDb(db);
+}
+
+void MicronTransport::setAdcAttenuation(int adc, int db)
+{
+    // ADC 0's value is remembered in either mode, so a Micron session after an
+    // ANAN one starts from what Hl2Backend last sent (it sends only changes).
+    if (adc == 0)
+        m_micronAtt = std::clamp(db, 0, anan::kMaxStepAttenuationDb);
     if (!micronMode()) {
-        anan::P2Transport::setLnaGainDb(db);
+        anan::P2Transport::setAdcAttenuation(adc, db);
         return;
     }
-    m_usb->setAttLna(anan::P2Transport::attenuationForLnaGainDb(db), false);
+    if (adc != 0)
+        return;   // one ADC
+    m_usb->setAttLna(m_micronAtt, false);   // stored until open() when not running
+}
+
+unsigned MicronTransport::takeMicronOverload()
+{
+    if (!micronMode() || !m_usb)
+        return 0u;
+    return m_usb->takeClipLatch() ? 1u : 0u;
 }
 
 void MicronTransport::setBandFilter(int ocFilterByte)

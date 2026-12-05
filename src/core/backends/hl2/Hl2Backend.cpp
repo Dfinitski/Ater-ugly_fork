@@ -836,7 +836,10 @@ Hl2Backend::Hl2Backend(QObject* parent)
         // warning (06.11): the time each ADC was last seen clipping.
         {
             auto& ui = anan::AnanUiState::instance();
-            const unsigned ovl = static_cast<anan::P2Transport*>(m_metis)->takeDisplayOverload();
+            unsigned ovl = static_cast<anan::P2Transport*>(m_metis)->takeDisplayOverload();
+            // Build 981: the Micron's ADC CLIP (RX0 packets) as ADC 1's bit.
+            if (m_micron.load(std::memory_order_relaxed))
+                ovl |= static_cast<micron::MicronTransport*>(m_metis)->takeMicronOverload();
             const qint64 now = QDateTime::currentMSecsSinceEpoch();
             for (int adc = 0; adc < 2; ++adc)
                 if (ovl & (1u << adc))
@@ -847,7 +850,10 @@ Hl2Backend::Hl2Backend(QObject* parent)
         // transport, the attenuators, the antennas and the WIDE indicator
         // alike. The count is the profile's of the radio as driven, so a
         // forcedly assigned type brings its own.
-        const int numAdcs = std::clamp(ananProfile().numAdcs, 1, 2);
+        // Build 981: the Micron has one ADC (its attenuator, the overload
+        // warning and AUTO ATT are ADC 1's), whatever ANAN model is set.
+        const int numAdcs = m_micron.load(std::memory_order_relaxed)
+            ? 1 : std::clamp(ananProfile().numAdcs, 1, 2);
         anan::AnanUiState::instance().numAdcs = numAdcs;
         anan::AnanUiState::instance().protocol1 = static_cast<anan::P2Transport*>(m_metis)->isProtocol1();   // build 439
         bool adcChanged = false;
@@ -7294,6 +7300,35 @@ bool micronSampleMax(const std::vector<float>& db, double centerHz, double spanH
     *val = m;
     return true;
 }
+
+// Build 981 (from micronPublishFloor, build 931): MicronSDR's floor of the
+// visible band [f0, f1] in a band scope frame -- the 20th percentile of its
+// bins, at least 1024 bins around the band's middle. false: no frame.
+bool micronBandP20(const std::vector<float>& db, double centerHz, double spanHz,
+                   double f0, double f1, float* val)
+{
+    const int n = static_cast<int>(db.size());
+    if (n < 16 || !(spanHz > 0.0))
+        return false;
+    const double bw = spanHz / n;
+    int j0 = static_cast<int>(std::floor((f0 - centerHz) / bw)) + n / 2;
+    int j1 = static_cast<int>(std::ceil((f1 - centerHz) / bw)) + n / 2 - 1;
+    const int minStatBins = std::min(1024, n);
+    if (j1 - j0 + 1 < minStatBins) {
+        const int c = (j0 + j1) / 2;
+        j0 = c - minStatBins / 2;
+        j1 = j0 + minStatBins - 1;
+    }
+    j0 = std::clamp(j0, 0, n - 1);
+    j1 = std::clamp(j1, j0, n - 1);
+    std::vector<float> v(db.begin() + j0, db.begin() + j1 + 1);
+    const std::size_t m = v.size();
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(m / 5), v.end());
+    if (!std::isfinite(v[m / 5]))
+        return false;
+    *val = v[m / 5];
+    return true;
+}
 } // namespace
 
 void Hl2Backend::micronCompose(double f0, double f1, std::size_t points, std::vector<float>& out) const
@@ -7419,23 +7454,87 @@ void Hl2Backend::micronPublishFloor(double f0, double f1)
     const int n = micron::MicronUsb::BS0_BINS;
     if (!sm.valid || sm.db.size() != static_cast<std::size_t>(n) || !(sm.spanHz > 0.0))
         return;
-    const double bw = sm.spanHz / n;
-    int j0 = static_cast<int>(std::floor((f0 - sm.centerHz) / bw)) + n / 2;
-    int j1 = static_cast<int>(std::ceil((f1 - sm.centerHz) / bw)) + n / 2 - 1;
-    constexpr int kMinStatBins = 1024;
-    if (j1 - j0 + 1 < kMinStatBins) {
-        const int c = (j0 + j1) / 2;
-        j0 = c - kMinStatBins / 2;
-        j1 = j0 + kMinStatBins - 1;
-    }
-    j0 = std::clamp(j0, 0, n - 1);
-    j1 = std::clamp(j1, j0, n - 1);
-    std::vector<float> v(sm.db.begin() + j0, sm.db.begin() + j1 + 1);
-    const std::size_t m = v.size();
-    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(m / 5), v.end());
+    float floorDbm = 0.0f;
+    if (!micronBandP20(sm.db, sm.centerHz, sm.spanHz, f0, f1, &floorDbm))
+        return;
     auto& ui = anan::AnanUiState::instance();
-    ui.micronFloorDbm[0] = v[m / 5];
+    ui.micronFloorDbm[0] = floorDbm;
     ui.micronFloorAtMs[0] = QDateTime::currentMSecsSinceEpoch();
+    micronNoiseLineStep(static_cast<double>(floorDbm));   // build 981
+}
+
+// Build 981: the ANAN's noise line (ananNoiseLineStep, from "the noise floor
+// is kept WITHOUT the meter's calibration" on) for the Micron's receiver, on
+// the band scope floor -- the same quantity: the 20th percentile of the
+// smoothed spectrum over the view, dBm / 500 Hz on the S-meter's reference
+// (micronDispOffDb), here with the calibration and the transverter's RX Gain
+// in it, which are taken off to get the ANAN's m_ananShownFloor. Then, in
+// the ANAN's order: the shown floor, Auto AGC, the AGC gate, the sub
+// receiver's AGC, the own-noise capture. Not while transmitting.
+void Hl2Backend::micronNoiseLineStep(double floorDispDbm)
+{
+    constexpr int rx = 0;
+    if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || m_keyed || m_radioPtt
+        || !std::isfinite(floorDispDbm))
+        return;
+    const double calDb = ananDisplayCalDb();
+    const double xvtrDb = ananXvtrRxGainDb(rx);
+    const double now = floorDispDbm - calDb + xvtrDb;
+    m_ananShownFloor[rx] = m_ananShownFloorOk[rx] ? 0.8 * m_ananShownFloor[rx] + 0.2 * now : now;
+    m_ananShownFloorOk[rx] = true;
+    auto& ui = anan::AnanUiState::instance();
+    ui.shownFloorDbm[rx] = m_ananShownFloor[rx] + calDb - xvtrDb;
+    ui.ownFloorDbm[rx] = std::numeric_limits<double>::quiet_NaN();
+    ui.shownFloorAtMs[rx] = QDateTime::currentMSecsSinceEpoch();
+
+    if (!m_ananOwnClock.isValid())
+        m_ananOwnClock.start();
+    const qint64 t = m_ananOwnClock.elapsed();
+    // After an own-noise measurement switches the ATT, the frames already in
+    // flight still carry the old one: the smoothing starts afresh until then.
+    if (t < m_ananNoiseRestartUntilMs[rx])
+        m_ananShownFloorOk[rx] = false;
+    ananAutoAgcStep(rx);
+    ananPublishAgcGate(rx);
+    ananSubAgcStep(rx);
+    ananOwnNoiseCaptureStep(rx, t);
+
+    if (t - m_ananNoiseLogMs[rx] >= 10000) {
+        m_ananNoiseLogMs[rx] = t;
+        const Receiver* r = this->rx(rx);
+        qCInfo(lcHl2).nospace()
+            << "Micron noise floor RX1: " << QString::number(ui.shownFloorDbm[rx], 'f', 1)
+            << " dBm / 500 Hz (band scope, rate code " << m_micronSm.rate << "); S-meter "
+            << QString::number(m_ananSMeterRaw[rx] + ui.sMeterCorrDb, 'f', 1)
+            << " dBm calibrated, filter " << (r ? r->filterHighHz - r->filterLowHz : 0)
+            << " Hz, ATT " << ananRxAtt(rx) << " dB" << (m_ananAutoOn[rx] ? " (AUTO)" : "")
+            << ", Auto AGC " << (ui.agcAuto[rx] ? "on" : "off");
+    }
+}
+
+// Build 981: the AUTO attenuator's measurement on the Micron -- as the
+// ANAN's (ananNoiseLineStep, build 360): THIS frame before any averaging,
+// the 20th percentile of the bins over the view (micronBandP20) raised to
+// the mean noise per bin (exponential noise: -ln(0.8), 6.49 dB), dBm / 500 Hz
+// calibrated at the ADC -- the frame is in display dBm, which holds the
+// transverter's RX Gain taken off; it is put back (the ANAN's loop works on
+// the level at the ADC). Every band scope frame (25 ms); the loop itself
+// (ananAutoAttStep) averages 200 ms windows and skips kAnanAttSettleMs after
+// a step. Not during the own-noise capture.
+void Hl2Backend::micronAutoAttFrame(const std::vector<float>& db, double centerHz, double spanHz,
+                                    double f0, double f1)
+{
+    constexpr int rx = 0;
+    if (!m_ananAutoOn[rx] || m_ananCapture.running || m_keyed || m_radioPtt)
+        return;
+    float p20 = 0.0f;
+    if (!micronBandP20(db, centerHz, spanHz, f0, f1, &p20))
+        return;
+    static const double kP20ToMeanDb = -10.0 * std::log10(-std::log(0.8));   // 6.49 dB
+    if (!m_ananOwnClock.isValid())
+        m_ananOwnClock.start();
+    ananAutoAttStep(rx, static_cast<double>(p20) + kP20ToMeanDb + ananXvtrRxGainDb(rx),
+                    m_ananOwnClock.elapsed());
 }
 
 void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, double spanHz, int rate)
@@ -7477,6 +7576,12 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
         std::nth_element(tmp.begin(), mid, tmp.end());
         const float mean = *mid + 4.48f;
         m_micronNoiseDb = m_micronNoiseDb < -199.0f ? mean : m_micronNoiseDb + 0.1f * (mean - m_micronNoiseDb);
+    }
+    // Build 981: the AUTO attenuator on this frame, over the view.
+    {
+        const double vC = panCenterHz(r);
+        const double vW = panViewHz(r);
+        micronAutoAttFrame(f.db, f.centerHz, f.spanHz, vC - vW / 2.0, vC + vW / 2.0);
     }
     m_micronCache[rate] = f;
 

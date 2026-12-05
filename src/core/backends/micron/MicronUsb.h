@@ -83,6 +83,11 @@ public:
         *sinceMs = m_echoAttMs.load();
     }
     bool adcClipNow() const { return m_adcClip && m_running; }   // CLIP byte of the last RX0
+    // Build 981 (operator, 05.12: the overload indicator on the Micron as on
+    // the ANAN): whether any RX0 packet carried CLIP since the last call --
+    // the latch is read every 300 ms, the packets come every 1.7 ms, so a
+    // short clip between two reads is not lost. Any thread.
+    bool takeClipLatch() { return m_clipLatch.exchange(false); }
     QString deviceText() const;   // "<description>   S/N <serial>   F/W <version>"
 
     // Build 921: the Micron-TRX devices present, without opening them (D2XX
@@ -310,6 +315,7 @@ private:
     // ---------- RX0 samples ----------
     MicronIqRing m_rx0Ring{65536};
     std::atomic<bool> m_adcClip{false};
+    std::atomic<bool> m_clipLatch{false};   // build 981: see takeClipLatch()
     int m_lastSeq{-1};            // reader thread
     std::atomic<bool> m_seqReset{false};
 
