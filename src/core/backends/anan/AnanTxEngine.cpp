@@ -63,8 +63,9 @@ void AnanTxEngine::onIq(const std::vector<std::complex<float>>& iq, const TxCoor
             const double step = kTwoPi * toneHz / 192000.0;
             m_monTone.resize(iq.size());
             for (auto& v : m_monTone) {
+                // Build 986: Q = -sin, the transport's (and WDSP's) tone.
                 v = {static_cast<float>(toneAmp * std::cos(m_monTonePhase)),
-                     static_cast<float>(toneAmp * std::sin(m_monTonePhase))};
+                     static_cast<float>(-toneAmp * std::sin(m_monTonePhase))};
                 m_monTonePhase += step;
                 if (m_monTonePhase > kTwoPi)
                     m_monTonePhase -= kTwoPi;

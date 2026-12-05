@@ -10693,7 +10693,8 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
         // centre frequency -- in SSB that gives no audible tone; offset it by
         // 700 Hz so the carrier is seen and heard; and make the right-click
         // two-tone work"). USB / LSB: the carrier 700 Hz inside the passband
-        // (+700 USB, -700 LSB, the wire's handedness), or, with Two Tone
+        // (+700 USB, -700 LSB in the TXA's convention -- build 986: the
+        // transport's tone now made as WDSP's, Q = -sin), or, with Two Tone
         // chosen, the TXA two-tone instead of the carrier. Other modes keep
         // the carrier on the frequency.
         {

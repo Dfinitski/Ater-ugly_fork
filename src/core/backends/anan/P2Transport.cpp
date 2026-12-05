@@ -3000,8 +3000,15 @@ void P2Transport::fillTxPacketSource(std::complex<float>* out, int n)
                 a *= 0.5 - 0.5 * std::cos(std::numbers::pi * double(m_txRise) / double(kToneRise));
                 ++m_txRise;
             }
+            // Build 986 (operator, 05.12: the LSB TUNE tone came out above the
+            // carrier, outside the LSB filter): Q = -sin, as WDSP's own
+            // generator (gen.c: out Q = -mag * sin) -- the TXA's convention,
+            // in which a positive frequency is the upper sideband on the wire
+            // (txaPassband: USB +lo..+hi). With +sin a positive offset went
+            // out on the lower side, so 975's +700 USB / -700 LSB were both
+            // mirrored. The carrier on the frequency (0 Hz) is unchanged.
             out[i] = {static_cast<float>(a * std::cos(m_tonePhase)),
-                      static_cast<float>(a * std::sin(m_tonePhase))};
+                      static_cast<float>(-a * std::sin(m_tonePhase))};
             m_tonePhase += step;
             if (m_tonePhase > 2.0 * std::numbers::pi)
                 m_tonePhase -= 2.0 * std::numbers::pi;
