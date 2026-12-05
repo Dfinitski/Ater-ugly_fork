@@ -17077,6 +17077,15 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `Hl2Backend.h/.cpp`, `AnanUiState.h`, `SpectrumWidget.cpp`, `ForkBuild.h`.
 
+### Заметки к релизу build 992
+
+Оператор, 05.12: «давай мне список изменений относительно прошлого релиза. Про Микрон ничего не упоминай, в том числе и в доках на GitHub». На вопрос, где ещё убирать: «только новые заметки».
+
+- `docs/release-notes-build-992.md` — изменения с build 959 (сборки 960–992) по разделам Transmit, Noise reduction, Panadapter and waterfall, Bottom bar.
+- Без Micron-TRX и без Thetis. Модули FTX / JS8 / FreeDV указаны как «built by N7DDC» (требование лицензий).
+- README, заметки 953 / 959, журнал и `docs/micronsdr-port.md` не тронуты.
+- Обновление с 959 под Windows: достаточно заменить `AetherSDR.exe` (новых DLL нет, WDSP статический, шейдеры в ресурсах exe).
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
