@@ -338,8 +338,8 @@ bool MicronUsb::open(QString* info)
         m_seqReset = true;
         m_rx0Notified = false;
         m_streaming = true;
-        sendScp(true);
-        sendUcp();
+        m_scpAfterUcp = false;    // build 983: this SCP carries RX1 as it is now
+        sendScp(true);            // build 983: our UCP answers the device's next one
         *info = deviceText();
         qCInfo(lcHl2) << "MicronUsb: resumed";
         return true;
@@ -420,6 +420,7 @@ bool MicronUsb::open(QString* info)
 void MicronUsb::pause()
 {
     m_streaming = false;          // no data expected: the watchdog waits
+    m_scpAfterUcp = false;        // build 983: no SCP may follow a UCP now
     if (!m_hDev)
         return;
     sendScp(false);
@@ -429,6 +430,7 @@ void MicronUsb::pause()
 void MicronUsb::close()
 {
     m_streaming = false;
+    m_scpAfterUcp = false;        // build 983
     if (m_hDev)
         sendScp(false);           // every stream off
     m_running = false;
@@ -467,13 +469,22 @@ void MicronUsb::sendScp(bool rx0)
     usbWrite(pkt, sizeof(pkt));
 }
 
-void MicronUsb::sendUcp()
+// Build 983 (operator, 05.12: "our program must answer with its packet every
+// time a packet of the device has been received. The rule: the program takes
+// the UCP of the device, takes and applies the data it needs from it,
+// corrects the data it wants to send to the device and sends it. The settings
+// register is in the radio and the program keeps modifying it as needed"):
+// the device's UCP p -- its register as it is now -- with our fields written
+// over it, sent back at once. Our fields: the RX0 frequency and rate, the band
+// scope centre, rate and period; RX1 while it is on; the attenuator / LNA and
+// the BPF bypass once set (before that the device's own values go back as they
+// are). Everything else goes back as the device sent it. Reader thread.
+void MicronUsb::answerUcp(const unsigned char* p)
 {
     unsigned char pkt[64];
     {
         QMutexLocker lock(&m_ctrlMutex);
-        if (!m_gotDefaults)
-            return;               // sent when the first UCP of the device arrives
+        std::memcpy(m_ctrl, p, sizeof(m_ctrl));   // the device's register now
         putBe32(m_ctrl + UCP_RX0_FREQ, static_cast<quint32>(m_rx0Freq));
         m_ctrl[UCP_RX0_RATE] = 0;   // 48 kHz
         putBe32(m_ctrl + UCP_BS0_FREQ, static_cast<quint32>(m_bs0Freq));
@@ -492,6 +503,10 @@ void MicronUsb::sendUcp()
         std::memcpy(pkt, m_ctrl, sizeof(pkt));
     }
     usbWrite(pkt, sizeof(pkt));
+    // Build 938 / 983: RX1 switched on or off -- the SCP after the UCP that
+    // carries its rate (the rate first, as before); only while streaming.
+    if (m_scpAfterUcp.exchange(false) && m_streaming)
+        sendScp(true);
 }
 
 // Negative frequencies: a real ADC signal has the mirror image at -f, so the
@@ -508,8 +523,7 @@ void MicronUsb::setFrequencies(qint64 rx0Hz, qint64 bs0Hz)
         m_bs0Freq = std::llabs(bs0Hz);
         m_bs0MirrorReq = bs0Hz < 0;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setRx0Freq(qint64 hz)
@@ -521,8 +535,7 @@ void MicronUsb::setRx0Freq(qint64 hz)
         m_rx0Freq = std::llabs(hz);
         m_rx0Mirror = hz < 0;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setAttLna(int attDb, bool lna)
@@ -536,8 +549,7 @@ void MicronUsb::setAttLna(int attDb, bool lna)
         m_lnaOn = lna;
         m_attSet = true;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setBs0(qint64 centerHz, int rate)
@@ -552,8 +564,7 @@ void MicronUsb::setBs0(qint64 centerHz, int rate)
         m_bs0MirrorReq = centerHz < 0;
         m_bs0Rate = rate;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setBpfBypass(bool on)
@@ -566,8 +577,7 @@ void MicronUsb::setBpfBypass(bool on)
         m_bpfBypassSet = true;
     }
     qCInfo(lcHl2) << "MicronUsb: BPF bypass" << (on ? "on" : "off");
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setBs0Period(int code)
@@ -580,8 +590,7 @@ void MicronUsb::setBs0Period(int code)
             return;
         m_bs0Period = code;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 bool MicronUsb::getBs0Frame(Bs0Frame* dst, quint32* lastNo)
@@ -926,11 +935,10 @@ void MicronUsb::setRx1(bool on, int rate)
         m_rx1Rate = rate;
     }
     qCInfo(lcHl2) << "MicronUsb: RX1" << (on ? "on," : "off,") << bs0SpanHz(rate) / 1000 << "kHz";
-    if (m_hDev) {
-        sendUcp();                // the rate first
-        if (scp)
-            sendScp(true);
-    }
+    // Build 983: the rate goes with the answer to the device's next UCP, the
+    // SCP right after it (answerUcp).
+    if (scp && m_hDev)
+        m_scpAfterUcp = true;
 }
 
 void MicronUsb::setRx1Freq(qint64 hz)
@@ -943,8 +951,7 @@ void MicronUsb::setRx1Freq(qint64 hz)
             return;
         m_rx1Freq = hz;
     }
-    if (m_hDev)
-        sendUcp();
+    // Build 983: sent with the answer to the device's next UCP (~1.7 ms).
 }
 
 void MicronUsb::setUsbTransfer(int bytes)
@@ -1045,8 +1052,7 @@ void MicronUsb::onUcp(const unsigned char* p)
     {
         QMutexLocker lock(&m_ctrlMutex);
         if (!m_gotDefaults) {
-            std::memcpy(m_ctrl, p, sizeof(m_ctrl));   // the device's defaults: the base of our UCP
-            m_gotDefaults = true;
+            m_gotDefaults = true;   // build 983: m_ctrl is taken from every UCP (answerUcp)
             first = true;
             m_fw = QString::fromLatin1(reinterpret_cast<const char*>(p) + UCP_FW_PREFIX, 4)
                  + QString::fromLatin1(reinterpret_cast<const char*>(p) + UCP_FW_VERSION, 3);
@@ -1059,8 +1065,8 @@ void MicronUsb::onUcp(const unsigned char* p)
                       << "ATT" << static_cast<int>(p[UCP_ATT]) << "dB, LNA" << static_cast<int>(p[UCP_LNA])
                       << ", BPF bypass" << static_cast<int>(p[UCP_BPF_BYPASS]);
         emit deviceInfo(deviceText());
-        sendUcp();                // our RX0 frequency and rate, the band scope
     }
+    answerUcp(p);                 // build 983: every UCP of the device answered
 }
 
 // ---------------------------------------------------------------------------

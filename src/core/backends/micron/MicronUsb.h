@@ -32,9 +32,10 @@
 //
 // The packets (big-endian, each after the preamble 55 x 7, D5):
 //   RX0  508 bytes, 82 IQ pairs 24 bit, after every one the device sends a
-//        UCP (64 bytes: its settings and state); our UCP is the device's one
-//        with our settings applied (the first one received gives the
-//        defaults); SCP (16 bytes) enables the streams.
+//        UCP (64 bytes: its settings and state); build 983: every UCP of the
+//        device is answered at once with that same UCP, our settings written
+//        over it (the settings register lives in the device, the program
+//        corrects it); SCP (16 bytes) enables the streams.
 //   BS0  508 bytes, 13 packets = one band scope frame of 4096 12-bit log bins
 //        (7 packets / 2048 bins at 48 kHz with a period under 100 ms).
 
@@ -67,8 +68,10 @@ public:
     void pause();                 // streams off, the device stays open: the next open() is fast
     void close();                 // streams off, the device released
     bool isOpen() const { return m_hDev != nullptr; }
-    // RX0 (the receiver) and the band scope centre, Hz; one UCP. A negative
+    // RX0 (the receiver) and the band scope centre, Hz. A negative
     // frequency: the device runs at |f| and the result is mirrored.
+    // Build 983: the setters only store; the values go to the device with the
+    // answer to its next UCP (answerUcp).
     void setFrequencies(qint64 rx0Hz, qint64 bs0Hz);
     void setRx0Freq(qint64 hz);
     // UCP 34 attenuator 0..31 dB, UCP 36 LNA. Any thread.
@@ -238,7 +241,7 @@ private:
 
     // ---------- protocol ----------
     void sendScp(bool rx0);
-    void sendUcp();               // the device's UCP with our settings applied
+    void answerUcp(const unsigned char* p);   // build 983: the device's UCP with our settings over it
     void parse();
     void onRx0(const unsigned char* p);
     void onBs0(const unsigned char* p);
@@ -248,8 +251,9 @@ private:
     std::vector<unsigned char> m_inBuf;   // reader thread only
 
     mutable QMutex m_ctrlMutex;   // guards m_ctrl .. m_fw
-    unsigned char m_ctrl[64];     // UCP to the device; the defaults from its first UCP
-    bool m_gotDefaults{false};
+    unsigned char m_ctrl[64];     // build 983: the last UCP answered (the device's, ours over it)
+    bool m_gotDefaults{false};    // the first UCP seen (the firmware text)
+    std::atomic<bool> m_scpAfterUcp{false};   // build 983: RX1 changed -- an SCP after the next answer
     qint64 m_rx0Freq{1800000};    // |frequency|
     std::atomic<bool> m_rx0Mirror{false};   // frequency < 0: the device at |f|, Q negated
     int m_attDb{0};
