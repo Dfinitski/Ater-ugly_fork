@@ -2119,6 +2119,62 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
             wf.bins = floatBytes(row);
             wf.lowMhz = lowHz / 1.0e6;
             wf.highMhz = (lowHz + static_cast<double>(wKeep) * binHz) / 1.0e6;
+            // Build 992 (operator, 05.12: "apply these waterfall techniques
+            // to the ANAN branch too"): the Micron's rows (builds 988 / 989,
+            // MicronSDR's Panarama) for the ANAN / HL2. The row goes on past
+            // the captured band with synthetic noise of the band's own
+            // statistics up to the view's centre +-2 views, and carries
+            // MicronSDR's noise strip -- here put in FRONT of it (5 % of the
+            // row, below its low edge), so no captured bin is given up. On
+            // the row's own grid; 16384 points at most (the extension is
+            // shortened, never the captured band). After a drag past the
+            // captured band or a retune the older rows show noise there, and
+            // where no row reaches the panadapter repeats the strip.
+            if (wf.valid()) {
+                const int slot = std::clamp(ids->ddcIndex, 0, 3);
+                if (!txOnAir)   // the model is the receiver's noise, not an over's
+                    wfNoiseUpdate(slot, row);
+                if (m_wfNoiseOk[slot]) {
+                    const double rowBinHz = static_cast<double>(wKeep) * binHz / static_cast<double>(outN);
+                    const double rowHighHz = lowHz + static_cast<double>(outN) * rowBinHz;
+                    const double vC = panCenterHz(*receiver);
+                    const double vW = panViewHz(*receiver);
+                    double addLo = 0.0, addHi = 0.0;
+                    if (vC - 2.0 * vW < lowHz)
+                        addLo = std::ceil((lowHz - (vC - 2.0 * vW)) / rowBinHz);
+                    if (vC + 2.0 * vW > rowHighHz)
+                        addHi = std::ceil((vC + 2.0 * vW - rowHighHz) / rowBinHz);
+                    constexpr double kMaxRowPoints = 16384.0;
+                    const double frac = anan::kMicronWfNoiseStripFrac;
+                    const double room = std::max(0.0, kMaxRowPoints * (1.0 - frac) - static_cast<double>(outN));
+                    if (addLo + addHi > room) {
+                        const double k = room / (addLo + addHi);
+                        addLo = std::floor(addLo * k);
+                        addHi = std::floor(addHi * k);
+                    }
+                    double strip = std::ceil((static_cast<double>(outN) + addLo + addHi) * frac / (1.0 - frac));
+                    // Not below 0 Hz: the left part shortened first.
+                    const double maxLeft = std::floor((lowHz - rowBinHz) / rowBinHz);
+                    if (strip + addLo > maxLeft) {
+                        addLo = std::max(0.0, maxLeft - strip);
+                        if (strip > maxLeft)
+                            strip = 0.0;   // no room for the strip: none
+                    }
+                    const auto nLo = static_cast<std::size_t>(strip + addLo);
+                    const auto nHi = static_cast<std::size_t>(addHi);
+                    std::vector<float> ext;
+                    ext.reserve(nLo + outN + nHi);
+                    for (std::size_t i = 0; i < nLo; ++i)
+                        ext.push_back(wfNoiseSample(slot));
+                    ext.insert(ext.end(), row.begin(), row.end());
+                    for (std::size_t i = 0; i < nHi; ++i)
+                        ext.push_back(wfNoiseSample(slot));
+                    const double extLowHz = lowHz - static_cast<double>(nLo) * rowBinHz;
+                    wf.bins = floatBytes(ext);
+                    wf.lowMhz = extLowHz / 1.0e6;
+                    wf.highMhz = (extLowHz + static_cast<double>(ext.size()) * rowBinHz) / 1.0e6;
+                }
+            }
             if (!wf.valid())
                 wf = SpectrumCoverage();
         }
@@ -4596,6 +4652,7 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         m_micron.store(micron, std::memory_order_relaxed);
         static_cast<micron::MicronTransport*>(m_metis)->setMicronMode(micron);
         anan::AnanUiState::instance().micronFullSpan = micron;   // build 929: no edge crop
+        anan::AnanUiState::instance().wfNoiseStrip = true;       // build 992: every row has its strip
         anan::AnanUiState::instance().micronScopeHz =                // build 932
             micron ? micron::MicronUsb::bs0SpanHz(3) : 0;
         // Build 925: the band scope starts at 384 kHz (MicronSDR), its view
@@ -5427,6 +5484,7 @@ void Hl2Backend::invalidateTxDspConfiguration()
 
 void Hl2Backend::disconnectRadio()
 {
+    anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
     m_splits = {};   // build 470: the SPLIT VFOs end with the session
     retirePcmStreams();
     if (m_audioMixer) {   // build 373: the audio thread's stream ends with it
@@ -7359,6 +7417,50 @@ void Hl2Backend::micronCompose(double f0, double f1, std::size_t points, std::ve
         if (!done)
             out[i] = m_micronNoiseDb;
     }
+}
+
+// Build 992: the ANAN / HL2 waterfall rows' noise model (MicronSDR
+// Panarama::onDeviceFrame): p10 and p30 of the row; for exponential noise
+// p30 - p10 is 5.3 dB, so spread = (p30 - p10) / 5.3 (a row bin averaging
+// several FFT bins scatters less) and the mean = p30 + 4.48 x spread.
+void Hl2Backend::wfNoiseUpdate(int slot, const std::vector<float>& row)
+{
+    if (slot < 0 || slot > 3 || row.size() < 64)
+        return;
+    m_wfNoiseScratch.assign(row.begin(), row.end());
+    const std::size_t n = m_wfNoiseScratch.size();
+    std::nth_element(m_wfNoiseScratch.begin(),
+                     m_wfNoiseScratch.begin() + static_cast<std::ptrdiff_t>(n / 10),
+                     m_wfNoiseScratch.end());
+    const float p10 = m_wfNoiseScratch[n / 10];
+    std::nth_element(m_wfNoiseScratch.begin(),
+                     m_wfNoiseScratch.begin() + static_cast<std::ptrdiff_t>(n * 3 / 10),
+                     m_wfNoiseScratch.end());
+    const float p30 = m_wfNoiseScratch[n * 3 / 10];
+    if (!std::isfinite(p10) || !std::isfinite(p30))
+        return;
+    const float spread = std::clamp((p30 - p10) / 5.3f, 0.2f, 2.0f);
+    const float mean = p30 + 4.48f * spread;
+    if (!m_wfNoiseOk[slot]) {
+        m_wfNoiseMeanDb[slot] = mean;
+        m_wfNoiseSpread[slot] = spread;
+        m_wfNoiseOk[slot] = true;
+    } else {
+        m_wfNoiseMeanDb[slot] += 0.1f * (mean - m_wfNoiseMeanDb[slot]);
+        m_wfNoiseSpread[slot] += 0.1f * (spread - m_wfNoiseSpread[slot]);
+    }
+}
+
+float Hl2Backend::wfNoiseSample(int slot)
+{
+    std::uint32_t r = m_micronNoiseRand;
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    m_micronNoiseRand = r;
+    const double u = (static_cast<double>(r) + 0.5) / 4294967296.0;
+    const int s = std::clamp(slot, 0, 3);
+    return m_wfNoiseMeanDb[s] + m_wfNoiseSpread[s] * static_cast<float>(10.0 * std::log10(-std::log(u)));
 }
 
 // Build 988 (MicronSDR Panarama::noiseSample): one point of synthetic

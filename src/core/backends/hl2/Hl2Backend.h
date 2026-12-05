@@ -990,6 +990,16 @@ private:
     float m_micronNoiseDb{-200.0f};
     std::uint32_t m_micronNoiseRand{0x9E3779B9u};   // build 988: the waterfall's synthetic noise (xorshift)
     float micronNoiseSample();                      // build 988: one point of it (MicronSDR noiseSample)
+    // Build 992 (operator, 05.12: "apply these waterfall techniques to the
+    // ANAN too"): the ANAN / HL2 rows' noise model per DDC, measured on
+    // every row as MicronSDR measures its frames (p10 / p30: the spread and
+    // the mean of the noise), smoothed 0.1; and one point of it.
+    float m_wfNoiseMeanDb[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float m_wfNoiseSpread[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    bool m_wfNoiseOk[4] = {false, false, false, false};
+    std::vector<float> m_wfNoiseScratch;
+    void wfNoiseUpdate(int slot, const std::vector<float>& row);
+    float wfNoiseSample(int slot);
     bool m_micronAvgLog{false};
     std::vector<double> m_micronAcc;           // the waterfall row: power sum of the frames
     int m_micronAccN{0};

@@ -301,6 +301,11 @@ public:
     // panorama's edges need no cropping"): the band scope's bins are good to
     // its edges -- the whole span is the widest view (usableSpanFraction()).
     bool micronFullSpan = false;
+    // Build 992: the waterfall rows of this backend carry the synthetic noise
+    // strip (kMicronWfNoiseStripFrac, at their left) -- the Micron (build
+    // 989) and, since build 992, every Hl2Backend radio (ANAN, HL2). The
+    // panadapter fills the waterfall where no row reaches from it.
+    bool wfNoiseStrip = false;
     // Build 931, written by the backend with every Micron picture: the noise
     // floor of the view as MicronSDR takes it for its automatics -- the 20th
     // percentile of the smoothed band scope bins over the visible band (at

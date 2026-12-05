@@ -6739,7 +6739,7 @@ void SpectrumWidget::paintWaterfallRowsFromHistory(
         } else {
             // Build 989: the Micron rows' noise strip (90 % of it, away from
             // the data it borders).
-            const int noiseStripPx = AetherSDR::anan::AnanUiState::instance().micronFullSpan
+            const int noiseStripPx = AetherSDR::anan::AnanUiState::instance().wfNoiseStrip   // build 992
                 ? std::max(1, static_cast<int>(AetherSDR::anan::kMicronWfNoiseStripFrac * 0.9 * w))
                 : 0;
             remapHistoryRowInto(dst, src, w, colorLut,
@@ -16929,7 +16929,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
         static_cast<float>(m_wfGpuTexH),
         // Build 989 (was padding): the Micron rows' noise strip, a fraction of
         // the supplemental row (0 = none) -- texturedquad_rowframes.frag.
-        AetherSDR::anan::AnanUiState::instance().micronFullSpan
+        AetherSDR::anan::AnanUiState::instance().wfNoiseStrip   // build 992: ANAN / HL2 too
             ? static_cast<float>(AetherSDR::anan::kMicronWfNoiseStripFrac * 0.9) : 0.0f,
         // floorColor -- the palette's t=0 colour, so the shader's "no data
         // here" exits match the CPU fills (waterfallFloorRgb()) instead of
