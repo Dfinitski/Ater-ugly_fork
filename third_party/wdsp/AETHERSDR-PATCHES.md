@@ -1439,3 +1439,26 @@ always just before `idx`. `TXAGetaSipStream(channel, &cursor, out, max)`
 copies the samples written since `cursor` and advances it; a first call or a
 reader more than the ring behind starts at the oldest sample still held. The
 display path (`TXAGetaSipF1`, mode 1) is unchanged.
+
+## Patch 34 — `SetRXAEMNRaetherMask()`: AetherSDR's NR2 mask controls on EMNR
+
+`upstream/emnr.h`, `upstream/emnr.c`, `include/aether_wdsp.h` (ANAN fork
+build 984, 05.12.2026). The operator: the AetherRX NR2 page hid Naturalness,
+Smoothing and Voice Threshold on the radio's NR2 (WDSP EMNR, build 587),
+because upstream has no controls for them; "return them if it can be done".
+AetherSDR's own NR2 is a port of this EMNR with these three on the mask:
+- **Voice Threshold** is EMNR's own speech-presence probability `g.q`
+  (upstream fixed at 0.2, set in `calc_emnr`): `aether_q` keeps the host's
+  value across `calc_emnr` (0 = upstream's 0.2).
+- **Naturalness** — a floor under the finished mask (`aether_floor`, 0 = none).
+- **Smoothing** — a first-order smoothing of the finished mask per bin
+  (`aether_smask`), opening with the host's time constant, closing with
+  AetherSDR's 0.5 per 16 ms frame (23 ms) or faster; the coefficients follow
+  the frame advance `incr / rate` (`aether_emnr_coefs`). Off (0): the smoothed
+  mask only follows the mask, so switching it on starts from the present one.
+
+Both run after the AE filter (`aether_mask_post`, the end of `calc_gain`), as
+in AetherSDR's NR2; the decision-directed memory (`prev_mask`) keeps the
+unsmoothed mask. `SetRXAEMNRaetherMask(channel, q, maskFloor, smoothTau)`
+sets all three under `csDSP`. Reduction (AetherSDR's mask ceiling) is not
+offered: EMNR's `gmax` stays upstream's.

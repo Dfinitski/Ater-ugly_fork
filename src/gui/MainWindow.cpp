@@ -11422,6 +11422,15 @@ void MainWindow::ananEmnrPushAll()
                 {QStringLiteral("post2Taper"),
                  int(std::lround(100.0 * double(cfg.post2TaperHz) / 24000.0))},
                 {QStringLiteral("post2Rate"), double(cfg.post2DecaySeconds)},
+                // Build 984 (WDSP patch 34): the MASK sliders. Smoothing is
+                // AetherSDR's per-frame factor at its reference frame of 256
+                // samples at 24 kHz (10.7 ms); WDSP gets the time constant,
+                // so the same slider value smooths alike at EMNR's frame.
+                {QStringLiteral("q"), double(cfg.qspp)},
+                {QStringLiteral("maskFloor"), double(cfg.gainFloor)},
+                {QStringLiteral("smoothTau"),
+                 (cfg.gainSmooth > 0.0f && cfg.gainSmooth < 1.0f)
+                     ? -(256.0 / 24000.0) / std::log(double(cfg.gainSmooth)) : 0.0},
             });
     }
 }

@@ -753,6 +753,13 @@ void AetherDspWidget::selectTab(const QString& name)
 
 void AetherDspWidget::setWdspNr2Mode(bool on)
 {
+    // Build 984: Reduction only (Naturalness, Smoothing, Threshold run on
+    // the radio's NR2 through WDSP patch 34); the Threshold row follows the
+    // radio's gain methods.
+    if (m_wdspNr2Mode != on) {
+        m_wdspNr2Mode = on;
+        updateNr2ControlAvailability();
+    }
     for (QWidget* w : std::as_const(m_nr2MaskOnly))
         if (w)
             w->setVisible(!on);
@@ -1022,7 +1029,6 @@ QWidget* AetherDspWidget::buildNr2Page()
     // Gain floor (naturalness / musical-noise tradeoff)
     {
         auto* lbl = new QLabel("Naturalness:");
-        m_nr2MaskOnly << lbl;   // build 587
         styled(lbl, labelStyle);
         sliderGrid->addWidget(lbl, row, 0);
         m_nr2GainFloorSlider = new GuardedSlider(Qt::Horizontal);
@@ -1047,7 +1053,6 @@ QWidget* AetherDspWidget::buildNr2Page()
             "metallic or musical artifacts.");
         sliderGrid->addWidget(m_nr2GainFloorSlider, row, 1);
         m_nr2GainFloorLabel = new QLabel("0.00");
-        m_nr2MaskOnly << m_nr2GainFloorSlider << m_nr2GainFloorLabel;   // build 587
         styled(m_nr2GainFloorLabel, valStyle);
         m_nr2GainFloorLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         sliderGrid->addWidget(m_nr2GainFloorLabel, row, 2);
@@ -1065,7 +1070,6 @@ QWidget* AetherDspWidget::buildNr2Page()
     // Gain Smooth
     {
         auto* lbl = new QLabel("Smoothing:");
-        m_nr2MaskOnly << lbl;   // build 587
         styled(lbl, labelStyle);
         sliderGrid->addWidget(lbl, row, 0);
         m_nr2SmoothSlider = new GuardedSlider(Qt::Horizontal);
@@ -1085,7 +1089,6 @@ QWidget* AetherDspWidget::buildNr2Page()
             "change more slowly and can reduce musical artifacts.");
         sliderGrid->addWidget(m_nr2SmoothSlider, row, 1);
         m_nr2SmoothLabel = new QLabel("0.85");
-        m_nr2MaskOnly << m_nr2SmoothSlider << m_nr2SmoothLabel;   // build 587
         styled(m_nr2SmoothLabel, valStyle);
         m_nr2SmoothLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         sliderGrid->addWidget(m_nr2SmoothLabel, row, 2);
@@ -1101,7 +1104,6 @@ QWidget* AetherDspWidget::buildNr2Page()
     // Q_SPP (voice threshold)
     {
         m_nr2QsppTitleLabel = new QLabel("Threshold:");
-        m_nr2MaskOnly << m_nr2QsppTitleLabel;   // build 587
         styled(m_nr2QsppTitleLabel, labelStyle);
         sliderGrid->addWidget(m_nr2QsppTitleLabel, row, 0);
         m_nr2QsppSlider = new GuardedSlider(Qt::Horizontal);
@@ -1122,7 +1124,6 @@ QWidget* AetherDspWidget::buildNr2Page()
             "noise.");
         sliderGrid->addWidget(m_nr2QsppSlider, row, 1);
         m_nr2QsppLabel = new QLabel("0.20");
-        m_nr2MaskOnly << m_nr2QsppSlider << m_nr2QsppLabel;   // build 587
         styled(m_nr2QsppLabel, valStyle);
         m_nr2QsppLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         sliderGrid->addWidget(m_nr2QsppLabel, row, 2);
@@ -1245,7 +1246,9 @@ void AetherDspWidget::updateNr2ControlAvailability()
     }
 
     const int gainMethod = m_nr2GainGroup->checkedId();
-    const bool thresholdAvailable = gainMethod == 0 || gainMethod == 2;
+    // Build 984: WDSP's EMNR uses the threshold in its Trained method too.
+    const bool thresholdAvailable = gainMethod == 0 || gainMethod == 2
+        || (m_wdspNr2Mode && gainMethod == 3);
     const QString tooltip = thresholdAvailable
         ? QStringLiteral(
             "Speech-presence threshold used by this gain method. Lower "

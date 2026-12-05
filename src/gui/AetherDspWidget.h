@@ -73,6 +73,9 @@ public:
     // (as Thetis). Its controls are Thetis' -- the AetherSDR-only mask
     // sliders (Reduction, Naturalness, Smoothing, Threshold) are hidden and
     // the position (before / after the AGC) is shown.
+    // Build 984 (operator, 05.12): Naturalness, Smoothing and Threshold are
+    // back -- WDSP patch 34 gives EMNR the mask floor, the mask smoothing and
+    // the speech-presence threshold; only Reduction stays hidden.
     void setWdspNr2Mode(bool on);
 
 signals:
@@ -194,7 +197,8 @@ private:
     QCheckBox*    m_nr2AeCheck{nullptr};
     QCheckBox*    m_nr2Post2Check{nullptr};
     QCheckBox*    m_nr2AfterAgcCheck{nullptr};   // build 587
-    QList<QWidget*> m_nr2MaskOnly;               // build 587
+    QList<QWidget*> m_nr2MaskOnly;               // build 587; build 984: Reduction only
+    bool          m_wdspNr2Mode{false};          // build 984: the radio's NR2 (WDSP EMNR)
     QSlider*      m_nr2Post2NlevelSlider{nullptr};
     QLabel*       m_nr2Post2NlevelLabel{nullptr};
     QSlider*      m_nr2Post2FactorSlider{nullptr};

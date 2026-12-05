@@ -589,6 +589,10 @@ void Hl2RxDsp::setEmnr(const QVariantMap& m)
     s.post2Nlevel = m.value(QStringLiteral("post2Nlevel"), 15.0).toDouble();
     s.post2Taper = m.value(QStringLiteral("post2Taper"), 12).toInt();
     s.post2Rate = m.value(QStringLiteral("post2Rate"), 5.0).toDouble();
+    // Build 984: AetherRX's NR2 MASK sliders (WDSP patch 34).
+    s.q = m.value(QStringLiteral("q"), 0.2).toDouble();
+    s.maskFloor = m.value(QStringLiteral("maskFloor"), 0.0).toDouble();
+    s.smoothTau = m.value(QStringLiteral("smoothTau"), 0.0).toDouble();
     if (s == m_emnr)
         return;
     if (s.run != m_emnr.run)

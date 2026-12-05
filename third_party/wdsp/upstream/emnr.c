@@ -297,6 +297,54 @@ void CwriteZetaHat(const char* cfile, int zetaHat_rows, int zetaHat_cols,
 void post2_calc_w(EMNR a);
 void post2_init_table(void);
 
+// AetherSDR patch 34: the per-frame smoothing coefficients from the time
+// constants at this frame advance (incr / rate). Closing: AetherSDR's NR2
+// 0.5 per frame of 128 samples at 8 kHz (a 23 ms time constant), never
+// slower than the opening.
+static void aether_emnr_coefs (EMNR a)
+{
+	const double frame = (double)a->incr / (double)a->rate;
+	const double tauDec = -(128.0 / 8000.0) / log (0.5);
+	if (a->aether_smooth_tau > 0.0)
+	{
+		a->aether_smooth = exp (-frame / a->aether_smooth_tau);
+		a->aether_smooth_dec = exp (-frame / tauDec);
+		if (a->aether_smooth_dec > a->aether_smooth)
+			a->aether_smooth_dec = a->aether_smooth;
+	}
+	else
+	{
+		a->aether_smooth = 0.0;
+		a->aether_smooth_dec = 0.0;
+	}
+}
+
+// AetherSDR patch 34: the floor and the smoothing over the finished mask
+// (after the AE filter), as AetherSDR's own NR2 does. The smoothed mask
+// follows the mask while the smoothing is off, so switching it on starts
+// from the present mask.
+static void aether_mask_post (EMNR a)
+{
+	int k;
+	const double fl = a->aether_floor;
+	const double c = a->aether_smooth;
+	const double cd = a->aether_smooth_dec;
+	for (k = 0; k < a->msize; k++)
+	{
+		double m = a->g.mask[k];
+		if (m < fl) m = fl;
+		if (c > 0.0)
+		{
+			const double s = (m < a->aether_smask[k]) ? cd : c;
+			a->aether_smask[k] = s * a->aether_smask[k] + (1.0 - s) * m;
+			m = a->aether_smask[k];
+		}
+		else
+			a->aether_smask[k] = m;
+		a->g.mask[k] = m;
+	}
+}
+
 void calc_emnr(EMNR a)
 {
 	int i;
@@ -363,11 +411,17 @@ void calc_emnr(EMNR a)
 	a->g.gamma_max = 40.0;
 	a->g.xi_min = pow(10.0, -40.0 / 10.0);
 	a->g.q = 0.2;
+	if (a->aether_q > 0.0) a->g.q = a->aether_q;   // AetherSDR patch 34
 	for (i = 0; i < a->g.msize; i++)
 	{
 		a->g.prev_mask[i] = 1.0;
 		a->g.prev_gamma[i] = 1.0;
 	}
+	// AetherSDR patch 34: the smoothed mask starts open, as prev_mask.
+	a->aether_smask = (double*)malloc0(a->msize * sizeof(double));
+	for (i = 0; i < a->msize; i++)
+		a->aether_smask[i] = 1.0;
+	aether_emnr_coefs (a);
 	a->g.gmax = 10000.0;
 	//
 	a->g.GG = (double *)malloc0(241 * 241 * sizeof(double));
@@ -608,6 +662,8 @@ void decalc_emnr(EMNR a)
 	_aligned_free(a->np.alphaHat);
 	_aligned_free(a->np.alphaOptHat);
 	_aligned_free(a->np.p);
+	// AetherSDR patch 34
+	_aligned_free(a->aether_smask);
 	// g
 	_aligned_free(a->g.zeta_true);
 	_aligned_free(a->g.zeta_hat);
@@ -1222,6 +1278,7 @@ void calc_gain (EMNR a)
 		}
 	}
 	if (a->g.ae_run) aepf(a);
+	aether_mask_post (a);   // AetherSDR patch 34
 }
 
 void xemnr (EMNR a, int pos)
@@ -1424,6 +1481,33 @@ double GetRXAEMNRGain(int channel)
 	if (!a || !a->run)
 		return -1.0;
 	return a->aether_gain;
+}
+
+// AetherSDR patch 34: AetherSDR's NR2 mask controls -- q the speech-presence
+// threshold (0.01 .. 0.99; 0 = upstream's 0.2), maskFloor the lowest mask value
+// (0 .. 1), smoothTau the mask smoothing time constant in seconds (0 = off).
+PORT
+void SetRXAEMNRaetherMask(int channel, double q, double maskFloor, double smoothTau)
+{
+	EMNR a;
+	EnterCriticalSection (&ch[channel].csDSP);
+	a = rxa[channel].emnr.p;
+	if (q > 0.0)
+	{
+		if (q < 0.01) q = 0.01;
+		if (q > 0.99) q = 0.99;
+		a->aether_q = q;
+		a->g.q = q;
+	}
+	else
+	{
+		a->aether_q = 0.0;
+		a->g.q = 0.2;
+	}
+	a->aether_floor = (maskFloor > 0.0) ? (maskFloor < 1.0 ? maskFloor : 1.0) : 0.0;
+	a->aether_smooth_tau = (smoothTau > 0.0) ? smoothTau : 0.0;
+	aether_emnr_coefs (a);
+	LeaveCriticalSection (&ch[channel].csDSP);
 }
 
 // AetherSDR patch 30: freeze / unfreeze the NR2 (EMNR) across a transmission.

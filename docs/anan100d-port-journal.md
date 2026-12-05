@@ -16920,6 +16920,33 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `MicronUsb.h/.cpp`, `ForkBuild.h`.
 
+### Сборка 984 — NR2 (WDSP EMNR): возвращены Naturalness, Smoothing и Voice Threshold
+
+Оператор, 05.12, о NR2: «нет ползунков Reduction, Naturalness, Smoothing и Voice Threshold… галочка After AGC не нужна, у нас шумодав всегда стоит до АРУ — проверь, правда ли это. Если настройки не получится вернуть, ползунки лишние и их нужно убрать». Выбрано: «вернуть 3 ползунка патчем».
+
+**Проверка.**
+- Ползунки действительно скрыты с 587: в WDSP у EMNR для них нет вызовов.
+- Сам NR2 AetherSDR — порт того же EMNR, и три из четырёх в нём есть:
+  - **Voice Threshold** — это `g.q` EMNR, в WDSP зашит 0,2 (как наш ползунок по умолчанию);
+  - **Naturalness** — нижний предел маски;
+  - **Smoothing** — сглаживание маски во времени.
+- **«After AGC» работает:** `SetRXAEMNRPosition` переносит EMNR за `xwcpagc` в цепочке RXA. По умолчанию он стоит до АРУ. Утверждение «всегда до АРУ» неверно, галочка оставлена.
+
+**Сделано — патч WDSP 34** (`emnr.h/.c`, `aether_wdsp.h`, `AETHERSDR-PATCHES.md`): `SetRXAEMNRaetherMask(channel, q, maskFloor, smoothTau)`.
+- `q` → `g.q`; хранится в `aether_q` и переживает `calc_emnr` (0 → 0,2).
+- После AE-фильтра, в конце `calc_gain` (`aether_mask_post`), как в NR2 AetherSDR:
+  - пол маски;
+  - сглаживание по бинам: открытие — с заданной постоянной, закрытие — 0,5 за кадр 16 мс (23 мс) или быстрее.
+
+  Коэффициенты пересчитываются по шагу кадра EMNR (`incr / rate`). Память decision-directed (`prev_mask`) — несглаженная маска.
+- `WdspChannel::EmnrSettings` (+ `q`, `maskFloor`, `smoothTau`), `Hl2RxDsp::setEmnr`, `MainWindow::ananEmnrPushAll`. Значения берутся из `Nr2SettingsModel`, тех же, что у ползунков. Smoothing AetherSDR — множитель за кадр 256 отсчётов при 24 кГц (10,7 мс); в WDSP уходит постоянная времени, поэтому одно и то же значение сглаживает одинаково.
+- Ползунки шлются в радио сразу (`MainWindow_Wiring`), а не по тику 500 мс.
+- **AetherRX → NR2 → MASK:** на радио показаны Naturalness, Smoothing и Threshold, скрыт только Reduction. Threshold активен для Linear, Gamma и Trained (в EMNR Trained тоже использует q); для Log он, как и раньше, затемнён.
+
+**К сведению.** Smoothing по умолчанию 0,85 (около 66 мс). Раньше в WDSP этого сглаживания не было, поэтому звук NR2 при настройках по умолчанию станет чуть мягче. Положение 0,50 — самое слабое из доступных; полностью выключить нельзя, как и в AetherSDR. Reduction (потолок маски) не выведен: это `g.gmax` EMNR (10000), при желании его можно вывести тем же патчем.
+
+Файлы: `emnr.h/.c`, `aether_wdsp.h`, `AETHERSDR-PATCHES.md`, `WdspChannel.h/.cpp`, `Hl2RxDsp.cpp`, `MainWindow.cpp`, `MainWindow_Wiring.cpp`, `AetherDspWidget.h/.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

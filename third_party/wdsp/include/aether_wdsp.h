@@ -75,6 +75,11 @@ void SetRXAEMNRpost2Rate(int channel, double tc);
 double GetRXAEMNRGain(int channel);
 // AetherSDR patch 30 (ANAN fork build 592): NR2 frozen across a transmission.
 void SetRXAEMNRFreeze(int channel, int freeze);
+// AetherSDR patch 34 (ANAN fork build 984): AetherSDR's NR2 mask controls on
+// WDSP's EMNR -- the speech-presence threshold (Voice Threshold; 0 = 0.2), a
+// floor under the mask (Naturalness) and the mask smoothing time constant in
+// seconds (Smoothing; 0 = off).
+void SetRXAEMNRaetherMask(int channel, double q, double maskFloor, double smoothTau);
 // AetherSDR patch 31 (ANAN fork build 601): the receive filters emptied at
 // the end of a transmission (RXA.c).
 void RXAFlushFilters(int channel);

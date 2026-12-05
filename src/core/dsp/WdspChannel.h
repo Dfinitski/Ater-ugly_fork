@@ -444,6 +444,12 @@ public:
         double post2Nlevel = 15.0;
         int post2Taper = 12;
         double post2Rate = 5.0;
+        // Build 984 (WDSP patch 34): AetherRX's NR2 MASK sliders -- Voice
+        // Threshold (speech-presence q), Naturalness (mask floor), Smoothing
+        // (mask time constant, s; 0 = off).
+        double q = 0.2;
+        double maskFloor = 0.0;
+        double smoothTau = 0.0;
         bool operator==(const EmnrSettings&) const = default;
     };
     bool setEmnr(const EmnrSettings& settings) noexcept;

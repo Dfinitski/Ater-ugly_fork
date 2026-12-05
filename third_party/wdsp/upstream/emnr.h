@@ -205,6 +205,17 @@ typedef struct _emnr
 	// AetherSDR patch 30: frozen -- no input taken, no state changed, the
 	// output silent (the receiver's own transmission kept out).
 	int aether_freeze;
+	// AetherSDR patch 34: AetherSDR's NR2 mask controls on WDSP's EMNR --
+	// the speech-presence threshold (g.q; 0 keeps upstream's 0.2), a floor
+	// under the mask (Naturalness; 0 = none) and a temporal smoothing of the
+	// mask (time constant in s; 0 = off), closing faster than it opens.
+	// Kept across calc_emnr (rate / size changes).
+	double aether_q;
+	double aether_floor;
+	double aether_smooth_tau;
+	double aether_smooth;       // per-frame coefficient, opening
+	double aether_smooth_dec;   // per-frame coefficient, closing
+	double* aether_smask;       // the smoothed mask (msize)
 }emnr, *EMNR;
 
 extern EMNR create_emnr (int run, int position, int size, double* in, double* out, int fsize, int ovrlp, 

@@ -1585,6 +1585,10 @@ void MainWindow::wireAetherDspWidget(AetherDspWidget* w)
     // their settings go to the receivers at once (otherwise on the next
     // half-second push).
     connect(w, &AetherDspWidget::dfnrAttenLimitChanged, this, [this](float) { ananEmnrPushAll(); });
+    // Build 984: the NR2 MASK sliders on the radio's NR2 (WDSP patch 34) at once.
+    connect(w, &AetherDspWidget::nr2GainFloorChanged, this, [this](float) { ananEmnrPushAll(); });
+    connect(w, &AetherDspWidget::nr2GainSmoothChanged, this, [this](float) { ananEmnrPushAll(); });
+    connect(w, &AetherDspWidget::nr2QsppChanged, this, [this](float) { ananEmnrPushAll(); });
     connect(w, &AetherDspWidget::dfnrPostFilterBetaChanged, this, [this](float) { ananEmnrPushAll(); });
     connect(w, &AetherDspWidget::nnrStrengthChanged, this, [this](int) { ananEmnrPushAll(); });
     connect(w, &AetherDspWidget::nnrModelChanged, this, [this](int) { ananEmnrPushAll(); });
