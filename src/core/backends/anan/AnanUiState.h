@@ -30,6 +30,13 @@ namespace AetherSDR::anan {
 // roll-off itself has not been measured per firmware -- the backend logs the
 // edge profile of receiver 1 ("ANAN pan edge profile") for that.
 inline constexpr double kUsableSpanFraction = 0.9;
+// MicronSDR branch, build 989 (MicronSDR Panarama: WF_STRIP, "a strip of
+// synthetic noise, repeated to fill the screen after a zoom-out"): the left
+// part of every Micron waterfall row, this fraction of its points, is
+// synthetic noise (Hl2Backend::micronPublishView); the panadapter fills the
+// waterfall where no row reaches with pixels picked from it at random
+// (SpectrumWidget remapHistoryRowInto / texturedquad_rowframes.frag).
+inline constexpr double kMicronWfNoiseStripFrac = 0.05;
 
 class AnanUiState {
 public:

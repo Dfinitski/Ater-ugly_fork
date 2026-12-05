@@ -6448,7 +6448,9 @@ static void remapHistoryRowInto(
     bool preservePeaks,
     const quint8* supplementalSrc = nullptr,
     double supplementalCenterMhz = 0.0,
-    double supplementalBandwidthMhz = 0.0)
+    double supplementalBandwidthMhz = 0.0,
+    int noiseStripPx = 0,
+    quint32 noiseSeed = 0)
 {
     if (rowBwMhz <= 0.0 || curBwMhz <= 0.0) {
         for (int x = 0; x < w; ++x) {
@@ -6486,6 +6488,18 @@ static void remapHistoryRowInto(
                 supplementalSrc, w,
                 supplementalCenterMhz, supplementalBandwidthMhz,
                 curCenterMhz, curBwMhz, x, preservePeaks)];
+            continue;
+        }
+        // MicronSDR branch, build 989: a Micron row's synthetic noise strip
+        // (the left noiseStripPx pixels of its supplemental row, see
+        // anan::kMicronWfNoiseStripFrac), a pixel of it picked at random --
+        // the band's noise, as MicronSDR repeats its WF_STRIP, not a field.
+        if (haveSupplemental && noiseStripPx > 0) {
+            quint32 h = (static_cast<quint32>(x) * 2654435761u) ^ (noiseSeed * 2246822519u);
+            h ^= h >> 15;
+            h *= 2654435761u;
+            h ^= h >> 13;
+            dst[x] = colorLut[supplementalSrc[h % static_cast<quint32>(noiseStripPx)]];
             continue;
         }
         // No frame covers this column. Palette floor, not a black gap -- same
@@ -6715,12 +6729,18 @@ void SpectrumWidget::paintWaterfallRowsFromHistory(
                 wroteSupplemental = true;
             }
         } else {
+            // Build 989: the Micron rows' noise strip (90 % of it, away from
+            // the data it borders).
+            const int noiseStripPx = AetherSDR::anan::AnanUiState::instance().micronFullSpan
+                ? std::max(1, static_cast<int>(AetherSDR::anan::kMicronWfNoiseStripFrac * 0.9 * w))
+                : 0;
             remapHistoryRowInto(dst, src, w, colorLut,
                                 rowCenter, rowBw,
                                 centerMhz, bandwidthMhz,
                                 m_kiwiSdrWaterfallActive,
                                 supplementalSrc,
-                                supplementalCenter, supplementalBw);
+                                supplementalCenter, supplementalBw,
+                                noiseStripPx, static_cast<quint32>(rowIndex));
         }
 
         // Label the pixels that were actually written. Claiming supplemental
@@ -16899,7 +16919,10 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
         scrollSampleOffsetUnit,
         m_wfGpuTexH > 0 ? 1.0f / static_cast<float>(m_wfGpuTexH) : 0.0f,
         static_cast<float>(m_wfGpuTexH),
-        0.0f,
+        // Build 989 (was padding): the Micron rows' noise strip, a fraction of
+        // the supplemental row (0 = none) -- texturedquad_rowframes.frag.
+        AetherSDR::anan::AnanUiState::instance().micronFullSpan
+            ? static_cast<float>(AetherSDR::anan::kMicronWfNoiseStripFrac * 0.9) : 0.0f,
         // floorColor -- the palette's t=0 colour, so the shader's "no data
         // here" exits match the CPU fills (waterfallFloorRgb()) instead of
         // hardcoding black. No-op for every preset that is #000000 at zero.

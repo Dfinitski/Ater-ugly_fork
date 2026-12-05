@@ -7436,7 +7436,16 @@ void Hl2Backend::micronPublishView(bool withRow)
                 wide.resize(points);
                 const double w = (f1 - f0) / static_cast<double>(points);
                 const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                // Build 989 (MicronSDR's WF_STRIP): the left 5 % of the row is
+                // synthetic noise whatever is there -- the panadapter repeats it
+                // where no row reaches (a zoom-out past the rows' width).
+                const std::size_t strip = static_cast<std::size_t>(
+                    std::llround(anan::kMicronWfNoiseStripFrac * static_cast<double>(points)));
                 for (std::size_t i = 0; i < points; ++i) {
+                    if (i < strip) {
+                        wide[i] = micronNoiseSample();
+                        continue;
+                    }
                     const double fa = f0 + static_cast<double>(i) * w;
                     const double fb = fa + w;
                     float v = 0.0f;

@@ -15,7 +15,10 @@ layout(std140, binding = 0) uniform Uniforms {
     float scrollSampleOffsetUnit;
     float texelHeightUnit;
     float waterfallRows;
-    float padding7;
+    // MicronSDR branch, build 989 (was padding7): the fraction of a row's
+    // supplemental texture at its left holding synthetic noise (Micron rows,
+    // MicronSDR's WF_STRIP); 0 = none.
+    float noiseStripFrac;
     // The palette's t=0 colour (SpectrumWidget::waterfallFloorRgb()). Every
     // "no data here" exit below returns it rather than black, so the GPU
     // pipeline agrees with the CPU fills by construction instead of by
@@ -46,6 +49,16 @@ vec4 sampleWaterfallSourceAge(float sourceAge, float unit, float rows)
             + (v_uv.x - 0.5) * targetBandwidthMhz / rowFrame.w;
         if (supplementalU >= 0.0 && supplementalU <= 1.0) {
             return texture(supplementalTex, vec2(supplementalU, rowY));
+        }
+        // Build 989: where no row reaches, a pixel of the row's noise strip
+        // picked at random (by column and row) -- not the palette floor.
+        if (noiseStripFrac > 0.0) {
+            // A sin-free hash (Dave Hoskins' hash12): stable on every GPU.
+            vec2 p = vec2(floor(v_uv.x * 4096.0), floor(rowY * 4096.0));
+            vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+            p3 += dot(p3, p3.yzx + 33.33);
+            float h = fract((p3.x + p3.y) * p3.z);
+            return texture(supplementalTex, vec2(h * noiseStripFrac, rowY));
         }
     }
     return floorColor;
