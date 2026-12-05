@@ -17050,6 +17050,16 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `SpectrumWidget.cpp`, `resources/shaders/texturedquad_rowframes.frag`, `ForkBuild.h`.
 
+### Сборка 991 — исправление сборки шейдера после 990
+
+Оператор, 05.12: сборка упала — `qsb … texturedquad_rowframes.frag: Shader baking failed: textureSize is not supported in ESSL 100.`
+
+**Причина.** В 990 шейдер брал ширину текстуры через `textureSize`. qsb собирает шейдер и для GLSL ES 1.00 (`--glsl 100es,120,150`), а там этой функции нет.
+
+**Сделано.** Ячейка шума — фиксированная 1/4096 ширины строки вместо текселя: шейдер `floor(supplementalU × 4096)`, CPU-путь (`remapHistoryRowInto`) так же. Шум по-прежнему привязан к частотам строки и движется с ней.
+
+Файлы: `resources/shaders/texturedquad_rowframes.frag`, `SpectrumWidget.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
