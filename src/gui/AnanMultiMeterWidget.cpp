@@ -73,12 +73,11 @@ double sPositionRaw(double dbm)
 }
 
 // Build 738 (operator, 25.11): the S line stays, its marks and figures move
-// left; the pointer follows the same marks. Above S9+60 the pointer runs on
-// to the line's end. Build 979 (operator, 04.12: "the scale starts with 1
-// right at the edge"): the S1 mark is the line's start (it was 2 units in).
+// left until the S1 mark is 2 units from the line's start; the pointer
+// follows the same marks. Above S9+60 the pointer runs on to the line's end.
 double sPosition(double dbm)
 {
-    const double shift = sPositionRaw(-121.0);
+    const double shift = sPositionRaw(-121.0) - 2.0 / (kScaleX1 - kScaleX0);
     return std::clamp(sPositionRaw(dbm) - shift, 0.0, 1.0);
 }
 
@@ -298,8 +297,7 @@ AnanMultiMeterWidget::Scale AnanMultiMeterWidget::scaleOf(Row row) const
     Scale s;
     switch (row) {
     case Row::S:
-        // Build 979 (operator, 04.12: "all the figures 1 to 9, none left out").
-        for (int u = 1; u <= 9; ++u)
+        for (int u : {1, 3, 5, 7, 9})
             s.marks.append({sPosition(-127.0 + 6.0 * u), QString::number(u)});
         for (int db : {20, 40, 60})
             s.marks.append({sPosition(-73.0 + db), QStringLiteral("+%1").arg(db)});
