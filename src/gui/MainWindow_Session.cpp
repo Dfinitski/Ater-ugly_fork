@@ -1249,6 +1249,9 @@ void MainWindow::wireRadioModel()
         m_ananDiscovery.setSweepPaused(connected);
         if (!connected)
             m_hwPttInput = {};
+        // Build 987: View > Appearance's own set for a Micron-TRX.
+        if (connected)
+            switchAppearanceProfile();
         // Build 465 (operator, 16.11): no "+" (add a radio) while one runs.
         if (m_titleBar && m_titleBar->radioTabBar())
             m_titleBar->radioTabBar()->setAddButtonHidden(connected);

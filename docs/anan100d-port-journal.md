@@ -16976,6 +16976,29 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `P2Transport.cpp`, `AnanTxEngine.cpp`, `Hl2Backend.cpp` (комментарий), `ForkBuild.h`.
 
+### Сборка 987 — окно Appearance: свои настройки для Micron
+
+Оператор, 05.12: «сделай, чтобы настройки окна Appearance отдельно запоминались и применялись для Микрона».
+
+**Сделано.** Два набора настроек View → Appearance: **Micron** — для Micron-TRX, **Default** — для всех остальных радио.
+- Настройки сохраняют прежние имена, поэтому все места, которые их читают, работают как раньше. Живые значения — это набор радио, подключённого последним; какой именно, записано в AppSettings `AppearanceProfileActive`.
+- При подключении (`connectionStateChanged(true)`, вид радио — по флагу Micron, который бэкенд ставит при connect) радио другого вида:
+  1. живые значения уходят в хранилище своего набора `AppearanceProfile<набор>_<ключ>` (несохранённый ключ так и хранится — несохранённым);
+  2. на их место встаёт набор этого вида;
+  3. всё применяется сразу (`applyAppearanceSettings`) — то же, что делают переключатели окна. Открытое окно Appearance закрывается: открытое заново, оно покажет нужный набор.
+- В первый раз набор Micron начинается с копии текущих настроек.
+- Что входит:
+  - Meters: Vintage Meter, SWR на S-метре;
+  - Title Bar: Simple Power Button, 2 Side Panels, Applets when minimized, SWL Button;
+  - Bottom Panel: все 12 элементов и их порядок;
+  - Panadapter: Jump From Edge, From The End, Zoom on Bottom, Slice on Bottom.
+
+  Кнопки Extra Applets — не настройки, их окна живут в раскладке апплетов.
+- Пока радио отключено, изменения в окне относятся к набору последнего подключённого радио.
+- В лог: «Appearance: the Micron set in place of the Default set».
+
+Файлы: `MainWindow.h/.cpp`, `MainWindow_Session.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

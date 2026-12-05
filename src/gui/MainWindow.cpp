@@ -917,6 +917,135 @@ void MainWindow::layoutBottomCenter()
 
 // Build 823: an element switched on in Appearance goes to the end of the left
 // group / the start of the right one; the order is saved.
+// ANAN fork build 987 (operator, 05.12: "make the Appearance window's
+// settings remembered and applied separately for the Micron"). The settings
+// the View > Appearance window writes (below) keep their names -- every
+// reader works as before -- and hold the set of the radio connected last:
+// "Micron" for a Micron-TRX, "Default" for every other radio. On a connect of
+// the other kind the live values are stored under
+// "AppearanceProfile<set>_<key>" (a key not set is stored as not set) and
+// that kind's stored set is put in their place; the first time a set is
+// needed it starts as a copy of the other. AppSettings
+// "AppearanceProfileActive" says which set the live values are.
+namespace {
+const char* const kAppearanceProfileKeys[] = {
+    // Meters
+    "SMeterPhotoFace", "SMeterShowSwr",
+    // Title Bar
+    "TitleBarSimplePowerButton", "ShowTwoSidePanels", "ShowAppletsWhenMinimized", "ShowSwlButton",
+    // Bottom Panel (the elements and their order)
+    "BottomPanelShowAntenna", "BottomPanelShowTx", "BottomPanelShowAttenuators",
+    "BottomPanelFastAeDsp", "BottomPanelShowDithRand", "BottomPanelShowHamBands",
+    "BottomPanelShowSwlBands", "BottomPanelShowModes", "BottomPanelShowAeDspPresets",
+    "BottomPanelShowStationName", "BottomPanelShowCpu", "BottomPanelShowUtc",
+    "BottomPanelLeftOrder", "BottomPanelRightOrder",
+    // Panadapter
+    "PanJumpFromEdgePct", "PanJumpFromEnd", "PanZoomCorner", "PanSliceOnBottom",
+};
+} // namespace
+
+void MainWindow::switchAppearanceProfile()
+{
+    auto& st = AppSettings::instance();
+    const QString want = anan::AnanUiState::instance().micronFullSpan
+        ? QStringLiteral("Micron") : QStringLiteral("Default");
+    const QString cur = st.value(QStringLiteral("AppearanceProfileActive"),
+                                 QStringLiteral("Default")).toString();
+    if (cur == want)
+        return;
+    const QString curPrefix = QStringLiteral("AppearanceProfile%1_").arg(cur);
+    const QString wantPrefix = QStringLiteral("AppearanceProfile%1_").arg(want);
+    const QString wantSavedKey = QStringLiteral("AppearanceProfile%1Saved").arg(want);
+    const bool wantSaved = st.value(wantSavedKey, QStringLiteral("False")).toString()
+                           == QLatin1String("True");
+    for (const char* k : kAppearanceProfileKeys) {
+        const QString key = QString::fromLatin1(k);
+        if (st.contains(key))
+            st.setValue(curPrefix + key, st.value(key));
+        else
+            st.remove(curPrefix + key);
+    }
+    st.setValue(QStringLiteral("AppearanceProfile%1Saved").arg(cur), QStringLiteral("True"));
+    if (wantSaved) {
+        for (const char* k : kAppearanceProfileKeys) {
+            const QString key = QString::fromLatin1(k);
+            if (st.contains(wantPrefix + key))
+                st.setValue(key, st.value(wantPrefix + key));
+            else
+                st.remove(key);
+        }
+    }
+    st.setValue(QStringLiteral("AppearanceProfileActive"), want);
+    st.save();
+    qInfo() << "Appearance: the" << want << "set in place of the" << cur << "set"
+            << (wantSaved ? "" : "(first use: a copy of it)");
+    if (wantSaved)
+        applyAppearanceSettings();
+}
+
+// Build 987: what the Appearance window's controls do on a change, for every
+// setting at once (after a set swap).
+void MainWindow::applyAppearanceSettings()
+{
+    auto& st = AppSettings::instance();
+    auto isTrue = [&st](const char* key, bool def) {
+        return st.value(QString::fromLatin1(key), def ? QStringLiteral("True") : QStringLiteral("False"))
+                   .toString() == QLatin1String("True");
+    };
+    // An open Appearance window shows the other set: closed (reopened, it
+    // reads this one).
+    if (auto* dlg = findChild<QDialog*>(QStringLiteral("appearanceDialog")))
+        dlg->close();
+    // Meters
+    if (m_appletPanel) {
+        m_appletPanel->setVintageMeter(isTrue("SMeterPhotoFace", false));
+        if (m_appletPanel->sMeterWidget())
+            m_appletPanel->sMeterWidget()->setShowSwrReadout(isTrue("SMeterShowSwr", false));
+    }
+    // Title Bar
+    RadioTab::setSimplePower(isTrue("TitleBarSimplePowerButton", false));
+    if (m_titleBar && m_titleBar->radioTabBar())
+        m_titleBar->radioTabBar()->applySimplePower();
+    if (!dualPanelsAllowed()) {
+        if (m_dualPanelsActive)
+            setDualPanels(false, /*persist=*/false);
+    } else if (!m_dualPanelsActive && isTrue("AppletPanelDual", false)) {
+        bool floating = false, dockedLeft = false, visible = false;
+        appletPanelState(&floating, &dockedLeft, &visible);
+        setDualPanels(true, /*persist=*/false);
+        applyAppletPanelState(false, dockedLeft, true);
+    }
+    updateDualTitleBar();
+    {
+        const bool swl = isTrue("ShowSwlButton", false);
+        BandSettings::setSwlEnabled(swl);
+        if (m_panStack) {
+            for (auto* applet : m_panStack->allApplets()) {
+                if (applet && applet->spectrumWidget() && applet->spectrumWidget()->overlayMenu())
+                    applet->spectrumWidget()->overlayMenu()->setSwlButtonShown(swl);
+            }
+        }
+        if (m_appletPanel && m_appletPanel->bandApplet())
+            m_appletPanel->bandApplet()->setSwlButtonShown(swl);
+    }
+    // Bottom Panel
+    BandSettings::setSwlBottomEnabled(isTrue("BottomPanelShowSwlBands", false));
+    applyBottomPanelLayout();
+    if (m_stationNickLabel) {
+        m_stationNickLabel->setVisible(isTrue("BottomPanelShowStationName", true));
+        updateStatusBarMinimumWidth();
+    }
+    // Panadapter (Jump From Edge / From The End are read where they act)
+    SpectrumWidget::setZoomCorner(st.value(QStringLiteral("PanZoomCorner"), 0).toInt() != 0 ? 2 : 0);
+    for (SpectrumWidget* sw : findChildren<SpectrumWidget*>())
+        sw->applyZoomCorner();
+    PanadapterApplet::setSliceOnBottom(isTrue("PanSliceOnBottom", false));
+    if (m_panStack) {
+        for (PanadapterApplet* pa : m_panStack->allApplets())
+            pa->relayoutHeader();
+    }
+}
+
 void MainWindow::setBottomPanelElement(const QString& id, bool on)
 {
     auto& st = AppSettings::instance();

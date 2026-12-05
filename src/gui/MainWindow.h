@@ -481,6 +481,11 @@ private:
     // not fit left of it moved past it; the window's minimum width.
     void layoutBottomCenter();
     void setBottomPanelElement(const QString& id, bool on);
+    // Build 987 (operator, 05.12): View > Appearance kept apart for the
+    // Micron -- on a connect, the live settings swapped for the set of that
+    // kind of radio (Micron / the others), then applied. See MainWindow.cpp.
+    void switchAppearanceProfile();
+    void applyAppearanceSettings();
     // ANAN fork build 978: the bottom bar's AetherDSP presets (AeR1..4 for
     // AetherRX, AeT1..4 for AetherTX) -- see MainWindow.cpp.
     void aeDspPresetClicked(bool tx, int slot);
