@@ -6495,7 +6495,15 @@ static void remapHistoryRowInto(
         // anan::kMicronWfNoiseStripFrac), a pixel of it picked at random --
         // the band's noise, as MicronSDR repeats its WF_STRIP, not a field.
         if (haveSupplemental && noiseStripPx > 0) {
-            quint32 h = (static_cast<quint32>(x) * 2654435761u) ^ (noiseSeed * 2246822519u);
+            // Build 990 (operator, 05.12: "the noise stands still while the
+            // panorama is dragged -- it must move with the device's data"):
+            // the pick is keyed by the column's place in the ROW's own
+            // frequency frame (cells of one supplemental pixel, as its data),
+            // not by the screen column -- the noise moves with the row.
+            const double u = ((freqLeftMhz + freqRightMhz) * 0.5 - supplementalStartMhz)
+                / supplementalBandwidthMhz;
+            const auto cell = static_cast<qint64>(std::floor(u * static_cast<double>(w)));
+            quint32 h = (static_cast<quint32>(cell) * 2654435761u) ^ (noiseSeed * 2246822519u);
             h ^= h >> 15;
             h *= 2654435761u;
             h ^= h >> 13;

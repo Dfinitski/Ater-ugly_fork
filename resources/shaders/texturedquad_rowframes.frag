@@ -54,7 +54,11 @@ vec4 sampleWaterfallSourceAge(float sourceAge, float unit, float rows)
         // picked at random (by column and row) -- not the palette floor.
         if (noiseStripFrac > 0.0) {
             // A sin-free hash (Dave Hoskins' hash12): stable on every GPU.
-            vec2 p = vec2(floor(v_uv.x * 4096.0), floor(rowY * 4096.0));
+            // Build 990: keyed by the place in the ROW's own frequency frame
+            // (cells of one supplemental texel, as its data), not by the
+            // screen column -- the noise moves with the row when dragged.
+            float texW = float(textureSize(supplementalTex, 0).x);
+            vec2 p = vec2(floor(supplementalU * texW), floor(rowY * 4096.0));
             vec3 p3 = fract(vec3(p.xyx) * 0.1031);
             p3 += dot(p3, p3.yzx + 33.33);
             float h = fract((p3.x + p3.y) * p3.z);
