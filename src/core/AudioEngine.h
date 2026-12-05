@@ -198,6 +198,16 @@ public:
     // PortAudio; RxAudioSink.h). Restarts a running RX stream.
     void  setRxExclusiveMode(bool on);
     bool  rxExclusiveMode() const { return m_rxExclusive.load(); }
+    // ANAN fork build 994 (operator: "put both settings into the sound
+    // options, up to the user"). The Windows shared-mode device buffer of the
+    // RX output (was a fixed 30 ms since build 600); restarts a running RX
+    // stream. And the post-transmit pre-roll: after the transmit hold, RX
+    // audio reaches the sound device only once this much is queued (0 = off,
+    // the behaviour of builds 599..993).
+    void  setRxDeviceBufferMs(int ms);
+    int   rxDeviceBufferMs() const { return m_rxDeviceBufferMs.load(); }
+    void  setRxPostTxPrerollMs(int ms) { m_rxPostTxPrerollMs.store(qBound(0, ms, 200)); }
+    int   rxPostTxPrerollMs() const { return m_rxPostTxPrerollMs.load(); }
     // Build 607: the PC CW sidetone and Quindar tone mixed into the exclusive
     // output (CW applet, "PC sidetone in exclusive mode"); off: not heard on
     // the PC while exclusive mode holds the card.
@@ -1248,6 +1258,11 @@ private:
     std::atomic<float> m_rxOutputTrimDb{0.0f};  // ±12 dB linear trim, post-boost
     std::atomic<int>   m_rxPan{50};       // 0=left, 50=centre, 100=right (#1460)
     std::atomic<int>   m_rxBufferCapMs{100}; // RX buffer cap in ms (#1505; default lowered 200->100 for #3193)
+    // Build 994: Windows shared RX device buffer and the post-TX pre-roll.
+    std::atomic<int>   m_rxDeviceBufferMs{30};
+    std::atomic<int>   m_rxPostTxPrerollMs{0};
+    std::atomic<bool>  m_rxPostTxPrerollArmed{false};
+    std::atomic<qint64> m_rxPostTxPrerollStartMs{0};
     std::atomic<bool>  m_muted{false};
     // RX sink device rate (negotiated via AudioFormatNegotiator). Audio is
     // resampled from the 24k canonical rate up to this when they differ (#3306).

@@ -2444,6 +2444,41 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
                                   aggregateKiwiOutputBytes,
                                   m_radeRxBuffer.size()}));
     len = (len / frameBytes) * frameBytes;
+    // ANAN fork build 994: post-transmit pre-roll (Radio Setup -> Audio).
+    // dropQueuedRxSilence() emptied the queue at the end of the transmit
+    // hold, so receive restarted with only a few ms in the sound device and
+    // the first blocks after it (arriving with gaps up to ~30 ms) could
+    // underrun it -- short breaks right after the switch to receive. Hold the
+    // output until the pre-roll is queued; the queued audio then stays as a
+    // cushion. The target is kept below the buffer cap (it would be trimmed
+    // away), and a timeout releases the hold if audio stops coming.
+    if (m_rxPostTxPrerollArmed.load(std::memory_order_relaxed)) {
+        const int producerRate = std::max(1, m_rxProducerRate.load());
+        const int prerollMs = std::min(m_rxPostTxPrerollMs.load(),
+                                       std::max(0, effectiveBufMs - 20));
+        const qsizetype queuedMainRaw =
+            m_rxBuffer.size() + queuedAudioBytes(m_rxPackets)
+            + rawEquivalentAudioBytes(m_rxOutputBuffer.size(), sampleRate,
+                                      producerRate);
+        const qsizetype targetRaw = audioBytesForMsAtRate(producerRate, prerollMs);
+        const qint64 nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        const qint64 heldMs =
+            nowMs - m_rxPostTxPrerollStartMs.load(std::memory_order_relaxed);
+        const bool timedOut = heldMs > static_cast<qint64>(prerollMs) + 500;
+        if (prerollMs > 0 && queuedMainRaw < targetRaw && !timedOut) {
+            len = 0;
+        } else {
+            m_rxPostTxPrerollArmed.store(false, std::memory_order_relaxed);
+            qInfo().nospace().noquote()
+                << "AudioEngine: post-transmit pre-roll "
+                << (timedOut ? QStringLiteral("timed out") : QStringLiteral("done"))
+                << ": " << (queuedMainRaw / frameBytes * 1000 / producerRate)
+                << " ms queued (target " << prerollMs << " ms) after "
+                << heldMs << " ms; the sound device holds "
+                << m_rxPlaybackQueuedMs.load(std::memory_order_relaxed) << " ms";
+        }
+    }
     if (len > 0)
     {
         QByteArray chunk;
@@ -4293,8 +4328,10 @@ bool AudioEngine::openRxSinkDevice(int producerRate)
         // buffer to the size of the delay"): 50 -> 30 ms. The drain timer is a
         // 10 ms PreciseTimer, so 30 ms keeps two drain periods queued in the
         // device beyond the one being played.
-        constexpr int kWinRxDeviceBufferMs = 30;
-        const qint64 winRxBufBytes = candidate.bytesForDuration(kWinRxDeviceBufferMs * 1000LL);
+        // Build 994: the size is a setting (Radio Setup -> Audio, "Device
+        // Buffer"), 30 ms by default.
+        const int winRxDeviceBufferMs = m_rxDeviceBufferMs.load();
+        const qint64 winRxBufBytes = candidate.bytesForDuration(winRxDeviceBufferMs * 1000LL);
         if (winRxBufBytes > 0)
             sink->setBufferSize(static_cast<qsizetype>(winRxBufBytes));
 #endif
@@ -7888,6 +7925,20 @@ void AudioEngine::setRxExclusiveMode(bool on)
     }
 }
 
+void AudioEngine::setRxDeviceBufferMs(int ms)
+{
+    // ANAN fork build 994: the Windows shared-mode RX device buffer. Takes
+    // effect at the next open; a running RX stream is reopened now.
+    ms = qBound(10, ms, 500);
+    if (m_rxDeviceBufferMs.exchange(ms) == ms)
+        return;
+    qCWarning(lcAudio) << "AudioEngine: RX device buffer" << ms << "ms";
+    if (m_audioSink) {
+        stopRxStream();
+        startRxStream();
+    }
+}
+
 void AudioEngine::attachExclusiveSideTones()
 {
     if (!m_audioSink || !m_audioSink->exclusive())
@@ -7947,6 +7998,18 @@ void AudioEngine::dropQueuedRxSilence()
                               ? QStringLiteral(", exclusive, underruns %1").arg(m_audioSink->underruns())
                               : QString())
                       << ")";
+    // Build 994: hold the output until the post-transmit pre-roll is queued
+    // (drainRxAudio). Off with 0 ms.
+    const int prerollMs = m_rxPostTxPrerollMs.load();
+    if (prerollMs > 0) {
+        m_rxPostTxPrerollStartMs.store(
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count(),
+            std::memory_order_relaxed);
+        m_rxPostTxPrerollArmed.store(true, std::memory_order_relaxed);
+        qInfo().nospace() << "AudioEngine: post-transmit pre-roll " << prerollMs
+                          << " ms armed";
+    }
     updateRxBufferStats();
 }
 

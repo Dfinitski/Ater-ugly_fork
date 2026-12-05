@@ -2023,6 +2023,12 @@ MainWindow::MainWindow(QWidget* parent)
     // Setup -> Audio, "Exclusive mode").
     m_audio->setRxExclusiveMode(
         AppSettings::instance().value("AudioRxExclusive", "False").toString() == "True");
+    // Build 994: the receive pre-roll after a transmission and the Windows
+    // shared-output sound card buffer (Radio Setup -> Audio).
+    m_audio->setRxPostTxPrerollMs(
+        AppSettings::instance().value("AudioPostTxPrerollMs", "0").toInt());
+    m_audio->setRxDeviceBufferMs(
+        AppSettings::instance().value("AudioDeviceBufferMs", "30").toInt());
     // Build 607/608: the PC sidetone / Quindar tone always go into an
     // exclusive output (the CW applet's checkbox of 607 removed, operator
     // 21.11: "too many buttons"; CWX has its own "PC sidetone for CWX").

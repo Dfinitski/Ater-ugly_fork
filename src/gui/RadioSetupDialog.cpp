@@ -5913,6 +5913,94 @@ QWidget* RadioSetupDialog::buildAudioTab()
         pcLayout->addLayout(bufRow);
     }
 
+    // ANAN fork build 994 (operator: "put both settings into the sound
+    // options, up to the user"): short breaks right after the switch to
+    // receive on some cards / virtual mixers. The receive pre-roll after a
+    // transmission, and (Windows) the sound card buffer of the shared output.
+    {
+        auto* preRow = new QHBoxLayout;
+        auto* preLabel = new QLabel("RX Pre-roll:");
+        applyLabelStyle(preLabel);
+        preLabel->setFixedWidth(90);
+        auto* preCombo = new QComboBox;
+        const int preValues[] = {0, 20, 30, 40, 60, 80};
+        for (int v : preValues)
+            preCombo->addItem(v == 0 ? QStringLiteral("Off") : QString::number(v), v);
+        const int preMs = AppSettings::instance().value("AudioPostTxPrerollMs", "0").toInt();
+        int preIdx = preCombo->findData(preMs);
+        preCombo->setCurrentIndex(preIdx >= 0 ? preIdx : 0);
+        preCombo->setToolTip("After a transmission the receive audio is held until this much\n"
+                             "is queued, then played. A small extra delay on receive, but no\n"
+                             "short breaks right after the switch to receive when the sound\n"
+                             "card (or a virtual mixer) needs more data in hand.\n"
+                             "Off: receive starts at once (lowest delay).\n"
+                             "Stays below Audio Buffer minus 20 ms.");
+        auto* preUnit = new QLabel("ms");
+        applyLabelStyle(preUnit);
+        auto* preHint = new QLabel("(after TX; raise if receive starts with breaks)");
+        setTone(preHint, Tone::Hint);
+        connect(preCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this, preCombo](int) {
+            const int val = preCombo->currentData().toInt();
+            auto& s = AppSettings::instance();
+            s.setValue("AudioPostTxPrerollMs", QString::number(val));
+            s.save();
+            if (m_audio) {
+                QMetaObject::invokeMethod(m_audio, [this, val]() {
+                    m_audio->setRxPostTxPrerollMs(val);
+                }, Qt::QueuedConnection);
+            }
+        });
+        preRow->addWidget(preLabel);
+        preRow->addWidget(preCombo);
+        preRow->addWidget(preUnit);
+        preRow->addWidget(preHint);
+        preRow->addStretch(1);
+        pcLayout->addLayout(preRow);
+    }
+
+#ifdef Q_OS_WIN
+    {
+        auto* devRow = new QHBoxLayout;
+        auto* devLabel = new QLabel("Card Buffer:");
+        applyLabelStyle(devLabel);
+        devLabel->setFixedWidth(90);
+        auto* devCombo = new QComboBox;
+        const int devValues[] = {20, 30, 50, 80, 100};
+        for (int v : devValues)
+            devCombo->addItem(QString::number(v), v);
+        const int devMs = AppSettings::instance().value("AudioDeviceBufferMs", "30").toInt();
+        int devIdx = devCombo->findData(devMs);
+        devCombo->setCurrentIndex(devIdx >= 0 ? devIdx : devCombo->findData(30));
+        devCombo->setToolTip("The sound card buffer of the normal (shared) PC audio output.\n"
+                             "Larger: fewer dropouts with cards or virtual mixers that take\n"
+                             "audio in big blocks, at the cost of more delay on receive.\n"
+                             "Not used in exclusive mode. Changing it reopens the output.");
+        auto* devUnit = new QLabel("ms");
+        applyLabelStyle(devUnit);
+        auto* devHint = new QLabel("(shared output; default 30)");
+        setTone(devHint, Tone::Hint);
+        connect(devCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this, devCombo](int) {
+            const int val = devCombo->currentData().toInt();
+            auto& s = AppSettings::instance();
+            s.setValue("AudioDeviceBufferMs", QString::number(val));
+            s.save();
+            if (m_audio) {
+                QMetaObject::invokeMethod(m_audio, [this, val]() {
+                    m_audio->setRxDeviceBufferMs(val);
+                }, Qt::QueuedConnection);
+            }
+        });
+        devRow->addWidget(devLabel);
+        devRow->addWidget(devCombo);
+        devRow->addWidget(devUnit);
+        devRow->addWidget(devHint);
+        devRow->addStretch(1);
+        pcLayout->addLayout(devRow);
+    }
+#endif
+
     vbox->addWidget(pcGroup);
 
     // ── Recording ───────────────────────────────────────────────────────
