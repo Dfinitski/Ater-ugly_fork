@@ -84,18 +84,22 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
-## Build 959
+## Build 992
 
-Full notes: [docs/release-notes-build-959.md](docs/release-notes-build-959.md).
+Full notes: [docs/release-notes-build-992.md](docs/release-notes-build-992.md).
 
-- **Fixed:** a crash at a high zoom with a wide filter at the screen's edge (the edge jump now
-  lands the filter; also the filter and flag running to the edge with a MIDI knob);
-  PureSignal Auto no longer drops the correction when the operator speaks more quietly;
-  the Log Settings window has a fixed size and its Enable All / Disable All buttons.
-- **Meters:** the ALC Gain gauge reads -20 ... 0 dB; the multi meter shows the ALC's gain
-  as its ALC scale line turning green from 0 dB.
+- **Transmit:** the TUNE carrier sits 700 Hz inside the SSB passband (heard and seen, also in
+  MON) and TUNE's Two Tone works; external tuner control by the protocols (enabled by default,
+  its bit follows TUNE and is cleared at every unkey); an overdriven microphone no longer makes
+  harmonics; the transmit EQ changes while transmitting; with PureSignal the TX panadapter shows
+  the signal before the correction; MON on the radio's speaker goes out once.
+- **Noise reduction:** NR2's Reduction, Naturalness, Smoothing and Voice Threshold are back.
+- **Panadapter and waterfall:** past the captured band the waterfall shows noise instead of
+  empty fields; new header buttons (pop out and minimize the main window, dock back and
+  restore); the bottom slice title and zoom buttons stay above the CW decoder.
+- **Bottom bar:** AetherDSP presets AeR1 ... AeR4 / AeT1 ... AeT4.
 
-Earlier notes: [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 

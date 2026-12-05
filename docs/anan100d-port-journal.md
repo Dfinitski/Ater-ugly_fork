@@ -17086,6 +17086,20 @@ ANAN; элементы — ветвлениями в коде, как при д�
 - README, заметки 953 / 959, журнал и `docs/micronsdr-port.md` не тронуты.
 - Обновление с 959 под Windows: достаточно заменить `AetherSDR.exe` (новых DLL нет, WDSP статический, шейдеры в ресурсах exe).
 
+### Релиз сборки 992
+
+Оператор, 05.12: «делаем релиз, готовь архив».
+
+**README:** раздел «Build 992» вместо «Build 959» (кратко по `docs/release-notes-build-992.md`, без Micron и Thetis); 959 добавлена в начало списка прежних.
+
+**Архив** `AetherSDR-ANAN-build992-win64-portable.zip` (папка `AetherSDR-ANAN-build992`), 05.12:
+- Состав: архив 959 (SHA-256 сверен: 3e7db427…21b4) + `AetherSDR.exe` оператора + `README-build992.md` (= release notes) вместо `README-build959.md`. Остальные 91 запись совпадают с 959 по CRC и размеру.
+- exe: 92 839 936 байт, SHA-256 8717d912…dbde, собран 15:52:27 (то же, что в папке сборки). `aethercore.lib` 15:51:22 — позже передачи исходников 992 (15:47:58); шейдер `texturedquad_rowframes.frag.qsb` пересобран после 991.
+- 93 записи, 164 300 237 байт, SHA-256 `e59a3e452d90161f1519225cf1ddb61d6a561f3ecab51efc1886462a6233fcae`.
+- Записан в `Desktop\AetherSDR-Release`, считан обратно, хеш совпал.
+
+`main` = `micronsdr`. Тег `build-992`, релиз на GitHub, установщик, AppImage и dmg — оператор.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
