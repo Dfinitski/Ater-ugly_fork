@@ -51,34 +51,57 @@ void AnanTxEngine::onIq(const std::vector<std::complex<float>>& iq, const TxCoor
     // very IQ, demodulated -- every mode, every source.
     if (m_monWanted.load(std::memory_order_relaxed) && onMonitor) {
         // ANAN fork build 976 (operator, 04.12: the TUNE carrier, now 700 Hz
-        // inside the SSB passband, "should be heard too"). The transport puts
-        // TUNE's tone in place of this IQ, after the modulator, so MON heard
-        // nothing of it: while the tone is on, MON demodulates the same tone
-        // (192 kHz, the transport's offset and amplitude) instead.
+        // inside the SSB passband, "should be heard too"): the transport puts
+        // TUNE's tone in place of this IQ, after the modulator. Build 993
+        // (operator, 05.12, log 23:17: of ten TUNE overs, four had no MON at
+        // all -- "0 samples"): MON of the tone came from here, and this runs
+        // only while the modulator is fed; with the computer's microphone it
+        // was not fed in every TUNE over, though the carrier went out. The
+        // tone's MON is now made on the radio's clock (onMicPacket ->
+        // monitorTuneTone), whatever feeds the modulator; here only the
+        // modulator's own signal.
         double toneHz = 0.0, toneAmp = 0.0;
         m_transport->txTestTone(toneHz, toneAmp);
-        const std::complex<float>* src = iq.data();
-        if (toneAmp > 0.0) {
-            constexpr double kTwoPi = 6.283185307179586;
-            const double step = kTwoPi * toneHz / 192000.0;
-            m_monTone.resize(iq.size());
-            for (auto& v : m_monTone) {
-                // Build 986: Q = -sin, the transport's (and WDSP's) tone.
-                v = {static_cast<float>(toneAmp * std::cos(m_monTonePhase)),
-                     static_cast<float>(-toneAmp * std::sin(m_monTonePhase))};
-                m_monTonePhase += step;
-                if (m_monTonePhase > kTwoPi)
-                    m_monTonePhase -= kTwoPi;
-                else if (m_monTonePhase < 0.0)
-                    m_monTonePhase += kTwoPi;
-            }
-            src = m_monTone.data();
-        }
+        if (toneAmp > 0.0)
+            return;
+        std::lock_guard<std::mutex> lock(m_monMutex);
         m_monOut.clear();
-        m_mon.process(src, iq.size(), m_txDsp->txMode(), m_monOut);
+        m_mon.process(iq.data(), iq.size(), m_txDsp->txMode(), m_monOut);
         if (!m_monOut.empty())
             onMonitor(m_monOut);
     }
+}
+
+// Build 993: MON of TUNE's tone, one radio packet's worth (n192 samples at
+// 192 kHz) -- the transport's tone (its offset and amplitude; Q = -sin, as
+// WDSP's generator, build 986) through the same monitor demodulator.
+// Transmit thread (onMicPacket, the radio's clock).
+void AnanTxEngine::monitorTuneTone(std::size_t n192)
+{
+    if (n192 == 0 || !m_monWanted.load(std::memory_order_relaxed) || !onMonitor
+        || !m_keyed.load(std::memory_order_relaxed))
+        return;
+    double toneHz = 0.0, toneAmp = 0.0;
+    m_transport->txTestTone(toneHz, toneAmp);
+    if (toneAmp <= 0.0)
+        return;
+    constexpr double kTwoPi = 6.283185307179586;
+    const double step = kTwoPi * toneHz / 192000.0;
+    std::lock_guard<std::mutex> lock(m_monMutex);
+    m_monTone.resize(n192);
+    for (auto& v : m_monTone) {
+        v = {static_cast<float>(toneAmp * std::cos(m_monTonePhase)),
+             static_cast<float>(-toneAmp * std::sin(m_monTonePhase))};
+        m_monTonePhase += step;
+        if (m_monTonePhase > kTwoPi)
+            m_monTonePhase -= kTwoPi;
+        else if (m_monTonePhase < 0.0)
+            m_monTonePhase += kTwoPi;
+    }
+    m_monOut.clear();
+    m_mon.process(m_monTone.data(), m_monTone.size(), m_txDsp->txMode(), m_monOut);
+    if (!m_monOut.empty())
+        onMonitor(m_monOut);
 }
 
 void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
@@ -87,6 +110,9 @@ void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
         m_raised = true;
         raiseCurrentThreadToTimeCritical();
     }
+    // Build 993: TUNE's tone in MON on the radio's clock -- this packet is
+    // 64 frames at 48 kHz = 256 samples at 192 kHz.
+    monitorTuneTone(s48.size() * 4);
     // Build 391: the FTX mode transmitting -- its waveform (FtTx, 48 kHz, in
     // step with this packet, i.e. with the radio's clock) instead of either
     // microphone, straight to the modulator: no speech high-pass, no MIC

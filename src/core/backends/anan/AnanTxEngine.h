@@ -138,6 +138,12 @@ private:
     std::vector<std::complex<float>> m_preIq;   // build 970: before the PS correction
     std::vector<std::complex<float>> m_monTone;   // build 976: TUNE's tone for MON
     double m_monTonePhase = 0.0;
+    // Build 993: m_mon / m_monOut / m_monTone are used from onIq (the
+    // modulator's thread -- the transmit thread for the radio's microphone,
+    // the DSP thread for the computer's) and, for TUNE's tone, from
+    // onMicPacket (the transmit thread).
+    std::mutex m_monMutex;
+    void monitorTuneTone(std::size_t n192);
     bool m_fdvWarned = false;
     bool m_raised = false;
 };
