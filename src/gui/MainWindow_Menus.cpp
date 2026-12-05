@@ -1889,6 +1889,11 @@ void MainWindow::buildMenuBar()
              "the broadcast band the active receiver is on is lit. Each keeps its own band memory."},
             {"modes", "Show Modes", "BottomPanelShowModes", false, "appearanceShowModesCheck",
              "The active receiver's flag mode buttons, small, in two rows of four (they mirror the flag)."},
+            // Build 978 (operator, 04.12).
+            {"aedsp", "Show AetherDSP Presets", "BottomPanelShowAeDspPresets", false,
+             "appearanceShowAeDspPresetsCheck",
+             "AeR1 ... AeR4 (AetherRX) over AeT1 ... AeT4 (AetherTX): a click applies the preset,\n"
+             "a click on the lit one gives the own settings back; right-click: Save the current settings."},
             {"station", "Show Station Name", "BottomPanelShowStationName", true,
              "appearanceShowStationNameCheck",
              "The station name (the radio's nickname) in the middle of the bottom bar."},

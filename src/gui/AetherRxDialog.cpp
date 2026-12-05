@@ -530,6 +530,12 @@ void AetherRxDialog::setStageEnabled(Stage stage, bool on)
 
 
 
+void AetherRxDialog::refreshAfterProfile()
+{
+    syncFromEngine();
+    if (m_tabs) m_tabs->refreshFromHost();
+}
+
 void AetherRxDialog::showSettings()
 {
     // Modeless would let the operator load a profile while a stage page is

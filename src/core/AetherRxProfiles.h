@@ -65,6 +65,12 @@ public:
     // "Rain Static" -> "Rain Static (2)" — the first spelling that is free.
     QString uniqueName(const QString& desired) const;
 
+    // ANAN fork build 978: a receive chain as saveFromCurrent() stores it
+    // (the stages plus the NR method) and as loadProfile() applies it, for
+    // stores outside this library (the bottom bar's AeR presets).
+    static QJsonObject captureCurrent(AudioEngine* engine);
+    static void        applyJson(AudioEngine* engine, const QJsonObject& profile);
+
 signals:
     void profilesChanged();
 

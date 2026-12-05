@@ -481,6 +481,13 @@ private:
     // not fit left of it moved past it; the window's minimum width.
     void layoutBottomCenter();
     void setBottomPanelElement(const QString& id, bool on);
+    // ANAN fork build 978: the bottom bar's AetherDSP presets (AeR1..4 for
+    // AetherRX, AeT1..4 for AetherTX) -- see MainWindow.cpp.
+    void aeDspPresetClicked(bool tx, int slot);
+    void aeDspPresetSave(bool tx, int slot);
+    void aeDspPresetSyncButtons();
+    QJsonObject aeDspCapture(bool tx) const;
+    void aeDspApply(bool tx, const QJsonObject& chain);
 
     // Audio thread helpers — invoke AudioEngine methods on the worker thread (#502)
     void audioStartRx();
@@ -1833,6 +1840,7 @@ private:
     QPointer<WhatsNewDialog> m_whatsNewDialog;
     QPointer<CanonWindow> m_aboutWindow;
     QPointer<AetherRxDialog> m_rxDialog;
+    QList<QPointer<QPushButton>> m_aeDspPresetButtons;   // build 978: R1..R4, T1..T4
     QPointer<Nr2WisdomDialog> m_nr2WisdomDialog;
     // The running NR2 wisdom worker and its cancel flag, so shutdown can stop
     // it before AudioEngine teardown needs the FFTW planner lock (#6287).

@@ -47,6 +47,9 @@ public:
 
     // Sync UI from current AudioEngine state.
     void syncFromEngine();
+    // ANAN fork build 978: after a chain applied from outside (the bottom
+    // bar's AeR presets) -- the pages and the stage column.
+    void refreshAfterProfile();
 
     // The profile library: save, load, import, export the receive chain.
     void showSettings();

@@ -183,6 +183,24 @@ bool AetherRxProfiles::hasProfile(const QString& name) const
     return m_root.value("profiles").toObject().contains(name);
 }
 
+QJsonObject AetherRxProfiles::captureCurrent(AudioEngine* engine)
+{
+    if (!engine) return {};
+    QJsonObject p = ChannelStripPresets::captureRxJson(engine);
+    p["nr"] = QJsonObject{{ QStringLiteral("method"), activeNrMethod(engine) }};
+    return p;
+}
+
+void AetherRxProfiles::applyJson(AudioEngine* engine, const QJsonObject& p)
+{
+    if (!engine) return;
+    ChannelStripPresets::applyRxJson(engine, p);
+    if (p.value("nr").isObject()) {
+        applyNrMethod(engine, p.value("nr").toObject()
+                               .value("method").toString());
+    }
+}
+
 bool AetherRxProfiles::saveFromCurrent(const QString& name)
 {
     if (name.trimmed().isEmpty() || !m_engine) return false;

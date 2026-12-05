@@ -102,6 +102,7 @@
 #include "ClientReverbApplet.h"
 #include "AetherialAudioStrip.h"
 #include "core/ChannelStripPresets.h"
+#include "core/AetherRxProfiles.h"   // build 978
 #include "StripFinalOutputPanel.h"
 #include "ClientChainApplet.h"
 #include "core/ClientComp.h"
@@ -237,6 +238,7 @@
 #include <QLineEdit>
 #include <QCheckBox>
 #include <QMenu>
+#include <QStyle>   // build 978
 #include <QAction>
 #include <QActionGroup>
 #include <QAbstractSlider>
@@ -544,6 +546,7 @@ constexpr BottomPanelElement kBottomLeftElements[] = {
     {"bands", "BottomPanelShowHamBands", false},   // build 829
     {"swl", "BottomPanelShowSwlBands", false},     // build 951
     {"modes", "BottomPanelShowModes", false},      // build 843
+    {"aedsp", "BottomPanelShowAeDspPresets", false},   // build 978
 };
 constexpr BottomPanelElement kBottomRightElements[] = {
     {"cpu", "BottomPanelShowCpu", true},
@@ -942,6 +945,160 @@ void MainWindow::setBottomPanelElement(const QString& id, bool on)
         }
     }
     applyBottomPanelLayout();
+}
+
+// ANAN fork build 978 (operator, 04.12: "Appearance > Bottom Panel > Show
+// AetherDSP Presets: on the bottom bar, as the band buttons, a top row AeR1
+// AeR2 AeR3 AeR4 and a bottom row AeT1 AeT2 AeT3 AeT4. A press activates the
+// preset of the Aetherial DSP for the receive or the transmit side. A preset
+// is saved from the right-click: a small Save button, the current settings
+// are stored. The buttons are mutually exclusive in each group, but all of
+// them can be off, and then the separately remembered settings apply -- the
+// ones the program keeps at exit now").
+//
+// AppSettings: AetherDspPreset{R,T}{1..4} -- a slot, the chain as the
+// AetherRX / AetherTX profile libraries keep it (compact JSON);
+// AetherDspPresetActive{R,T} -- the lit slot, 0 for none;
+// AetherDspPresetBase{R,T} -- the operator's own chain, captured when a
+// preset is switched on from none and given back when the lit one is pressed
+// again (all off). A preset applied is the live chain: the AetherRX / AetherTX
+// windows show and edit it, and it is what the program keeps at exit; the
+// base stays apart until the group goes back to none.
+namespace {
+QString aeDspSlotKey(bool tx, int slot)
+{
+    return QStringLiteral("AetherDspPreset%1%2").arg(tx ? QLatin1Char('T') : QLatin1Char('R')).arg(slot);
+}
+QString aeDspActiveKey(bool tx)
+{
+    return QStringLiteral("AetherDspPresetActive%1").arg(tx ? QLatin1Char('T') : QLatin1Char('R'));
+}
+QString aeDspBaseKey(bool tx)
+{
+    return QStringLiteral("AetherDspPresetBase%1").arg(tx ? QLatin1Char('T') : QLatin1Char('R'));
+}
+QJsonObject aeDspRead(const QString& key)
+{
+    const QString text = AppSettings::instance().value(key, QString()).toString();
+    if (text.isEmpty())
+        return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(text.toUtf8());
+    return doc.isObject() ? doc.object() : QJsonObject();
+}
+void aeDspWrite(const QString& key, const QJsonObject& o)
+{
+    AppSettings::instance().setValue(
+        key, QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+QString aeDspName(bool tx, int slot)
+{
+    return QStringLiteral("Ae%1%2").arg(tx ? QLatin1Char('T') : QLatin1Char('R')).arg(slot);
+}
+} // namespace
+
+QJsonObject MainWindow::aeDspCapture(bool tx) const
+{
+    if (!m_audio)
+        return {};
+    return tx ? ChannelStripPresets::captureTxJson(m_audio)
+              : AetherRxProfiles::captureCurrent(m_audio);
+}
+
+void MainWindow::aeDspApply(bool tx, const QJsonObject& chain)
+{
+    if (!m_audio || chain.isEmpty())
+        return;
+    if (tx) {
+        ChannelStripPresets::applyTxJson(m_audio, chain);
+        if (m_aetherialStrip)
+            m_aetherialStrip->refreshAfterProfile();
+    } else {
+        AetherRxProfiles::applyJson(m_audio, chain);
+        if (m_rxDialog)
+            m_rxDialog->refreshAfterProfile();
+    }
+    if (m_appletPanel && m_appletPanel->clientChainApplet())
+        m_appletPanel->clientChainApplet()->refreshFromEngine();
+}
+
+void MainWindow::aeDspPresetClicked(bool tx, int slot)
+{
+    auto& st = AppSettings::instance();
+    const int active = st.value(aeDspActiveKey(tx), 0).toInt();
+    if (slot == active) {
+        // The lit one again: all off -- the operator's own chain back.
+        const QJsonObject base = aeDspRead(aeDspBaseKey(tx));
+        aeDspApply(tx, base);
+        st.setValue(aeDspActiveKey(tx), 0);
+        st.remove(aeDspBaseKey(tx));
+        st.save();
+        qInfo() << "AetherDSP preset:" << aeDspName(tx, slot) << "off, own settings back"
+                << (base.isEmpty() ? "(none kept)" : "");
+        statusBar()->showMessage(tr("%1 off: the own %2 settings are back")
+                                     .arg(aeDspName(tx, slot), tx ? QStringLiteral("AetherTX")
+                                                                 : QStringLiteral("AetherRX")),
+                                 4000);
+        aeDspPresetSyncButtons();
+        return;
+    }
+    const QJsonObject chain = aeDspRead(aeDspSlotKey(tx, slot));
+    if (chain.isEmpty()) {
+        statusBar()->showMessage(tr("%1 is empty: right-click it and Save to store the current settings")
+                                     .arg(aeDspName(tx, slot)),
+                                 5000);
+        aeDspPresetSyncButtons();
+        return;
+    }
+    if (active == 0)
+        aeDspWrite(aeDspBaseKey(tx), aeDspCapture(tx));   // the own chain, kept apart
+    aeDspApply(tx, chain);
+    st.setValue(aeDspActiveKey(tx), slot);
+    st.save();
+    qInfo() << "AetherDSP preset:" << aeDspName(tx, slot) << "applied";
+    statusBar()->showMessage(tr("%1 applied").arg(aeDspName(tx, slot)), 3000);
+    aeDspPresetSyncButtons();
+}
+
+void MainWindow::aeDspPresetSave(bool tx, int slot)
+{
+    const QJsonObject chain = aeDspCapture(tx);
+    if (chain.isEmpty())
+        return;
+    aeDspWrite(aeDspSlotKey(tx, slot), chain);
+    AppSettings::instance().save();
+    qInfo() << "AetherDSP preset:" << aeDspName(tx, slot) << "saved";
+    statusBar()->showMessage(tr("%1 saved").arg(aeDspName(tx, slot)), 3000);
+    aeDspPresetSyncButtons();
+}
+
+void MainWindow::aeDspPresetSyncButtons()
+{
+    auto& st = AppSettings::instance();
+    for (int i = 0; i < m_aeDspPresetButtons.size(); ++i) {
+        QPushButton* b = m_aeDspPresetButtons.at(i).data();
+        if (!b)
+            continue;
+        const bool tx = i >= 4;
+        const int slot = i % 4 + 1;
+        const bool lit = st.value(aeDspActiveKey(tx), 0).toInt() == slot;
+        const bool empty = st.value(aeDspSlotKey(tx, slot), QString()).toString().isEmpty();
+        if (b->isChecked() != lit) {
+            const QSignalBlocker blocker(b);
+            b->setChecked(lit);
+        }
+        const QString side = tx ? QStringLiteral("AetherTX") : QStringLiteral("AetherRX");
+        b->setToolTip(empty
+            ? tr("%1 preset %2 -- empty. Right-click: Save the current %1 settings here.")
+                  .arg(side).arg(slot)
+            : tr("%1 preset %2. Click: apply (click again: back to the own settings).\n"
+                 "Right-click: Save the current %1 settings here.")
+                  .arg(side).arg(slot));
+        if (b->property("aeDspEmpty").toBool() != empty) {
+            b->setProperty("aeDspEmpty", empty);
+            b->style()->unpolish(b);
+            b->style()->polish(b);
+        }
+    }
 }
 
 namespace {
@@ -7920,6 +8077,66 @@ void MainWindow::buildUI()
             }
         });
         swlTimer->start();
+    }
+
+    // ANAN fork build 978 (operator, 04.12): View > Appearance > Bottom Panel
+    // > "Show AetherDSP Presets" (off by default, AppSettings
+    // "BottomPanelShowAeDspPresets"): AeR1..AeR4 over AeT1..AeT4, drawn as the
+    // band buttons; a click applies / releases a preset, a right-click offers
+    // Save (aeDspPresetClicked / aeDspPresetSave).
+    {
+        QHBoxLayout* aeUnit = makeBottomUnit(m_bottomLeftGroup, "aedsp");
+        auto* aeBox = new QWidget;
+        aeBox->setObjectName(QStringLiteral("bottomAeDspPresets"));
+        auto* grid = new QGridLayout(aeBox);
+        grid->setContentsMargins(0, 0, 0, 0);
+        grid->setHorizontalSpacing(2);
+        grid->setVerticalSpacing(2);
+        // As the band buttons; an empty slot's text is dimmer.
+        static const char* const kAeDspButtonStyle =
+            "QPushButton { background: transparent; "
+            "border: 1px solid {{color.background.2}}; "
+            "border-radius: 2px; color: {{color.text.secondary}}; "
+            "font-size: 9px; font-weight: normal; padding: 0px; }"
+            "QPushButton[aeDspEmpty=\"true\"] { color: {{color.text.disabled}}; }"
+            "QPushButton:hover { color: {{color.text.primary}}; }"
+            "QPushButton:checked { background: transparent; "
+            "color: {{color.text.primary}}; "
+            "border: 1px solid {{color.accent.dim}}; }"
+            "QPushButton:pressed { border: 1px solid {{color.accent.dim}}; }";
+        m_aeDspPresetButtons.clear();
+        for (int row = 0; row < 2; ++row) {
+            const bool tx = row == 1;
+            for (int slot = 1; slot <= 4; ++slot) {
+                const QString name = QStringLiteral("Ae%1%2")
+                                         .arg(tx ? QLatin1Char('T') : QLatin1Char('R'))
+                                         .arg(slot);
+                auto* b = new QPushButton(name);
+                b->setObjectName(QStringLiteral("bottomAeDspPreset_") + name);
+                b->setAccessibleName(QStringLiteral("AetherDSP preset ") + name);
+                b->setCheckable(true);
+                b->setAutoDefault(false);
+                b->setFocusPolicy(Qt::NoFocus);
+                b->setFixedSize(30, 15);
+                b->setContextMenuPolicy(Qt::CustomContextMenu);
+                AetherSDR::ThemeManager::instance().applyStyleSheet(b, kAeDspButtonStyle);
+                connect(b, &QPushButton::clicked, this, [this, tx, slot] {
+                    aeDspPresetClicked(tx, slot);   // it sets the lit state itself
+                });
+                connect(b, &QWidget::customContextMenuRequested, this,
+                        [this, b, tx, slot](const QPoint& pos) {
+                    QMenu menu(b);
+                    QAction* save = menu.addAction(tr("Save"));
+                    save->setToolTip(tr("Store the current settings in this preset"));
+                    if (menu.exec(b->mapToGlobal(pos)) == save)
+                        aeDspPresetSave(tx, slot);
+                });
+                grid->addWidget(b, row, slot - 1);
+                m_aeDspPresetButtons.append(QPointer<QPushButton>(b));
+            }
+        }
+        aeUnit->addWidget(aeBox, 0, Qt::AlignVCenter);
+        aeDspPresetSyncButtons();
     }
 
     // ANAN fork build 843 (operator, 27.11): View > Appearance > Bottom Panel
