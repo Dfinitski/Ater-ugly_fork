@@ -5,6 +5,7 @@
 
 #include "MicronUsb.h"
 
+#include "core/backends/anan/AnanUiState.h"
 #include "core/dsp/WdspChannel.h"
 
 #include <fftw3.h>
@@ -17,6 +18,17 @@
 namespace AetherSDR::micron {
 
 namespace {
+// Build 982 (operator, 05.12: "the attenuator element of the bottom bar shows
+// no values" on the Micron): the attenuation sent to the device, published
+// as P2Transport::publishAttNow does the ANAN's (AnanUiState::adcAttNowDb,
+// polled by the Bottom Panel's ATT element every 20 ms). One ADC: ADC 1's.
+void publishMicronAttNow(int db)
+{
+    auto& ui = anan::AnanUiState::instance();
+    if (ui.adcAttNowDb[0].exchange(db, std::memory_order_relaxed) != db)
+        ui.attNowSerial.fetch_add(1, std::memory_order_relaxed);
+}
+
 // The most samples drained into one block (the whole ring of MicronUsb).
 constexpr int kMaxDrain = 65536;
 // Build 934: the ADC's first Nyquist zone, 76.8 MHz clock (MRX / MNP firmware).
@@ -83,9 +95,10 @@ bool MicronTransport::start(const hl2::MetisClient::Params& params)
     m_usb->setBs0Period(2);
     // Build 981: the attenuation Hl2Backend sent last (setAdcAttenuation: the
     // manual setting or AUTO ATT); the connect's LNA gain before any was sent.
-    m_usb->setAttLna(m_micronAtt >= 0 ? m_micronAtt
-                                      : anan::P2Transport::attenuationForLnaGainDb(params.lnaGainDb),
-                     false);
+    const int attDb = m_micronAtt >= 0 ? m_micronAtt
+                                       : anan::P2Transport::attenuationForLnaGainDb(params.lnaGainDb);
+    m_usb->setAttLna(attDb, false);
+    publishMicronAttNow(attDb);   // build 982
     QString info;
     if (!m_usb->open(&info)) {
         m_lastError = info;
@@ -690,6 +703,7 @@ void MicronTransport::setAdcAttenuation(int adc, int db)
     if (adc != 0)
         return;   // one ADC
     m_usb->setAttLna(m_micronAtt, false);   // stored until open() when not running
+    publishMicronAttNow(m_micronAtt);       // build 982
 }
 
 unsigned MicronTransport::takeMicronOverload()
