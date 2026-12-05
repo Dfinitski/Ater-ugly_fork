@@ -17136,6 +17136,15 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `AudioEngine.h/.cpp`, `RadioSetupDialog.cpp`, `MainWindow.cpp`, `ForkBuild.h`.
 
+### Релиз сборки 994 — заметки, README, переносной архив
+
+Оператор, 05.12: «давай эту версию в релиз».
+
+- `docs/release-notes-build-994.md`: изменения после релиза 992 — MON тона TUNE с микрофоном компьютера (993; подтверждено логом пользователя) и настройки RX Pre-roll / Card Buffer (994). Без упоминания Micron и Thetis.
+- README: раздел «## Build 994», 992 добавлена в список прежних заметок.
+- Архив `AetherSDR-ANAN-build994-win64-portable.zip`: из архива 992 (SHA-256 e59a3e45…3fcae), `AetherSDR.exe` с рабочего стола (92 847 616 байт, SHA-256 f2afe8d8…4828, в нём строки 994 «RX Pre-roll», «Card Buffer», `AudioPostTxPrerollMs`), `README-build994.md` = заметки. 93 записи, 164 311 655 байт, SHA-256 `07ff1f6c03a0611e05a642275b3d90a416ec4886bd920d43fec69d9757c0e4b6`. Записан в `C:\Users\user\Desktop\AetherSDR-Release`.
+- Тег и релиз на GitHub — оператор (`build-994`).
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
