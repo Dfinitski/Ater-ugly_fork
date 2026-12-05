@@ -7361,6 +7361,21 @@ void Hl2Backend::micronCompose(double f0, double f1, std::size_t points, std::ve
     }
 }
 
+// Build 988 (MicronSDR Panarama::noiseSample): one point of synthetic
+// receiver noise -- exponential power around the measured mean noise
+// (m_micronNoiseDb, "p30 + 4.48 dB" of each frame), so a waterfall area the
+// device sent nothing for looks like the band's own noise, not a black field.
+float Hl2Backend::micronNoiseSample()
+{
+    std::uint32_t r = m_micronNoiseRand;
+    r ^= r << 13;
+    r ^= r >> 17;
+    r ^= r << 5;
+    m_micronNoiseRand = r;
+    const double u = (static_cast<double>(r) + 0.5) / 4294967296.0;
+    return m_micronNoiseDb + static_cast<float>(10.0 * std::log10(-std::log(u)));
+}
+
 void Hl2Backend::micronPublishView(bool withRow)
 {
     if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || !m_micronSm.valid)
@@ -7385,9 +7400,73 @@ void Hl2Backend::micronPublishView(bool withRow)
                 10.0 * std::log10(m_micronAcc[static_cast<std::size_t>(j)] / m_micronAccN + 1e-30));
         const double binHz = m_micronAccSpanHz / n;
         const double lowHz = m_micronAccCenterHz - (n / 2) * binHz;
-        wf.bins = floatBytes(row);
-        wf.lowMhz = lowHz / 1.0e6;
-        wf.highMhz = (lowHz + n * binHz) / 1.0e6;
+        // Build 988 (operator, 05.12: "the waterfall is not drawn beyond the
+        // screen over the whole possible width -- black fields when moving;
+        // look how MicronSDR does it, it was solved there long ago").
+        // MicronSDR's Panarama::writeWaterfallFrameLines: a waterfall line is
+        // made for a range wider than the screen around its centre, composed
+        // (composeView) from the frame where it has data, else from the newest
+        // frame of another band scope rate (5 s at most), else synthetic noise
+        // with the measured statistics -- every line full, no black areas
+        // after a drag or a zoom-out. Here: the band scope (the frames' mean)
+        // and the view's centre +-2 views (1.5 views beyond each edge), one
+        // point per band scope bin (16384 at most), in absolute frequencies.
+        const double binw = binHz;
+        double lo = std::min(vC - 2.0 * vW, lowHz);
+        double hi = std::max(vC + 2.0 * vW, lowHz + n * binHz);
+        lo = std::max(lo, 1.0);
+        std::vector<float> wide;
+        if (binw > 0.0 && hi > lo) {
+            // On the band scope's bin grid (bin j centred on centre +
+            // (j - n/2) * binw: its edges half a bin off), so its own bins
+            // come out unchanged -- as the wide panorama trace (build 931).
+            const double edge0 = m_micronAccCenterHz - (n / 2 + 0.5) * binw;
+            double f0 = edge0 + std::floor((lo - edge0) / binw) * binw;
+            double f1 = edge0 + std::ceil((hi - edge0) / binw) * binw;
+            if (f0 < 1.0)
+                f0 += binw;
+            std::size_t points = static_cast<std::size_t>(std::llround((f1 - f0) / binw));
+            constexpr std::size_t kMaxRowPoints = 16384;
+            if (points > kMaxRowPoints) {
+                f0 = lo;
+                f1 = hi;
+                points = kMaxRowPoints;
+            }
+            if (points >= 2 && f1 > f0) {
+                wide.resize(points);
+                const double w = (f1 - f0) / static_cast<double>(points);
+                const qint64 now = QDateTime::currentMSecsSinceEpoch();
+                for (std::size_t i = 0; i < points; ++i) {
+                    const double fa = f0 + static_cast<double>(i) * w;
+                    const double fb = fa + w;
+                    float v = 0.0f;
+                    if (micronSampleMax(row, m_micronAccCenterHz, m_micronAccSpanHz, fa, fb, &v)) {
+                        wide[i] = v;
+                        continue;
+                    }
+                    bool done = false;
+                    for (int rr = 0; rr < micron::MicronUsb::BS0_RATES && !done; ++rr) {
+                        const MicronFrame& c = m_micronCache[rr];
+                        if (!c.valid || rr == m_micronSm.rate || now - c.timeMs > 5000)
+                            continue;   // MicronSDR: DEV_CACHE_MAX_AGE_MS
+                        if (micronSampleMax(c.db, c.centerHz, c.spanHz, fa, fb, &v)) {
+                            wide[i] = v;
+                            done = true;
+                        }
+                    }
+                    if (!done)
+                        wide[i] = micronNoiseSample();
+                }
+                wf.bins = floatBytes(wide);
+                wf.lowMhz = f0 / 1.0e6;
+                wf.highMhz = f1 / 1.0e6;
+            }
+        }
+        if (wide.empty()) {   // no wider range: the band scope as before
+            wf.bins = floatBytes(row);
+            wf.lowMhz = lowHz / 1.0e6;
+            wf.highMhz = (lowHz + n * binHz) / 1.0e6;
+        }
         if (!wf.valid())
             wf = SpectrumCoverage();
         std::fill(m_micronAcc.begin(), m_micronAcc.end(), 0.0);

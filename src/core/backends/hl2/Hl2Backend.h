@@ -988,6 +988,8 @@ private:
     MicronFrame m_micronSm;                    // smoothed (FFT AVG)
     MicronFrame m_micronCache[6];              // newest frame of each rate
     float m_micronNoiseDb{-200.0f};
+    std::uint32_t m_micronNoiseRand{0x9E3779B9u};   // build 988: the waterfall's synthetic noise (xorshift)
+    float micronNoiseSample();                      // build 988: one point of it (MicronSDR noiseSample)
     bool m_micronAvgLog{false};
     std::vector<double> m_micronAcc;           // the waterfall row: power sum of the frames
     int m_micronAccN{0};
