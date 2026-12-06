@@ -17145,6 +17145,16 @@ ANAN; элементы — ветвлениями в коде, как при д�
 - Архив `AetherSDR-ANAN-build994-win64-portable.zip`: из архива 992 (SHA-256 e59a3e45…3fcae), `AetherSDR.exe` с рабочего стола (92 847 616 байт, SHA-256 f2afe8d8…4828, в нём строки 994 «RX Pre-roll», «Card Buffer», `AudioPostTxPrerollMs`), `README-build994.md` = заметки. 93 записи, 164 311 655 байт, SHA-256 `07ff1f6c03a0611e05a642275b3d90a416ec4886bd920d43fec69d9757c0e4b6`. Записан в `C:\Users\user\Desktop\AetherSDR-Release`.
 - Тег и релиз на GitHub — оператор (`build-994`).
 
+### Сборка 995 — Micron: освобождение устройства при его выключении кнопкой
+
+Оператор, 05.12: «для микрона при выключении устройства по кнопке нужно делать `setBitMode(0xFF, 0)`, затем `close()` чтобы освобождать устройство».
+
+**Как было.** Отключение из программы (`MicronTransport::stop` → `MicronUsb::close`, и деструктор) уже делало `FT_SetBitMode(0xFF, 0)`, 100 мс, `FT_Close`. Но при выключении трансивера его кнопкой данные пропадают, и через 3 с `linkLost()` закрывал дескриптор одним `FT_Close`, без сброса режима — устройство не освобождалось.
+
+**Сделано.** `MicronUsb::linkLost`: та же последовательность, что в `close()`: `FT_SetBitMode(h, 0xFF, FT_BITMODE_RESET)`, 100 мс, `FT_Close(h)` (вызовы могут вернуть ошибку, если устройства уже нет — дескриптор сбрасывается в любом случае). В лог — статусы обоих вызовов: `MicronUsb: released after the link loss, FT_SetBitMode status S FT_Close status C`; в `close()` — `MicronUsb: closed, FT_SetBitMode status S FT_Close status C`.
+
+Файлы: `src/core/backends/micron/MicronUsb.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

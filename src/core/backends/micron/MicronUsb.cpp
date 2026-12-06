@@ -439,11 +439,12 @@ void MicronUsb::close()
         return;
 
     QMutexLocker lock(&m_ftMutex);
-    m_ftSetBitMode(m_hDev, 0xFF, FT_BITMODE_RESET);
+    const FT_STATUS stMode = m_ftSetBitMode(m_hDev, 0xFF, FT_BITMODE_RESET);
     QThread::msleep(100);
-    m_ftClose(m_hDev);
+    const FT_STATUS stClose = m_ftClose(m_hDev);
     m_hDev = nullptr;
-    qCInfo(lcHl2) << "MicronUsb: closed";
+    qCInfo(lcHl2) << "MicronUsb: closed, FT_SetBitMode status" << stMode
+                  << "FT_Close status" << stClose;   // build 995: the statuses
 }
 
 // ---------------------------------------------------------------------------
@@ -627,9 +628,18 @@ void MicronUsb::linkLost()
     qCWarning(lcHl2) << "MicronUsb: no data from the device for" << kLinkTimeoutMs
                      << "ms - connection lost";
     {
+        // Build 995 (operator: on the device's power-off button do
+        // setBitMode(0xFF, 0), then close(), to release the device): the same
+        // release as close(). Either call may fail when the device is gone;
+        // the handle is dropped anyway.
         QMutexLocker lock(&m_ftMutex);
-        if (m_hDev)
-            m_ftClose(m_hDev);    // may fail when the device is gone: the handle is dropped anyway
+        if (m_hDev) {
+            const FT_STATUS stMode = m_ftSetBitMode(m_hDev, 0xFF, FT_BITMODE_RESET);
+            QThread::msleep(100);
+            const FT_STATUS stClose = m_ftClose(m_hDev);
+            qCInfo(lcHl2) << "MicronUsb: released after the link loss, FT_SetBitMode status"
+                          << stMode << "FT_Close status" << stClose;
+        }
         m_hDev = nullptr;
     }
     m_adcClip = false;
