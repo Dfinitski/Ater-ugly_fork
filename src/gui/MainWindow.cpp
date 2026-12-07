@@ -8952,8 +8952,10 @@ void MainWindow::buildUI()
         // cut"): the width of the date / time stack whose place this is --
         // reserved the same way, both rows at the telemetry minimum.
         // Build 826: left-aligned, as wide as its text (as CPU above).
+        // Build 1005: the top line is the UTC date (see tick below).
         utcStack->setMinimumWidth(statusBarCompactTextWidth({
-            QStringLiteral("UTC Time:"),
+            QStringLiteral("0000-00-00"),
+            QStringLiteral("00/00/0000"),
             QStringLiteral("00:00:00")
         }, 2));
         auto* utcBox = new QVBoxLayout(utcStack);
@@ -8972,8 +8974,17 @@ void MainWindow::buildUI()
         utcBox->addWidget(utcValue);
         utcUnit->addWidget(utcStack);
         auto* utcTimer = new QTimer(utcStack);
-        auto tick = [utcValue, utcStack, utcTimer] {
+        // ANAN fork build 1005 (operator, 06.12: "instead of the top caption
+        // write the date -- year, month and day; the American way if the band
+        // plan chosen is the USA one"): the UTC date over the UTC time,
+        // MM/dd/yyyy with the ARRL (US) band plan (View > Band Plan),
+        // yyyy-MM-dd with any other.
+        auto tick = [this, utcTitle, utcValue, utcStack, utcTimer] {
             const QDateTime now = QDateTime::currentDateTimeUtc();
+            const bool us = m_bandPlanMgr
+                && m_bandPlanMgr->activePlanName().contains(QLatin1String("(US)"));
+            utcTitle->setText(now.toString(us ? QStringLiteral("MM/dd/yyyy")
+                                              : QStringLiteral("yyyy-MM-dd")));
             utcValue->setText(now.toString(QStringLiteral("HH:mm:ss")));
             utcStack->setToolTip(now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss 'UTC'")));
             // Next tick just after the next whole second.
