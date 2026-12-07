@@ -803,6 +803,32 @@ QString PhoneCwApplet::profileKey(int slot) const
     return QStringLiteral("MicProfile_%1_%2").arg(m_profileGroup).arg(slot + 1);
 }
 
+QString PhoneCwApplet::profileLastKey() const
+{
+    return QStringLiteral("MicProfileLast_%1").arg(m_profileGroup);
+}
+
+// Build 999: the own settings of the group, kept while a profile is lit.
+QString PhoneCwApplet::profileBaseKey() const
+{
+    return QStringLiteral("MicProfileBase_%1").arg(m_profileGroup);
+}
+
+bool PhoneCwApplet::profileSaved(int slot) const
+{
+    if (m_profileGroup.isEmpty() || slot < 0 || slot > 3)
+        return false;
+    return !AppSettings::instance().value(profileKey(slot), "").toString().isEmpty();
+}
+
+int PhoneCwApplet::litProfile() const
+{
+    if (m_profileGroup.isEmpty())
+        return 0;
+    const int last = AppSettings::instance().value(profileLastKey(), 0).toInt();
+    return (last >= 1 && last <= 4 && profileSaved(last - 1)) ? last : 0;
+}
+
 QJsonObject PhoneCwApplet::captureMicProfile() const
 {
     QJsonObject p;
@@ -896,9 +922,14 @@ void PhoneCwApplet::saveMicProfile(int slot)
     if (m_profileGroup.isEmpty() || slot < 0 || slot > 3)
         return;
     auto& st = AppSettings::instance();
-    st.setValue(profileKey(slot),
-                QString::fromUtf8(QJsonDocument(captureMicProfile()).toJson(QJsonDocument::Compact)));
-    st.setValue(QStringLiteral("MicProfileLast_%1").arg(m_profileGroup), slot + 1);
+    const QString text =
+        QString::fromUtf8(QJsonDocument(captureMicProfile()).toJson(QJsonDocument::Compact));
+    // Build 999: saving lights the slot; with none lit before, the settings
+    // saved are also the own ones a second click gives back.
+    if (litProfile() == 0)
+        st.setValue(profileBaseKey(), text);
+    st.setValue(profileKey(slot), text);
+    st.setValue(profileLastKey(), slot + 1);
     st.save();
     qInfo().noquote() << "Mic profile saved:" << m_profileGroup << slot + 1;
     refreshProfileButtons();
@@ -911,6 +942,21 @@ void PhoneCwApplet::recallMicProfile(int slot, bool byOperator)
         return;
     }
     auto& st = AppSettings::instance();
+    // Build 999: the lit profile clicked again -- the own settings back, none
+    // lit (as the AeR / AeT presets of the bottom bar).
+    if (byOperator && litProfile() == slot + 1) {
+        const QJsonObject base =
+            QJsonDocument::fromJson(st.value(profileBaseKey(), "").toString().toUtf8()).object();
+        if (!base.isEmpty())
+            applyMicProfile(base);
+        st.setValue(profileLastKey(), 0);
+        st.remove(profileBaseKey());
+        st.save();
+        qInfo().noquote() << "Mic profile off:" << m_profileGroup << slot + 1
+                          << (base.isEmpty() ? "(no own settings kept)" : "(own settings back)");
+        refreshProfileButtons();
+        return;
+    }
     const QJsonObject p = QJsonDocument::fromJson(st.value(profileKey(slot), "").toString().toUtf8()).object();
     if (p.isEmpty()) {
         if (byOperator)
@@ -920,8 +966,12 @@ void PhoneCwApplet::recallMicProfile(int slot, bool byOperator)
         refreshProfileButtons();
         return;
     }
+    // Build 999: switched on from none -- the own settings kept apart.
+    if (byOperator && litProfile() == 0)
+        st.setValue(profileBaseKey(),
+                    QString::fromUtf8(QJsonDocument(captureMicProfile()).toJson(QJsonDocument::Compact)));
     applyMicProfile(p);
-    st.setValue(QStringLiteral("MicProfileLast_%1").arg(m_profileGroup), slot + 1);
+    st.setValue(profileLastKey(), slot + 1);
     if (byOperator)
         st.save();
     qInfo().noquote() << "Mic profile applied:" << m_profileGroup << slot + 1
@@ -942,12 +992,15 @@ void PhoneCwApplet::refreshProfileButtons()
         b->setEnabled(on);
         const QSignalBlocker block(b);
         b->setChecked(on && saved && last == i + 1);
-        b->setToolTip(!on ? QStringLiteral("Microphone profiles: SSB, AM, FM and FDV on the transmitting receiver")
-                          : saved ? QStringLiteral("%1, profile %2: click to apply; right click: Save current")
+        b->setToolTip(!on ? QStringLiteral("Transmit profiles (= AeT1..AeT4): SSB, AM, FM and FDV on the transmitting receiver")
+                          : saved ? QStringLiteral("%1, profile %2 (= AeT%2): click to apply, click again: "
+                                                   "back to the own settings; right click: Save current")
                                         .arg(m_profileGroup).arg(i + 1)
-                                  : QStringLiteral("%1, profile %2: empty -- right click: Save current")
+                                  : QStringLiteral("%1, profile %2 (= AeT%2): empty -- right click: Save current")
                                         .arg(m_profileGroup).arg(i + 1));
     }
+    if (profilesChanged)
+        profilesChanged();   // build 999: AeT1..AeT4
 }
 
 void PhoneCwApplet::setMicProfileGroup(const QString& group)

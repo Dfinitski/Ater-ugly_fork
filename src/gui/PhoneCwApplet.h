@@ -57,11 +57,25 @@ public:
     void setMicProfileGroup(const QString& group);   // "SSB" / "AM" / "FM" / "FDV" / "" (none)
     std::function<QJsonObject()> captureAetherTx;             // set by MainWindow
     std::function<void(const QJsonObject&)> applyAetherTx;
-    // Build 414 (operator, 15.11): the equalizers, receive and transmit, are
-    // part of a profile too -- the 8-band EQ applet (both sides, enables and
-    // bands) and the receive ClientEq (AetherRX EQ). Set by MainWindow.
+    // Build 414 (operator, 15.11): the equalizers are part of a profile too.
+    // ANAN fork build 999 (operator, 06.12): the transmit side only -- the
+    // 8-band EQ applet's TX enable and bands; the receive side went to the
+    // AeR presets of the bottom bar. Set by MainWindow.
     std::function<QJsonObject()> captureEq;
     std::function<void(const QJsonObject&)> applyEq;
+
+    // ANAN fork build 999 (operator, 06.12: "the Mic applet's profiles and
+    // the AeTX profiles of the bottom bar are the same thing and keep only
+    // what concerns the transmitter"). AeT1..AeT4 are these four buttons of
+    // the current group. A click on an unlit profile applies it (the own
+    // settings kept apart when none was lit, "MicProfileBase_<group>"); a
+    // click on the lit one gives the own settings back and lights none.
+    void profileClicked(int slot) { recallMicProfile(slot, true); }   // 0..3
+    void profileSave(int slot) { saveMicProfile(slot); }
+    [[nodiscard]] QString profileGroup() const { return m_profileGroup; }
+    [[nodiscard]] int litProfile() const;              // 1..4, 0 = none
+    [[nodiscard]] bool profileSaved(int slot) const;   // 0..3
+    std::function<void()> profilesChanged;   // the buttons' state changed (MainWindow: AeT)
     void setTransmitControlsAvailable(bool available);
 
     // Bind the active slice.  TransmitModel is radio-global TX state; APF is a
@@ -193,6 +207,8 @@ private:
     void recallMicProfile(int slot, bool byOperator);
     void refreshProfileButtons();
     [[nodiscard]] QString profileKey(int slot) const;
+    [[nodiscard]] QString profileLastKey() const;   // build 999
+    [[nodiscard]] QString profileBaseKey() const;   // build 999
 
     QComboBox*   m_micSourceCombo{nullptr};
     bool          m_selectableMicInputs{true};
