@@ -934,7 +934,12 @@ void Hl2TxDsp::processAudioBlock(const std::vector<float>& mono,
     }
     m_lastSource = source;
 
-    m_inBuffer.insert(m_inBuffer.end(), mono.begin(), mono.end());
+    // Build 1013: in CW the microphone does not reach the modulator -- its
+    // blocks enter as silence (the modulator keeps its cadence).
+    if (m_micBlocked.load(std::memory_order_relaxed))
+        m_inBuffer.insert(m_inBuffer.end(), mono.size(), 0.0f);
+    else
+        m_inBuffer.insert(m_inBuffer.end(), mono.begin(), mono.end());
 
     const std::size_t block = static_cast<std::size_t>(m_config.dspBlockSize);
     if (m_inBuffer.size() < block)

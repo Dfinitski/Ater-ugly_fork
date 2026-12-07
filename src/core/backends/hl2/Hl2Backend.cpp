@@ -3521,6 +3521,24 @@ void Hl2Backend::ananPushCwKeyer()
     // sendCwText).
     if (m_txEngine)
         m_txEngine->setCwSilent(k.enabled && !hostCw);
+    // ANAN fork build 1013 (operator, 07.12, a Red Pitaya user's log: the
+    // microphone goes out in CW). Pavel Demin's Red Pitaya server
+    // (sdr-transceiver-hpsdr.c) does not block the host's I/Q "in CW": it
+    // writes them to the DAC whenever its keyer is idle (tx_mux_data == 0)
+    // and the host's MOX or its own PTT pin is set; its keyer takes the DAC
+    // only from the first element to the end of the hang (cw_on ..
+    // cw_ptt_off; hang 10 ms, shorter than a 35 WPM element space). So the
+    // mic PTT in CW gave voice, and under the keyer's PTT (which raises our
+    // MOX) the modulator's microphone went out between the elements. Now in
+    // CW the microphone itself is blocked on every radio: the modulator's
+    // input is silence (Hl2TxDsp::setMicBlocked). The host's CW carrier
+    // (macros, the PC key -- the transport's own branch) and TUNE (the
+    // keyer is off under it) are not the modulator and keep going.
+    if (m_txDsp) {
+        if (m_txDsp->micBlocked() != k.enabled)
+            qCInfo(lcHl2) << "ANAN TX: microphone" << (k.enabled ? "blocked (CW)" : "open");
+        m_txDsp->setMicBlocked(k.enabled);
+    }
     // Build 840: the CW key trim follows the keyer on / off at once.
     if (m_ananLastDrivePercent >= 0 && m_ananPaCalApplied != ananPaCalKey())
         applyDrive(m_ananLastDrivePercent);

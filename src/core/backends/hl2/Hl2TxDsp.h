@@ -6,6 +6,7 @@
 #include "core/TxCoordinator.h"
 
 #include <QElapsedTimer>
+#include <atomic>   // build 1013
 #include <QObject>
 
 #include <complex>
@@ -184,6 +185,15 @@ public slots:
     // Drop anything buffered — on unkey, so the next transmission does not
     // start with the tail of the previous one.
     void reset();
+    // ANAN fork build 1013 (operator, 07.12: a Red Pitaya user -- the
+    // microphone goes out in CW; "block the microphone itself, not the
+    // transport"). While on, every block handed to processAudioBlock -- the
+    // radio's or the computer's microphone, whatever the source -- enters the
+    // modulator as silence. Set in CW (Hl2Backend::ananPushCwKeyer). The
+    // host's CW carrier (macros, the PC key) and TUNE are made by the
+    // transport, not by the modulator, and are not touched. Any thread.
+    void setMicBlocked(bool on) { m_micBlocked.store(on, std::memory_order_relaxed); }
+    [[nodiscard]] bool micBlocked() const { return m_micBlocked.load(std::memory_order_relaxed); }
 
 signals:
     void iqReady(const std::vector<std::complex<float>>& iq,
@@ -217,6 +227,7 @@ private:
     Config m_config;
     TxCoordinator::Context m_txContext;
     bool m_configured = false;
+    std::atomic<bool> m_micBlocked{false};   // build 1013
     bool m_geqOn = false;                       // build 717
     std::array<double, 8> m_geqDb{};            // build 717
     bool m_compOn = false;
