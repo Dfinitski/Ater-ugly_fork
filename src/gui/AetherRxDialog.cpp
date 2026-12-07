@@ -50,7 +50,8 @@ namespace AetherSDR {
 
 namespace {
 
-// The size this window opens at, every time — see setLaunchSize().
+// The size this window opens at the first time. ANAN fork build 997: only
+// the first time -- the size, as the position, is then the saved one.
 constexpr QSize kLaunchSize(720, 480);
 
 // Stage <-> RxChainStage. Only five of the seven tabs are chain stages; the
@@ -111,7 +112,11 @@ AetherRxDialog::AetherRxDialog(AudioEngine* audio, QWidget* parent)
     // the size they keep. The position is still restored and saved. To give
     // the size back to the operator, drop this; the geometry key underneath
     // has been recording it all along.
-    setLaunchSize(kLaunchSize);
+    // ANAN fork build 997 (operator, 06.12: "for everybody -- the AetherRX
+    // and AetherTX windows remember their size and position"): no longer
+    // pinned. kLaunchSize is the size until one has been saved; then
+    // CanonWindow restores the saved size with the position (key above).
+    resize(kLaunchSize);
     FramelessResizer::install(this);
     AetherSDR::ThemeManager::instance().applyStyleSheet(bodyWidget(), canonBodyStyleSheet());
 

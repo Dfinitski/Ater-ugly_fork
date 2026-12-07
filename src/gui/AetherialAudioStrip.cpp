@@ -53,7 +53,8 @@
 namespace AetherSDR {
 
 namespace {
-// The size this window opens at, every time — see setLaunchSize().
+// The size this window opens at the first time. ANAN fork build 997: only
+// the first time -- the size, as the position, is then the saved one.
 constexpr QSize kLaunchSize(720, 480);
 }  // namespace
 
@@ -104,8 +105,11 @@ AetherialAudioStrip::AetherialAudioStrip(AudioEngine* engine, QWidget* parent)
     // a nine-panel grid. Same size the receive window opens at, for the same
     // reason: it sits on the desktop rather than filling it.
     setMinimumSize(600, 400);
-    // Pinned on every open, as AetherRX's is; the position is still restored.
-    setLaunchSize(kLaunchSize);
+    // ANAN fork build 997 (operator, 06.12: "for everybody -- the AetherRX
+    // and AetherTX windows remember their size and position"): no longer
+    // pinned on every open. kLaunchSize is the size until one has been
+    // saved; then CanonWindow restores the saved size with the position.
+    resize(kLaunchSize);
     FramelessResizer::install(this);
     AetherSDR::ThemeManager::instance().applyStyleSheet(bodyWidget(), canonBodyStyleSheet());
 
