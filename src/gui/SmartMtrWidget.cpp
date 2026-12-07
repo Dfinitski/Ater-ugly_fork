@@ -437,9 +437,16 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
         QLinearGradient grad(band.left(), 0.0, band.right(), 0.0);
         grad.setColorAt(0.00, QColor(0x00, 0x90, 0x30));                     // dark green
         grad.setColorAt(relative ? 0.30 : 0.25, QColor(0x00, 0xc0, 0x40));   // green
-        if (rz3qsBranch()) {
-            // Build 996: the RZ3QS branch -- green on, no yellow / red.
-            grad.setColorAt(1.00, QColor(0x00, 0xc0, 0x40));                 // green
+        if (rz3qsBranch() && !relative) {
+            // Build 996: the RZ3QS branch was green on. ANAN fork build 1001
+            // (operator, 06.12: "give the RZ3QS branch the coloured bar back,
+            // but shift the red so it appears at +20"): the red stop at
+            // S9+20 (-53 dBm, 0.5 + 20/120) instead of S9+15, the bright red
+            // moved by the same 5 dB (-30.5 dBm); yellow as for everybody.
+            grad.setColorAt(0.4167, QColor(0xd4, 0xc0, 0x00));               // yellow
+            grad.setColorAt(0.6667, QColor(0xdd, 0x14, 0x00));               // red at +20
+            grad.setColorAt(0.8542, QColor(0xff, 0x00, 0x00));               // bright red
+            grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                 // bright red
         } else {
             grad.setColorAt(relative ? 0.50 : 0.4167, QColor(0xd4, 0xc0, 0x00)); // yellow
             grad.setColorAt(relative ? 0.70 : 0.625, QColor(0xdd, 0x14, 0x00));  // red
