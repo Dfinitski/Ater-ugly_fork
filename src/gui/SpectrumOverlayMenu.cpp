@@ -1810,9 +1810,11 @@ void SpectrumOverlayMenu::buildMemoryPanel()
     m_memoryPanel = new MemoryBrowsePanel(parentWidget());
     m_memoryPanel->setCursor(Qt::ArrowCursor);   // ANAN-100D port: arrow, not the pan's cursor
     m_memoryPanel->hide();
+    // ANAN fork build 1012 (operator, 07.12: "the memory window behaves the
+    // same [closes on a click] -- fix it too"): a memory recalled from the
+    // list leaves the list open, as a band from the Band panel (build 1011).
     connect(m_memoryPanel, &MemoryBrowsePanel::memoryActivated, this,
             [this](int memoryIndex) {
-        hideAllSubPanels();
         emit memoryActivated(memoryIndex, m_panId);
     });
     connect(m_memoryPanel, &MemoryBrowsePanel::quickAddRequested, this, [this]() {
@@ -1929,16 +1931,13 @@ void SpectrumOverlayMenu::toggle()
         // buttons keeps the open menu windows and opens them again when the
         // buttons are shown"). One sub-panel is open at a time; its button
         // is remembered for the next expand.
+        // Build 1012 (operator, 07.12: "only the opening of these two
+        // windows is remembered, the others are not needed"): Band and
+        // Memory only.
         if (m_bandPanelVisible || (m_bandPanel && m_bandPanel->isVisible()))
             m_panelBeforeCollapse = kBtnBand;
-        else if (m_antPanelVisible)
-            m_panelBeforeCollapse = kBtnAnt;
-        else if (m_displayPanelVisible)
-            m_panelBeforeCollapse = kBtnDisplay;
         else if (m_memoryPanelVisible)
             m_panelBeforeCollapse = kBtnMemoryBrowse;
-        else if (m_daxPanelVisible)
-            m_panelBeforeCollapse = kBtnDax;
         else
             m_panelBeforeCollapse = -1;
         hideAllSubPanels();
