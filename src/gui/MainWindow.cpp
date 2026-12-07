@@ -8954,8 +8954,8 @@ void MainWindow::buildUI()
         // Build 826: left-aligned, as wide as its text (as CPU above).
         // Build 1005: the top line is the UTC date (see tick below).
         utcStack->setMinimumWidth(statusBarCompactTextWidth({
-            QStringLiteral("0000-00-00"),
-            QStringLiteral("00/00/0000"),
+            QStringLiteral("00-00-00"),
+            QStringLiteral("00/00/00"),
             QStringLiteral("00:00:00")
         }, 2));
         auto* utcBox = new QVBoxLayout(utcStack);
@@ -8983,8 +8983,9 @@ void MainWindow::buildUI()
             const QDateTime now = QDateTime::currentDateTimeUtc();
             const bool us = m_bandPlanMgr
                 && m_bandPlanMgr->activePlanName().contains(QLatin1String("(US)"));
-            utcTitle->setText(now.toString(us ? QStringLiteral("MM/dd/yyyy")
-                                              : QStringLiteral("yyyy-MM-dd")));
+            // Build 1007 (operator, 06.12: "the year short"): two digits.
+            utcTitle->setText(now.toString(us ? QStringLiteral("MM/dd/yy")
+                                              : QStringLiteral("yy-MM-dd")));
             utcValue->setText(now.toString(QStringLiteral("HH:mm:ss")));
             utcStack->setToolTip(now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss 'UTC'")));
             // Next tick just after the next whole second.
