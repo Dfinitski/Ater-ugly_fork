@@ -1140,6 +1140,14 @@ QJsonObject MainWindow::aeDspCapture(bool tx) const
     if (tx)
         return ChannelStripPresets::captureTxJson(m_audio);
     QJsonObject o = AetherRxProfiles::captureCurrent(m_audio);
+    // ANAN fork build 1004 (operator, 06.12: "AeRX profiles keep all the
+    // filter widths of all the receivers for all the modes"): the per-mode
+    // passband memory of every receiver (Hl2Backend), for everybody.
+    if (auto* hl2 = dynamic_cast<hl2::Hl2Backend*>(m_radioModel.backend())) {
+        const QJsonObject filters = hl2->modeFilterMemory();
+        if (!filters.isEmpty())
+            o[QStringLiteral("modeFilters")] = filters;
+    }
     if (!aeRz3qsBranch())
         return o;   // build 1000: as before 999
     // ANAN fork build 999 (operator, 06.12: "the receive things the profiles
@@ -1166,6 +1174,13 @@ void MainWindow::aeDspApply(bool tx, const QJsonObject& chain)
             m_aetherialStrip->refreshAfterProfile();
     } else {
         AetherRxProfiles::applyJson(m_audio, chain);
+        // Build 1004: the per-mode passbands of every receiver -- the
+        // preset's on activation, the normal ones (the base) on deactivation.
+        // A preset saved before 1004 has none: the passbands stay.
+        if (chain.value(QStringLiteral("modeFilters")).isObject()) {
+            if (auto* hl2 = dynamic_cast<hl2::Hl2Backend*>(m_radioModel.backend()))
+                hl2->applyModeFilterMemory(chain.value(QStringLiteral("modeFilters")).toObject());
+        }
         // Build 999: the 8-band EQ applet's receive side, when the preset
         // holds it (one saved before 999 does not: the EQ stays as it is).
         if (aeRz3qsBranch() && chain.value(QStringLiteral("graphicRx")).isObject()) {

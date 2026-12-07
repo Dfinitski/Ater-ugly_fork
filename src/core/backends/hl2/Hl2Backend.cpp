@@ -7,6 +7,7 @@
 #include "core/backends/hl2/Hl2ModeVocabulary.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>   // build 1004
 #include <QJsonObject>
 
 #include <chrono>
@@ -5883,10 +5884,25 @@ void Hl2Backend::setSliceMode(int sliceId, const QString& requested)
     // The passband follows the mode, since no radio-side DSP echoes one back.
     // Adopted only on a mode change, so an operator's filter edit survives
     // until the next mode change.
+    // ANAN fork build 1004: the passband left behind is remembered for the
+    // previous mode, and the one remembered for the new mode comes back (the
+    // mode's default when none is).
     if (!previous.isEmpty() && previous.compare(mode, Qt::CaseInsensitive) != 0) {
-        const auto [lo, hi] = defaultPassbandForMode(mode);
+        loadModeFilterMemory();
+        QHash<QString, QPair<int, int>>& mem = m_modeFilterMem[ddc];
+        mem.insert(previous.toUpper(), qMakePair(r->filterLowHz, r->filterHighHz));
+        auto [lo, hi] = defaultPassbandForMode(mode);
+        const auto it = mem.constFind(mode.toUpper());
+        if (it != mem.cend()
+            && restorablePassband(it->first, it->second, cwBfoOffsetHz(mode, m_cwPitchHz) != 0.0)) {
+            lo = it->first;
+            hi = it->second;
+            qCInfo(lcHl2).noquote() << "HL2: receiver" << ddc << mode << "passband from memory"
+                                    << lo << ".." << hi << "Hz";
+        }
         r->filterLowHz  = lo;
         r->filterHighHz = hi;
+        storeModeFilterMemory();
     }
 
     // Build 549: the DIGI group's AGC; off for the receiver FTX has taken.
@@ -5945,7 +5961,12 @@ void Hl2Backend::setSliceFilter(int sliceId, int lowHz, int highHz)
     if (splitByUi(sliceId))
         sliceId -= kSplitUiBase;   // build 470: the SPLIT VFO is a clone of its owner
     ananUnkeyEvent(QStringLiteral("setSliceFilter %1..%2").arg(lowHz).arg(highHz));
-    const int ddc = ddcForSlice(sliceId);
+    applyReceiverFilter(ddcForSlice(sliceId), lowHz, highHz);
+}
+
+// Build 1004: setSliceFilter's body, also used by applyModeFilterMemory().
+void Hl2Backend::applyReceiverFilter(int ddc, int lowHz, int highHz)
+{
     Receiver* r = rx(ddc);
     if (!r)
         return;
@@ -5963,6 +5984,88 @@ void Hl2Backend::setSliceFilter(int sliceId, int lowHz, int highHz)
     emitSliceState(ddc);
     ctunCenter(ddc);   // build 326: keep the passband in the middle
     notifyOperatingStateChanged();
+}
+
+// ANAN fork build 1004: the per-mode passband memory (see the header).
+void Hl2Backend::loadModeFilterMemory()
+{
+    if (m_modeFilterMemLoaded)
+        return;
+    m_modeFilterMemLoaded = true;
+    m_modeFilterMem.clear();
+    const QString text =
+        AppSettings::instance().value(QStringLiteral("AnanRxModeFilters"), QString()).toString();
+    const QJsonObject all = QJsonDocument::fromJson(text.toUtf8()).object();
+    for (auto rit = all.constBegin(); rit != all.constEnd(); ++rit) {
+        bool ok = false;
+        const int ddc = rit.key().toInt(&ok);
+        if (!ok || ddc < 0 || !rit.value().isObject())
+            continue;
+        const QJsonObject modes = rit.value().toObject();
+        for (auto mit = modes.constBegin(); mit != modes.constEnd(); ++mit) {
+            const QJsonArray pair = mit.value().toArray();
+            if (pair.size() != 2)
+                continue;
+            m_modeFilterMem[ddc].insert(mit.key().toUpper(),
+                                        qMakePair(pair.at(0).toInt(), pair.at(1).toInt()));
+        }
+    }
+}
+
+void Hl2Backend::storeModeFilterMemory()
+{
+    QJsonObject all;
+    for (auto rit = m_modeFilterMem.constBegin(); rit != m_modeFilterMem.constEnd(); ++rit) {
+        QJsonObject modes;
+        for (auto mit = rit.value().constBegin(); mit != rit.value().constEnd(); ++mit)
+            modes.insert(mit.key(), QJsonArray{mit.value().first, mit.value().second});
+        if (!modes.isEmpty())
+            all.insert(QString::number(rit.key()), modes);
+    }
+    AppSettings::instance().setValue(QStringLiteral("AnanRxModeFilters"),
+        QString::fromUtf8(QJsonDocument(all).toJson(QJsonDocument::Compact)));
+}
+
+QJsonObject Hl2Backend::modeFilterMemory()
+{
+    loadModeFilterMemory();
+    // The open receivers' current passbands are the memory of their modes.
+    for (int ddc = 0; ddc < static_cast<int>(m_rx.size()); ++ddc) {
+        const Receiver* r = rx(ddc);
+        if (!r || !m_ids.byDdc(ddc) || r->mode.isEmpty())
+            continue;
+        m_modeFilterMem[ddc].insert(r->mode.toUpper(), qMakePair(r->filterLowHz, r->filterHighHz));
+    }
+    storeModeFilterMemory();
+    return QJsonDocument::fromJson(
+        AppSettings::instance().value(QStringLiteral("AnanRxModeFilters"), QString())
+            .toString().toUtf8()).object();
+}
+
+void Hl2Backend::applyModeFilterMemory(const QJsonObject& memory)
+{
+    AppSettings::instance().setValue(QStringLiteral("AnanRxModeFilters"),
+        QString::fromUtf8(QJsonDocument(memory).toJson(QJsonDocument::Compact)));
+    m_modeFilterMemLoaded = false;
+    loadModeFilterMemory();
+    int applied = 0;
+    for (int ddc = 0; ddc < static_cast<int>(m_rx.size()); ++ddc) {
+        const Receiver* r = rx(ddc);
+        if (!r || !m_ids.byDdc(ddc) || r->mode.isEmpty())
+            continue;
+        const auto mit = m_modeFilterMem.constFind(ddc);
+        if (mit == m_modeFilterMem.cend())
+            continue;
+        const auto it = mit.value().constFind(r->mode.toUpper());
+        if (it == mit.value().cend()
+            || !restorablePassband(it->first, it->second, cwBfoOffsetHz(r->mode, m_cwPitchHz) != 0.0))
+            continue;
+        if (it->first == r->filterLowHz && it->second == r->filterHighHz)
+            continue;
+        applyReceiverFilter(ddc, it->first, it->second);
+        ++applied;
+    }
+    qCInfo(lcHl2) << "HL2: per-mode passband memory replaced," << applied << "receiver(s) changed";
 }
 
 double Hl2Backend::ctunNcoHz(const Receiver& r) const noexcept

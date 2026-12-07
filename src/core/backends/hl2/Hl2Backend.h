@@ -7,6 +7,7 @@
 #include "core/dsp/WdspSMeter.h"
 
 #include <QElapsedTimer>
+#include <QHash>   // build 1004
 #include <QJsonObject>
 #include <QPointer>
 #include <QString>
@@ -142,6 +143,18 @@ public:
     // publishedModeStrings() before a slice holds them.
     void setSliceMode(int sliceId, const QString& requested) override;
     void setSliceFilter(int sliceId, int lowHz, int highHz) override;
+    // ANAN fork build 1004 (operator, 06.12: "AeRX profiles keep all the
+    // filter widths of all the receivers for all the modes; on activation
+    // apply them, on deactivation the normal per-mode memory"). Each receiver
+    // keeps the passband last used in each mode and takes it back on a
+    // return to that mode (setSliceMode; before 1004 a mode change always
+    // set the mode's default). AppSettings "AnanRxModeFilters" =
+    // {"<receiver>": {"<MODE>": [low, high], ...}, ...}.
+    // The whole memory, the open receivers' current passbands included.
+    [[nodiscard]] QJsonObject modeFilterMemory();
+    // Replace the memory and give every open receiver the passband it holds
+    // for the receiver's current mode.
+    void applyModeFilterMemory(const QJsonObject& memory);
     void setCwPitch(int hz) override;
     void setSliceAgc(int sliceId, const QString& mode, int thresholdDb) override;
     // Impulse noise blankers, run in host WDSP (the HL2 has no firmware DSP); at
@@ -1504,6 +1517,13 @@ private:
     [[nodiscard]] double ctunNcoHz(const Receiver& r) const noexcept;
     // Re-centre a CTUN-off receiver after a filter / mode change; one pan state.
     void ctunCenter(int ddc);
+    // Build 1004: a receiver's passband set and pushed (setSliceFilter's
+    // body), and the per-mode passband memory.
+    void applyReceiverFilter(int ddc, int lowHz, int highHz);
+    void loadModeFilterMemory();
+    void storeModeFilterMemory();
+    QHash<int, QHash<QString, QPair<int, int>>> m_modeFilterMem;
+    bool m_modeFilterMemLoaded = false;
     void settlePanViews();
     void applyZoomFftSize(Receiver& r);
     // ANAN-100D port: every receiver's FFT history (average and partial
