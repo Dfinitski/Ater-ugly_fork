@@ -8953,11 +8953,21 @@ void MainWindow::buildUI()
         // reserved the same way, both rows at the telemetry minimum.
         // Build 826: left-aligned, as wide as its text (as CPU above).
         // Build 1005: the top line is the UTC date (see tick below).
-        utcStack->setMinimumWidth(statusBarCompactTextWidth({
-            QStringLiteral("00-00-00"),
-            QStringLiteral("00/00/00"),
-            QStringLiteral("00:00:00")
-        }, 2));
+        // ANAN fork build 1008 (operator, 06.12: "as the seconds change the
+        // element tries to rescale and the whole group jerks"): a fixed
+        // width, that of the widest digit in every place -- the digits of a
+        // proportional font differ in width, and a minimum let the stack
+        // grow and shrink with each second.
+        {
+            QStringList samples;
+            for (char d = '0'; d <= '9'; ++d) {
+                const QString dd = QString(2, QLatin1Char(d));
+                samples << dd + QLatin1Char(':') + dd + QLatin1Char(':') + dd
+                        << dd + QLatin1Char('/') + dd + QLatin1Char('/') + dd
+                        << dd + QLatin1Char('-') + dd + QLatin1Char('-') + dd;
+            }
+            utcStack->setFixedWidth(statusBarCompactTextWidth(samples, 4));
+        }
         auto* utcBox = new QVBoxLayout(utcStack);
         utcBox->setContentsMargins(0, 0, 0, 0);
         utcBox->setSpacing(0);
