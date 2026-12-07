@@ -344,6 +344,9 @@ private:
     void toggle();
     void updateLayout();
     void toggleBandPanel();
+    // ANAN fork build 1011: a band button of the Band panel -- the band
+    // selected, the panel kept open, the highlight re-evaluated.
+    void bandButtonClicked(const QString& bandName, double freqMhz, const QString& mode);
     void buildBandPanel();
     void toggleAntPanel();
     void buildAntPanel();

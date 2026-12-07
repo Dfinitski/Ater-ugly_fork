@@ -633,8 +633,7 @@ void SpectrumOverlayMenu::buildBandPanel()
             } else {
                 btn->setCheckable(true);
                 connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
-                    hideAllSubPanels();
-                    emit bandSelected(bandName, freq, mode);
+                    bandButtonClicked(bandName, freq, mode);   // build 1011
                 });
                 m_bandBtnFreqs.append({btn, freq});
                 m_bandButtons.append({btn, bandName});
@@ -681,8 +680,7 @@ int SpectrumOverlayMenu::addSwlBandButtons(QGridLayout* grid, int row)
         const double freq = d.defaultFreqMhz;
         const QString mode = QString::fromLatin1(d.defaultMode);
         connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
-            hideAllSubPanels();
-            emit bandSelected(bandName, freq, mode);
+            bandButtonClicked(bandName, freq, mode);   // build 1011
         });
         m_bandBtnFreqs.append({btn, freq});
         m_bandButtons.append({btn, bandName});
@@ -1881,6 +1879,20 @@ void SpectrumOverlayMenu::showBandPanelAt(const QPoint& pos)
     m_bandPanel->raise();
     m_bandPanel->show();
     AetherSDR::ButtonStyles::apply(m_menuBtns[kBtnBand], "overlay.menu.active");
+}
+
+// ANAN fork build 1011 (operator, 06.12: "the band window still closes on a
+// press" -- on a band button: it must stay open). The band is selected as
+// before, but the panel stays; the clicked (checkable) button's own toggle is
+// undone by re-evaluating the highlight (the cached band cleared, so the same
+// band clicked again stays lit), and the slice's frequency change moves the
+// highlight to the new band.
+void SpectrumOverlayMenu::bandButtonClicked(const QString& bandName, double freqMhz,
+                                            const QString& mode)
+{
+    emit bandSelected(bandName, freqMhz, mode);
+    m_lastHighlightedBand.clear();
+    updateActiveBandHighlight();
 }
 
 void SpectrumOverlayMenu::toggleBandPanel()
@@ -4137,8 +4149,7 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
         const double  freq = BAND_GRID[idx].freqMhz;
         const QString mode = QString::fromLatin1(BAND_GRID[idx].mode);
         connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
-            hideAllSubPanels();
-            emit bandSelected(bandName, freq, mode);
+            bandButtonClicked(bandName, freq, mode);   // build 1011
         });
         m_bandBtnFreqs.append({btn, freq});
         m_bandButtons.append({btn, bandName});
@@ -4170,8 +4181,7 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
             const double  freq = def.defaultFreqMhz;
             const QString mode = QString::fromLatin1(def.defaultMode);
             connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
-                hideAllSubPanels();
-                emit bandSelected(bandName, freq, mode);
+                bandButtonClicked(bandName, freq, mode);   // build 1011
             });
             m_bandBtnFreqs.append({btn, freq});
             m_bandButtons.append({btn, bandName});
@@ -4276,8 +4286,7 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
             } else {
                 btn->setCheckable(true);
                 connect(btn, &QPushButton::clicked, this, [this, bandName, freq, mode]() {
-                    hideAllSubPanels();
-                    emit bandSelected(bandName, freq, mode);
+                    bandButtonClicked(bandName, freq, mode);   // build 1011
                 });
                 m_bandBtnFreqs.append({btn, freq});
                 m_bandButtons.append({btn, bandName});

@@ -486,12 +486,12 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
     // ANAN fork build 1009 (operator, 06.12: "once the ALC is at the stop, a
     // green line drawn back -- the ALC Gain's reduction", as the multi meter,
     // build 958): from the scale's 0 end leftwards by the ALC's gain on the
-    // -20..0 scale, along the top of the hole (where the multi meter draws
-    // it on its scale line), over the bar.
+    // -20..0 scale, over the bar. Build 1011 (operator, 06.12: "the green ALC
+    // Gain strip as wide as the red one"): the bar's full height.
     if (m_input.kind == MeterKind::Alc && m_alcGainShown > 0.0f) {
         const double span = kScaleMax - kScaleMin;
         const double from = kScaleMax - span * std::clamp(double(m_alcGainShown), 0.0, 1.0);
-        p.fillRect(g.rect(kHoleMargX + from, kHoleMargY, kScaleMax - from, kHoleH * 0.35),
+        p.fillRect(g.rect(kHoleMargX + from, kHoleMargY, kScaleMax - from, kHoleH),
                    QColor(0x3c, 0xd0, 0x6a));
     }
     p.restore();
