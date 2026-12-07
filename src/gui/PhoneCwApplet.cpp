@@ -8,6 +8,7 @@
 #include "models/TransmitModel.h"
 #include "Theme.h"
 #include "core/AppSettings.h"
+#include "core/fdv/FdvState.h"   // build 1000: the RZ3QS branch
 
 #include <algorithm>
 #include <cmath>
@@ -803,6 +804,16 @@ QString PhoneCwApplet::profileKey(int slot) const
     return QStringLiteral("MicProfile_%1_%2").arg(m_profileGroup).arg(slot + 1);
 }
 
+namespace {
+// Build 1000: build 999's profiles (toggle, own settings kept apart, the
+// transmitter only) are the RZ3QS branch's -- the FreeDV text field reading
+// RZ3QS, as the AeRX / AeTX buttons (builds 606 / 612).
+bool micProfilesRz3qs()
+{
+    return fdv::FdvState::instance().callsign == QLatin1String("RZ3QS");
+}
+} // namespace
+
 QString PhoneCwApplet::profileLastKey() const
 {
     return QStringLiteral("MicProfileLast_%1").arg(m_profileGroup);
@@ -926,7 +937,7 @@ void PhoneCwApplet::saveMicProfile(int slot)
         QString::fromUtf8(QJsonDocument(captureMicProfile()).toJson(QJsonDocument::Compact));
     // Build 999: saving lights the slot; with none lit before, the settings
     // saved are also the own ones a second click gives back.
-    if (litProfile() == 0)
+    if (micProfilesRz3qs() && litProfile() == 0)
         st.setValue(profileBaseKey(), text);
     st.setValue(profileKey(slot), text);
     st.setValue(profileLastKey(), slot + 1);
@@ -944,7 +955,7 @@ void PhoneCwApplet::recallMicProfile(int slot, bool byOperator)
     auto& st = AppSettings::instance();
     // Build 999: the lit profile clicked again -- the own settings back, none
     // lit (as the AeR / AeT presets of the bottom bar).
-    if (byOperator && litProfile() == slot + 1) {
+    if (byOperator && micProfilesRz3qs() && litProfile() == slot + 1) {
         const QJsonObject base =
             QJsonDocument::fromJson(st.value(profileBaseKey(), "").toString().toUtf8()).object();
         if (!base.isEmpty())
@@ -967,7 +978,7 @@ void PhoneCwApplet::recallMicProfile(int slot, bool byOperator)
         return;
     }
     // Build 999: switched on from none -- the own settings kept apart.
-    if (byOperator && litProfile() == 0)
+    if (byOperator && micProfilesRz3qs() && litProfile() == 0)
         st.setValue(profileBaseKey(),
                     QString::fromUtf8(QJsonDocument(captureMicProfile()).toJson(QJsonDocument::Compact)));
     applyMicProfile(p);
@@ -992,12 +1003,20 @@ void PhoneCwApplet::refreshProfileButtons()
         b->setEnabled(on);
         const QSignalBlocker block(b);
         b->setChecked(on && saved && last == i + 1);
-        b->setToolTip(!on ? QStringLiteral("Transmit profiles (= AeT1..AeT4): SSB, AM, FM and FDV on the transmitting receiver")
-                          : saved ? QStringLiteral("%1, profile %2 (= AeT%2): click to apply, click again: "
-                                                   "back to the own settings; right click: Save current")
-                                        .arg(m_profileGroup).arg(i + 1)
-                                  : QStringLiteral("%1, profile %2 (= AeT%2): empty -- right click: Save current")
-                                        .arg(m_profileGroup).arg(i + 1));
+        if (micProfilesRz3qs()) {   // build 999 / 1000
+            b->setToolTip(!on ? QStringLiteral("Transmit profiles (= AeT1..AeT4): SSB, AM, FM and FDV on the transmitting receiver")
+                              : saved ? QStringLiteral("%1, profile %2 (= AeT%2): click to apply, click again: "
+                                                       "back to the own settings; right click: Save current")
+                                            .arg(m_profileGroup).arg(i + 1)
+                                      : QStringLiteral("%1, profile %2 (= AeT%2): empty -- right click: Save current")
+                                            .arg(m_profileGroup).arg(i + 1));
+        } else {
+            b->setToolTip(!on ? QStringLiteral("Microphone profiles: SSB, AM, FM and FDV on the transmitting receiver")
+                              : saved ? QStringLiteral("%1, profile %2: click to apply; right click: Save current")
+                                            .arg(m_profileGroup).arg(i + 1)
+                                      : QStringLiteral("%1, profile %2: empty -- right click: Save current")
+                                            .arg(m_profileGroup).arg(i + 1));
+        }
     }
     if (profilesChanged)
         profilesChanged();   // build 999: AeT1..AeT4

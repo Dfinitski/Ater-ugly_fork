@@ -66,7 +66,9 @@ public:
 
     // ANAN fork build 999 (operator, 06.12: "the Mic applet's profiles and
     // the AeTX profiles of the bottom bar are the same thing and keep only
-    // what concerns the transmitter"). AeT1..AeT4 are these four buttons of
+    // what concerns the transmitter"). Build 1000: the RZ3QS branch only
+    // (the FreeDV text field reads RZ3QS); for everybody else the profiles
+    // are as before 999. In the branch AeT1..AeT4 are these four buttons of
     // the current group. A click on an unlit profile applies it (the own
     // settings kept apart when none was lit, "MicProfileBase_<group>"); a
     // click on the lit one gives the own settings back and lights none.

@@ -1123,6 +1123,14 @@ QString aeDspName(bool tx, int slot)
 {
     return QStringLiteral("Ae%1%2").arg(tx ? QLatin1Char('T') : QLatin1Char('R')).arg(slot);
 }
+// ANAN fork build 1000 (operator, 06.12): build 999 (AeT = the Mic applet's
+// profiles, the transmitter only; the EQ applet's receive side in AeR) is
+// for the RZ3QS branch only -- the FreeDV text field reading RZ3QS. For
+// everybody else AeT / AeR and the Mic profiles are as before 999.
+bool aeRz3qsBranch()
+{
+    return fdv::FdvState::instance().callsign == QLatin1String("RZ3QS");
+}
 } // namespace
 
 QJsonObject MainWindow::aeDspCapture(bool tx) const
@@ -1132,6 +1140,8 @@ QJsonObject MainWindow::aeDspCapture(bool tx) const
     if (tx)
         return ChannelStripPresets::captureTxJson(m_audio);
     QJsonObject o = AetherRxProfiles::captureCurrent(m_audio);
+    if (!aeRz3qsBranch())
+        return o;   // build 1000: as before 999
     // ANAN fork build 999 (operator, 06.12: "the receive things the profiles
     // kept, move to the AeRX profiles"): the 8-band EQ applet's receive side
     // (it was in the Mic applet's profiles until now).
@@ -1158,7 +1168,7 @@ void MainWindow::aeDspApply(bool tx, const QJsonObject& chain)
         AetherRxProfiles::applyJson(m_audio, chain);
         // Build 999: the 8-band EQ applet's receive side, when the preset
         // holds it (one saved before 999 does not: the EQ stays as it is).
-        if (chain.value(QStringLiteral("graphicRx")).isObject()) {
+        if (aeRz3qsBranch() && chain.value(QStringLiteral("graphicRx")).isObject()) {
             const QJsonObject g = chain.value(QStringLiteral("graphicRx")).toObject();
             auto& model = m_radioModel.equalizerModel();
             EqualizerModel::State s = model.state();
@@ -1183,8 +1193,9 @@ void MainWindow::aeDspPresetClicked(bool tx, int slot)
     // ANAN fork build 999 (operator, 06.12): AeT1..AeT4 are the Mic applet's
     // profiles 1..4 of the current group (SSB / AM / FM / FDV), with only
     // the transmitter's settings; the applet applies, keeps the own settings
-    // and lights its buttons (profilesChanged lights these).
-    if (tx) {
+    // and lights its buttons (profilesChanged lights these). Build 1000: the
+    // RZ3QS branch only.
+    if (tx && aeRz3qsBranch()) {
         PhoneCwApplet* mic = m_appletPanel ? m_appletPanel->phoneCwApplet() : nullptr;
         if (!mic || mic->profileGroup().isEmpty()) {
             statusBar()->showMessage(tr("AeT%1: transmit profiles follow the transmitting receiver's "
@@ -1245,8 +1256,9 @@ void MainWindow::aeDspPresetClicked(bool tx, int slot)
 
 void MainWindow::aeDspPresetSave(bool tx, int slot)
 {
-    // Build 999: AeT is the Mic applet's profile of the current group.
-    if (tx) {
+    // Build 999: AeT is the Mic applet's profile of the current group
+    // (build 1000: the RZ3QS branch only).
+    if (tx && aeRz3qsBranch()) {
         PhoneCwApplet* mic = m_appletPanel ? m_appletPanel->phoneCwApplet() : nullptr;
         if (!mic || mic->profileGroup().isEmpty()) {
             statusBar()->showMessage(tr("AeT%1: no transmit mode group now (SSB, AM, FM, FDV)")
@@ -1272,6 +1284,7 @@ void MainWindow::aeDspPresetSave(bool tx, int slot)
 void MainWindow::aeDspPresetSyncButtons()
 {
     auto& st = AppSettings::instance();
+    const bool micAeT = aeRz3qsBranch();   // build 1000
     for (int i = 0; i < m_aeDspPresetButtons.size(); ++i) {
         QPushButton* b = m_aeDspPresetButtons.at(i).data();
         if (!b)
@@ -1282,7 +1295,7 @@ void MainWindow::aeDspPresetSyncButtons()
         bool empty = st.value(aeDspSlotKey(tx, slot), QString()).toString().isEmpty();
         // Build 999: AeT = the Mic applet's profile of the current group.
         QString group;
-        if (tx) {
+        if (tx && micAeT) {
             PhoneCwApplet* mic = m_appletPanel ? m_appletPanel->phoneCwApplet() : nullptr;
             group = mic ? mic->profileGroup() : QString();
             lit = mic && mic->litProfile() == slot;
@@ -1293,7 +1306,7 @@ void MainWindow::aeDspPresetSyncButtons()
             b->setChecked(lit);
         }
         const QString side = tx ? QStringLiteral("AetherTX") : QStringLiteral("AetherRX");
-        if (tx) {
+        if (tx && micAeT) {
             b->setToolTip(group.isEmpty()
                 ? tr("Transmit profile %1 (= Profile %1 of the Mic applet): SSB, AM, FM or FDV on the "
                      "transmitting receiver").arg(slot)
@@ -7005,80 +7018,90 @@ void MainWindow::buildUI()
         // switches the Aether EQ of its side off -- a profile saved before 717
         // (both on, kept in step then) comes back as the applet EQ.
         // ANAN fork build 999 (operator, 06.12: "keep only what concerns the
-        // transmitter; the receive things go to the AeRX profiles"): the EQ
-        // applet's transmit side only, "graphicTx". A profile saved before
-        // 999 holds "graphic" (both sides) and "rx" (the receive ClientEq):
-        // its transmit side is taken, the receive parts are left alone.
+        // transmitter; the receive things go to the AeRX profiles"), build
+        // 1000: the RZ3QS branch only. There the EQ applet's transmit side
+        // only, "graphicTx"; a profile saved otherwise ("graphic", "rx")
+        // gives its transmit side, the receive parts are left alone.
         mic->captureEq = [this] {
             QJsonObject o;
-            const EqualizerModel::State s = m_radioModel.equalizerModel().state();
-            QJsonObject g;
-            g[QStringLiteral("enabled")] = s.txEnabled;
-            QJsonArray bands;
-            for (int v : s.txBands)
-                bands.append(v);
-            g[QStringLiteral("bands")] = bands;
-            o[QStringLiteral("graphicTx")] = g;
+            if (aeRz3qsBranch()) {
+                const EqualizerModel::State s = m_radioModel.equalizerModel().state();
+                QJsonObject g;
+                g[QStringLiteral("enabled")] = s.txEnabled;
+                QJsonArray bands;
+                for (int v : s.txBands)
+                    bands.append(v);
+                g[QStringLiteral("bands")] = bands;
+                o[QStringLiteral("graphicTx")] = g;
+                return o;
+            }
+            QJsonObject graphic;
+            EqualizerModel::stateToJson(m_radioModel.equalizerModel().state(), graphic);
+            o[QStringLiteral("graphic")] = graphic;
+            if (m_audio) {
+                const QJsonObject rx = ChannelStripPresets::captureRxJson(m_audio);
+                if (rx.value(QStringLiteral("eq")).isObject())
+                    o[QStringLiteral("rx")] = rx.value(QStringLiteral("eq"));
+            }
             return o;
         };
         mic->applyEq = [this](const QJsonObject& o) {
             auto& model = m_radioModel.equalizerModel();
-            EqualizerModel::State s = model.state();
-            bool have = false;
-            if (o.value(QStringLiteral("graphicTx")).isObject()) {
-                const QJsonObject g = o.value(QStringLiteral("graphicTx")).toObject();
-                s.txEnabled = g.value(QStringLiteral("enabled")).toBool(s.txEnabled);
-                const QJsonArray bands = g.value(QStringLiteral("bands")).toArray();
-                for (int i = 0; i < EqualizerModel::BandCount && i < bands.size(); ++i)
-                    s.txBands[static_cast<size_t>(i)] =
-                        bands.at(i).toInt(s.txBands[static_cast<size_t>(i)]);
-                have = true;
-            } else if (o.value(QStringLiteral("graphic")).isObject()) {
-                const EqualizerModel::State old =
-                    EqualizerModel::stateFromJson(o.value(QStringLiteral("graphic")).toObject());
-                s.txEnabled = old.txEnabled;
-                s.txBands = old.txBands;
-                have = true;
+            if (aeRz3qsBranch()) {
+                EqualizerModel::State s = model.state();
+                bool have = false;
+                if (o.value(QStringLiteral("graphicTx")).isObject()) {
+                    const QJsonObject g = o.value(QStringLiteral("graphicTx")).toObject();
+                    s.txEnabled = g.value(QStringLiteral("enabled")).toBool(s.txEnabled);
+                    const QJsonArray bands = g.value(QStringLiteral("bands")).toArray();
+                    for (int i = 0; i < EqualizerModel::BandCount && i < bands.size(); ++i)
+                        s.txBands[static_cast<size_t>(i)] =
+                            bands.at(i).toInt(s.txBands[static_cast<size_t>(i)]);
+                    have = true;
+                } else if (o.value(QStringLiteral("graphic")).isObject()) {
+                    const EqualizerModel::State old =
+                        EqualizerModel::stateFromJson(o.value(QStringLiteral("graphic")).toObject());
+                    s.txEnabled = old.txEnabled;
+                    s.txBands = old.txBands;
+                    have = true;
+                }
+                if (have) {
+                    // The transmit side is pushed to its ClientEq, which the
+                    // AetherTX chain applied just before may have rewritten.
+                    model.restoreState(s);
+                    applyGraphicEqToClientEq(true);
+                    if (m_radioModel.isConnected() && hostModulatesTxAudio() && !m_graphicEqFromRadio)
+                        EqualizerModel::savePersistedState(s);
+                }
+                if (m_aetherialStrip)
+                    m_aetherialStrip->refreshAfterProfile();
+                return;
             }
-            if (have) {
-                // restoreState is silent towards the radio; the transmit side
-                // is pushed to its ClientEq, which the AetherTX chain applied
-                // just before may have rewritten.
+            if (m_audio && o.value(QStringLiteral("rx")).isObject()) {
+                QJsonObject rx;
+                rx[QStringLiteral("eq")] = o.value(QStringLiteral("rx"));
+                ChannelStripPresets::applyRxJson(m_audio, rx);   // persists the RX EQ
+            }
+            if (o.value(QStringLiteral("graphic")).isObject()) {
+                const EqualizerModel::State s =
+                    EqualizerModel::stateFromJson(o.value(QStringLiteral("graphic")).toObject());
+                // restoreState is silent towards the radio and emits only for a
+                // side that changed; both sides are pushed to the ClientEqs
+                // anyway, since the RX and TX EQs above may have rewritten
+                // their bands 0..7.
                 model.restoreState(s);
                 applyGraphicEqToClientEq(true);
+                applyGraphicEqToClientEq(false);
                 if (m_radioModel.isConnected() && hostModulatesTxAudio() && !m_graphicEqFromRadio)
                     EqualizerModel::savePersistedState(s);
             }
             if (m_aetherialStrip)
                 m_aetherialStrip->refreshAfterProfile();
         };
-        // Build 999: AeT1..AeT4 of the bottom bar show these profiles.
+        // Build 999: AeT1..AeT4 of the bottom bar show these profiles (in the
+        // RZ3QS branch; aeDspPresetSyncButtons decides). Build 1000: the old
+        // AeT slots are no longer dropped -- outside the branch they are AeT.
         mic->profilesChanged = [this] { aeDspPresetSyncButtons(); };
-        {
-            // The AeT slots of builds 978..998 (AetherTX chain only) are
-            // dropped: AeT is the Mic applet's profiles now.
-            auto& st = AppSettings::instance();
-            bool dropped = false;
-            for (int n = 1; n <= 4; ++n) {
-                const QString key = QStringLiteral("AetherDspPresetT%1").arg(n);
-                if (!st.value(key, QString()).toString().isEmpty()) {
-                    st.remove(key);
-                    dropped = true;
-                }
-            }
-            if (!st.value(QStringLiteral("AetherDspPresetBaseT"), QString()).toString().isEmpty()) {
-                st.remove(QStringLiteral("AetherDspPresetBaseT"));
-                dropped = true;
-            }
-            if (st.value(QStringLiteral("AetherDspPresetActiveT"), 0).toInt() != 0) {
-                st.remove(QStringLiteral("AetherDspPresetActiveT"));
-                dropped = true;
-            }
-            if (dropped) {
-                st.save();
-                qInfo() << "AetherDSP presets: the old AeT slots dropped (AeT = Mic applet profiles now)";
-            }
-        }
         auto* groupTimer = new QTimer(this);
         groupTimer->setInterval(300);
         connect(groupTimer, &QTimer::timeout, this, [this] {

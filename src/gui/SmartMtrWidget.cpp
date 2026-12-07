@@ -386,7 +386,11 @@ void SmartMtrWidget::drawHole(QPainter& p, const SmartMtrGeometry& g) const
     const QRectF hole = g.rect(kHoleMargX, kHoleMargY, kHoleW, kHoleH);
     const double r = g.len(kHoleRadius);
     p.setPen(Qt::NoPen);
-    p.setBrush(SmartMtrColors::kBackground);
+    // ANAN fork build 1000 (operator, 06.12: "the background the bar runs
+    // over, twice as dark, for the RZ3QS branch only"). Cached with the
+    // branch flag (m_cacheRz3qs, build 996).
+    p.setBrush(m_cacheRz3qs ? SmartMtrColors::kBackground.darker(200)
+                            : SmartMtrColors::kBackground);
     p.drawRoundedRect(hole, r, r);
 }
 
