@@ -442,8 +442,12 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
             // (operator, 06.12: "give the RZ3QS branch the coloured bar back,
             // but shift the red so it appears at +20"): the red stop at
             // S9+20 (-53 dBm, 0.5 + 20/120) instead of S9+15, the bright red
-            // moved by the same 5 dB (-30.5 dBm); yellow as for everybody.
-            grad.setColorAt(0.4167, QColor(0xd4, 0xc0, 0x00));               // yellow
+            // moved by the same 5 dB (-30.5 dBm).
+            // Build 1002 (operator, 06.12: "the green must start changing at
+            // S9"): green held up to S9 (0.5), yellow half way to the red
+            // (S9+10, 0.5833).
+            grad.setColorAt(0.50, QColor(0x00, 0xc0, 0x40));                 // green to S9
+            grad.setColorAt(0.5833, QColor(0xd4, 0xc0, 0x00));               // yellow at +10
             grad.setColorAt(0.6667, QColor(0xdd, 0x14, 0x00));               // red at +20
             grad.setColorAt(0.8542, QColor(0xff, 0x00, 0x00));               // bright red
             grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                 // bright red
