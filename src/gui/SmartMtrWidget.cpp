@@ -2,6 +2,7 @@
 
 #include "SmartMtrStyle.h"
 #include "core/ThemeManager.h"
+#include "core/fdv/FdvState.h"   // build 996: the RZ3QS branch
 
 #include <QEvent>
 #include <QFont>
@@ -43,6 +44,15 @@ const QColor& markerColor(MarkerColor color)
 {
     return color == MarkerColor::High ? SmartMtrColors::kMarkerHigh
                                       : SmartMtrColors::kMarkerNormal;
+}
+
+// ANAN fork build 996 (operator, 06.12: "for the RZ3QS branch, the flag's
+// SmartMTR: the bar always green, as at its start, and the numbers with
+// pluses not red but ordinary, as the others"). The branch is the FreeDV
+// text field reading RZ3QS (as the AeRX / AeTX buttons, builds 606 / 612).
+bool rz3qsBranch()
+{
+    return fdv::FdvState::instance().callsign == QLatin1String("RZ3QS");
 }
 } // namespace
 
@@ -297,9 +307,13 @@ void SmartMtrWidget::paintEvent(QPaintEvent*)
     // two pixmaps and rebuilt only when that key changes (see
     // rebuildStaticLayers) — keeping the hot repaint cheap over the GPU panadapter.
     const qreal dpr = devicePixelRatioF();
+    const bool rz3qs = rz3qsBranch();   // build 996: the label colours are cached
     if (!m_cacheValid || m_cacheSize != size() || m_cacheKind != m_input.kind
-        || m_cacheShift != m_contentShiftPx || m_cacheDpr != dpr || m_cacheMin != m_input.min || m_cacheMax != m_input.max)
+        || m_cacheShift != m_contentShiftPx || m_cacheDpr != dpr || m_cacheMin != m_input.min || m_cacheMax != m_input.max
+        || m_cacheRz3qs != rz3qs) {
+        m_cacheRz3qs = rz3qs;
         rebuildStaticLayers(g);
+    }
 
     p.drawPixmap(0, 0, m_belowBar);
     drawIndicator(p, g);
@@ -419,10 +433,15 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
         QLinearGradient grad(band.left(), 0.0, band.right(), 0.0);
         grad.setColorAt(0.00, QColor(0x00, 0x90, 0x30));                     // dark green
         grad.setColorAt(relative ? 0.30 : 0.25, QColor(0x00, 0xc0, 0x40));   // green
-        grad.setColorAt(relative ? 0.50 : 0.4167, QColor(0xd4, 0xc0, 0x00)); // yellow
-        grad.setColorAt(relative ? 0.70 : 0.625, QColor(0xdd, 0x14, 0x00));  // red
-        grad.setColorAt(relative ? 0.85 : 0.8125, QColor(0xff, 0x00, 0x00)); // bright red
-        grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                     // bright red
+        if (rz3qsBranch()) {
+            // Build 996: the RZ3QS branch -- green on, no yellow / red.
+            grad.setColorAt(1.00, QColor(0x00, 0xc0, 0x40));                 // green
+        } else {
+            grad.setColorAt(relative ? 0.50 : 0.4167, QColor(0xd4, 0xc0, 0x00)); // yellow
+            grad.setColorAt(relative ? 0.70 : 0.625, QColor(0xdd, 0x14, 0x00));  // red
+            grad.setColorAt(relative ? 0.85 : 0.8125, QColor(0xff, 0x00, 0x00)); // bright red
+            grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                     // bright red
+        }
         p.fillRect(g.rect(kHoleMargX, kHoleMargY, pos, kHoleH), grad);
         p.fillRect(g.rect(kHoleMargX + pos - kIndicatorLine, kHoleMargY,
                           kIndicatorLine, kHoleH),
@@ -575,7 +594,16 @@ void SmartMtrWidget::drawMarkers(QPainter& p, const SmartMtrGeometry& g) const
         const double cap = strong ? strongCap : normalCap;
         const double baseline = centerY + cap / 2.0;
         // Label fades with the tick: a small (secondary) tick gets a dimmed label.
-        p.setPen(tickColor);
+        // Build 996: the RZ3QS branch draws the receive meter's "+20 / +40 /
+        // +60" in the ordinary label colour (the ticks stay as they are).
+        QColor labelColor = tickColor;
+        if (m_cacheRz3qs && m_input.kind == MeterKind::Signal
+            && m.label.startsWith(QLatin1Char('+'))) {
+            labelColor = markerColor(MarkerColor::Normal);
+            if (m.size == MarkerSize::Small)
+                labelColor.setAlphaF(labelColor.alphaF() * kMarkerSmallOpacity);
+        }
+        p.setPen(labelColor);
         p.drawText(QPointF(cx - fm.horizontalAdvance(m.label) / 2.0, baseline), m.label);
     }
 }

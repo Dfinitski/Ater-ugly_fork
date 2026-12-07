@@ -203,6 +203,7 @@ private:
     double m_cacheMin = 0.0;
     double m_cacheMax = 0.0;
     bool m_cacheValid = false;
+    bool m_cacheRz3qs = false;              // build 996: the RZ3QS branch label colours
 };
 
 } // namespace AetherSDR
