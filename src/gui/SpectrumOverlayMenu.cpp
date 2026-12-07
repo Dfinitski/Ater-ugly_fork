@@ -58,6 +58,7 @@
 #include <cmath>
 #include <optional>
 #include <QPointer>
+#include <QTimer>   // build 1010
 
 #include "core/ThemeManager.h"
 #include "ButtonStyles.h"
@@ -1933,18 +1934,22 @@ void SpectrumOverlayMenu::toggle()
     updateLayout();
     if (m_expanded && m_panelBeforeCollapse >= 0) {
         // Build 1006: after the layout, so the panel sits by its button.
+        // ANAN fork build 1010 (operator, 06.12: "restored by the arrow, the
+        // band panel opens inactive, without the current band lit, and closes
+        // on a click on any button -- make the expand really press the
+        // remembered button and open the full window"): opened inside the
+        // arrow's own click it was not the panel the button opens. Now the
+        // remembered button itself is clicked, once the arrow's click is over
+        // (queued), so everything a press on it does happens.
         const int reopen = m_panelBeforeCollapse;
         m_panelBeforeCollapse = -1;
-        if (reopen == kBtnBand)
-            toggleBandPanel();
-        else if (reopen == kBtnAnt)
-            toggleAntPanel();
-        else if (reopen == kBtnDisplay)
-            toggleDisplayPanel();
-        else if (reopen == kBtnMemoryBrowse)
-            toggleMemoryPanel();
-        else if (reopen == kBtnDax && m_daxStreamsAvailable)
-            toggleDaxPanel();
+        QTimer::singleShot(0, this, [this, reopen]() {
+            if (!m_expanded || reopen < 0 || reopen >= m_menuBtns.size())
+                return;
+            QPushButton* btn = m_menuBtns[reopen];
+            if (btn && btn->isVisible() && btn->isEnabled())
+                btn->click();
+        });
     }
 
     // Persist per-slot so each panadapter remembers its own collapsed state
