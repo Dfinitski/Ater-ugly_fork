@@ -54,6 +54,13 @@ double mapLinear(double v, double min, double max)
 constexpr double kMicMindB = -40.0;
 constexpr double kMicMaxdB = 0.0;
 
+// ── ALC (transmit), ANAN fork build 1009 ─────────────────────────────────────
+// As the multi meter's ALC row (AnanMultiMeterWidget, builds 739 / 958): the
+// post-ALC peak on a linear -20..0 dBFS scale, figures at -20 -15 -10 -5 0,
+// red from -3 dBFS (here: the 0 mark, the only one in that zone).
+constexpr double kAlcMindB = -20.0;
+constexpr double kAlcMaxdB = 0.0;
+
 // ── SWR (transmit) ──────────────────────────────────────────────────────────
 // Nonlinear so the operating-critical 1.0..2.0 band gets most of the scale and
 // the 2.0..3.0 tail is compressed (mirrors the signal meter pinning S9 mid). The
@@ -222,6 +229,30 @@ MeterConfig buildCompressionConfig()
     return cfg;
 }
 
+// ANAN fork build 1009 (operator, 06.12: "a new item ALC among the flag's
+// SmartMTR transmit meters, working as on the multi meter ... check the scale
+// and the figures' placement too, after the multi meter"). The multi meter's
+// figures -20 -15 -10 -5 0, each with a large tick; 0 in the high (red)
+// colour, as the multi meter's red zone from -3 dBFS covers only it. Each
+// figure's digits sit centred on their tick, the minus sign left of them --
+// the multi meter's placement (centredLeft); here by the label offset, as the
+// mic scale does (two digits -4.0, one digit -2.0).
+MeterConfig buildAlcConfig()
+{
+    MeterConfig cfg;
+    cfg.valueToPosition = mapLinear;
+    for (int db = int(kAlcMindB); db <= int(kAlcMaxdB); db += 5) {
+        ScaleMarker m;
+        m.position = mapLinear(db, kAlcMindB, kAlcMaxdB);
+        m.size = MarkerSize::Large;
+        m.color = (db >= -3) ? MarkerColor::High : MarkerColor::Normal;
+        m.label = QString::number(db);
+        m.labelOffset = (db <= -10) ? -4.0 : (db < 0 ? -2.0 : 0.0);
+        cfg.markers.push_back(m);
+    }
+    return cfg;
+}
+
 // Round "nice" tick step (~6 divisions) for a watts full scale.
 double powerTickStep(double fullScaleW)
 {
@@ -265,6 +296,7 @@ const MeterConfig& meterConfig(MeterKind kind)
     static const MeterConfig micCfg = buildMicConfig();
     static const MeterConfig swrCfg = buildSwrConfig();
     static const MeterConfig compCfg = buildCompressionConfig();
+    static const MeterConfig alcCfg = buildAlcConfig();   // build 1009
     // Power markers are radio-aware, so the widget rebuilds them per radio via
     // buildPowerConfig(); this registry copy exists only to carry the (linear)
     // valueToPosition for indicatorPosition(). A barefoot default scale is fine.
@@ -280,6 +312,8 @@ const MeterConfig& meterConfig(MeterKind kind)
         return powerCfg;
     case MeterKind::Compression:
         return compCfg;
+    case MeterKind::Alc:
+        return alcCfg;
     case MeterKind::Signal:
         break;
     }

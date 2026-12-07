@@ -105,6 +105,7 @@
 #include <algorithm>
 #include <memory>
 #include <cmath>
+#include <limits>   // build 1009
 #include <utility>
 
 namespace AetherSDR {
@@ -1744,6 +1745,17 @@ void MainWindow::wireVfoTelemetry(VfoWidget* vfo, SliceModel* s)
         vfo->setMicLevel(
             m_radioModel.meterModel().transmitLevelFaceValue(micLevel, micPeak), micPeak);
         vfo->setTxCompression(compPeak);
+    });
+    // ANAN fork build 1009: the SmartMTR's ALC meter -- the post-ALC peak and
+    // the ALC's gain, as the multi meter gets them (here and
+    // MainWindow_DspApplets); a gain with no live reading is NaN (no line).
+    connect(&m_radioModel.meterModel(), &MeterModel::swAlcChanged,
+            vfo, [vfo](float dbfs) { vfo->setTxAlc(dbfs); });
+    connect(&m_radioModel.meterModel(), &MeterModel::alcGainChanged,
+            vfo, [this, vfo](float gainDb) {
+        const bool live = m_radioModel.isRadioTransmitting()
+                       && m_radioModel.meterModel().hasAlcGainValue();
+        vfo->setTxAlcGain(live ? gainDb : std::numeric_limits<float>::quiet_NaN());
     });
     connect(&m_radioModel.meterModel(), &MeterModel::txMetersChanged,
             vfo, [vfo](float fwd, float swr, bool swrValid) {

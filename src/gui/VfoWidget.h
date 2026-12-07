@@ -88,6 +88,11 @@ public:
     void setTxSwr(float swr);
     void setTxPower(float fwdPowerW);
     void setTxCompression(float compPeakDb);
+    // ANAN fork build 1009: the SmartMTR's ALC meter -- the post-ALC peak
+    // (dBFS, as the multi meter's ALC row) and the ALC's gain (dB <= 0; NaN =
+    // no reading, no line).
+    void setTxAlc(float alcDbfs);
+    void setTxAlcGain(float gainDb);
     void setTransmitting(bool tx);
     void setDaxVisible(bool visible);
 
@@ -622,6 +627,8 @@ private:
     // Latest TX-meter values, cached for the SmartMTR TX scales (see the setters).
     float m_swr{1.0f};            // forward/reflected ratio (1.0 = perfect match)
     float m_fwdPowerW{0.0f};      // smoothed forward power (watts)
+    float m_alcDbfs{-20.0f};      // build 1009: post-ALC peak, dBFS
+    float m_alcGainDb{0.0f};      // build 1009: ALC gain, dB (<= 0), NaN = none
     float m_compPeakDb{0.0f};     // compression peak (dB, positive); -negated for the face
     bool m_transmitting{false}; // global MOX state
     // Inline selector row revealed by clicking the meter strip (not a popup),

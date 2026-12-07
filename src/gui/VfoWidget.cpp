@@ -1697,6 +1697,7 @@ void VfoWidget::buildUI()
     m_txMeterCmb->addItem(tr("SWR"), int(DS::TxMeter::SWR));
     m_txMeterCmb->addItem(tr("Power"), int(DS::TxMeter::Power));
     m_txMeterCmb->addItem(tr("Compression"), int(DS::TxMeter::Compression));
+    m_txMeterCmb->addItem(tr("ALC"), int(DS::TxMeter::Alc));   // build 1009
     m_txMeterCmb->setCurrentIndex(m_txMeterCmb->findData(int(DS::txMeter())));
     AetherSDR::applyComboStyle(m_txMeterCmb);
     txMeterLayout->addWidget(m_txMeterCmb, 1);
@@ -4999,6 +5000,18 @@ void VfoWidget::pushSmartMtrInput()
             in.value = active ? -m_compPeakDb : 0.0;
             break;
         }
+        case DisplaySettings::TxMeter::Alc:
+            // ANAN fork build 1009 (operator, 06.12: "ALC among the flag's
+            // SmartMTR transmit meters, working as on the multi meter"): the
+            // post-ALC peak on -20..0 dBFS (AnanMultiMeterWidget's ALC row),
+            // and the ALC's gain as the green line back from 0.
+            in.kind = MeterKind::Alc;
+            in.min = -20.0;
+            in.max = 0.0;
+            in.value = std::clamp(double(m_alcDbfs), -20.0, 0.0);
+            in.hasGain = std::isfinite(m_alcGainDb);
+            in.gain = in.hasGain ? std::min(0.0, double(m_alcGainDb)) : 0.0;
+            break;
         case DisplaySettings::TxMeter::None:
             break; // guarded above; keeps the switch exhaustive
         }
@@ -5256,6 +5269,24 @@ void VfoWidget::setTxPower(float fwdPowerW)
         pushSmartMtrInput();
 }
 
+void VfoWidget::setTxAlc(float alcDbfs)
+{
+    // Build 1009: the multi meter's ALC reading (MeterModel::swAlcChanged).
+    if (!std::isfinite(alcDbfs))
+        return;
+    m_alcDbfs = alcDbfs;
+    if (m_transmitting && m_slice && m_slice->isTxSlice())
+        pushSmartMtrInput();
+}
+
+void VfoWidget::setTxAlcGain(float gainDb)
+{
+    // Build 1009: NaN = no reading (receive, or no ALC gain meter).
+    m_alcGainDb = gainDb;
+    if (m_transmitting && m_slice && m_slice->isTxSlice())
+        pushSmartMtrInput();
+}
+
 void VfoWidget::setTxCompression(float compPeakDb)
 {
     m_compPeakDb = compPeakDb;
@@ -5295,6 +5326,10 @@ void VfoWidget::setTransmitting(bool tx)
     if (m_transmitting == tx)
         return;
     m_transmitting = tx;
+    // Build 1009: each transmission (and receive) starts without an ALC gain
+    // line and with the ALC peak at the scale's floor, as the multi meter.
+    m_alcGainDb = std::numeric_limits<float>::quiet_NaN();
+    m_alcDbfs = -20.0f;
     pushSmartMtrInput(); // switch the SmartMTR kind (signal <-> mic)
     // Build 675: each transmission starts its TX numbers afresh. Build 677
     // (operator: "the text must never vanish"): it starts at once with

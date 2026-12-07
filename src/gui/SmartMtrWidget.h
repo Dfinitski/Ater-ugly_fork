@@ -178,6 +178,11 @@ private:
     MeterExtremes m_extremes;
     QElapsedTimer m_extremesClock;
     bool m_extremesEnabled = false;
+    // ANAN fork build 1009: the ALC gain line (MeterKind::Alc), as a scale
+    // fraction from the right end (0 dB) leftwards -- target and shown.
+    float m_alcGainTarget = 0.0f;
+    float m_alcGainShown = 0.0f;
+    bool advanceAlcGain(qint64 dtMs);
     MeterValues m_showValues = MeterValues::None;
     bool m_showTypeLabel = false; // draw the MIC/SWR/PWR/COMP label inside the hole
 

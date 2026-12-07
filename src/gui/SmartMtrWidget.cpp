@@ -86,7 +86,8 @@ SmartMtrWidget::SmartMtrWidget(QWidget* parent)
 void SmartMtrWidget::applyBallistics(MeterKind kind)
 {
     MeterSmoother::Ballistics b;
-    if (kind == MeterKind::MicLevel) {
+    // Build 1009: the ALC peak moves as the mic level does.
+    if (kind == MeterKind::MicLevel || kind == MeterKind::Alc) {
         // PPM / audio-meter feel: track the live mic level as tightly as the mic
         // packet rate allows so speech reads as a lively, twitchy bar. Both tau
         // are well under the ~50-100 ms gap between mic packets, so the bar
@@ -179,6 +180,15 @@ void SmartMtrWidget::setMeterInput(const MeterInput& input, const QString& unava
         span > 0.0 ? float((posUnits - kScaleMin) / span) : 0.0f;
 
     m_smooth.setTarget(targetFrac);
+    // Build 1009: the ALC gain line's target -- its share of the -20..0 scale
+    // from the 0 end; none on any other kind or with no reading.
+    if (input.kind == MeterKind::Alc && input.hasGain && std::isfinite(input.gain)) {
+        m_alcGainTarget = float(std::clamp(-input.gain / 20.0, 0.0, 1.0));
+    } else {
+        m_alcGainTarget = 0.0f;
+        if (input.kind != MeterKind::Alc)
+            m_alcGainShown = 0.0f;
+    }
     if (!input.hasValue && input.kind == MeterKind::RelativeSignal) {
         m_animTimer.stop();
         m_extremes.reset();
@@ -191,7 +201,8 @@ void SmartMtrWidget::setMeterInput(const MeterInput& input, const QString& unava
 
     // Keep the timer running while EITHER the bar or the extremes markers still
     // need to move (a peak can expire and slide a marker after the bar settles).
-    if ((m_smooth.needsAnimation() || (m_extremesEnabled && m_extremes.hasData()))
+    if ((m_smooth.needsAnimation() || (m_extremesEnabled && m_extremes.hasData())
+         || m_alcGainShown != m_alcGainTarget)   // build 1009
         && !m_animTimer.isActive()) {
         m_clock.restart();
         m_animTimer.start();
@@ -202,7 +213,7 @@ void SmartMtrWidget::setMeterInput(const MeterInput& input, const QString& unava
 void SmartMtrWidget::advance()
 {
     const qint64 dt = m_clock.restart();
-    const bool barMoving = m_smooth.tick(dt);
+    const bool barMoving = m_smooth.tick(dt) | advanceAlcGain(dt);   // build 1009
     bool moving = barMoving;
 
     // A returning marker must repaint at a smooth cadence while the bar is
@@ -233,6 +244,21 @@ void SmartMtrWidget::advance()
     // through a marker hold (nothing moving) doesn't repaint.
     if (settled || extremesRepaintDue || barMoving)
         update();
+}
+
+// ANAN fork build 1009: the ALC gain line follows its target as the multi
+// meter's does -- quick to grow (the ALC biting), slower back (there 0.55 /
+// 0.22 of the way per 50 ms frame: tau ~ 63 ms / 200 ms).
+bool SmartMtrWidget::advanceAlcGain(qint64 dtMs)
+{
+    if (m_alcGainShown == m_alcGainTarget)
+        return false;
+    const double tau = m_alcGainTarget > m_alcGainShown ? 0.063 : 0.200;
+    const double k = 1.0 - std::exp(-std::max<qint64>(dtMs, 1) / 1000.0 / tau);
+    m_alcGainShown += float((m_alcGainTarget - m_alcGainShown) * k);
+    if (std::abs(m_alcGainShown - m_alcGainTarget) < 0.002f)
+        m_alcGainShown = m_alcGainTarget;
+    return true;
 }
 
 void SmartMtrWidget::changeEvent(QEvent* e)
@@ -457,6 +483,17 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
                           kIndicatorLine, kHoleH),
                    SmartMtrColors::kIndicator);
     }
+    // ANAN fork build 1009 (operator, 06.12: "once the ALC is at the stop, a
+    // green line drawn back -- the ALC Gain's reduction", as the multi meter,
+    // build 958): from the scale's 0 end leftwards by the ALC's gain on the
+    // -20..0 scale, along the top of the hole (where the multi meter draws
+    // it on its scale line), over the bar.
+    if (m_input.kind == MeterKind::Alc && m_alcGainShown > 0.0f) {
+        const double span = kScaleMax - kScaleMin;
+        const double from = kScaleMax - span * std::clamp(double(m_alcGainShown), 0.0, 1.0);
+        p.fillRect(g.rect(kHoleMargX + from, kHoleMargY, kScaleMax - from, kHoleH * 0.35),
+                   QColor(0x3c, 0xd0, 0x6a));
+    }
     p.restore();
 }
 
@@ -623,6 +660,7 @@ void SmartMtrWidget::drawTypeLabel(QPainter& p, const SmartMtrGeometry& g) const
     case MeterKind::SWR:         text = QStringLiteral("SWR");  break;
     case MeterKind::Power:       text = QStringLiteral("PWR");  break;
     case MeterKind::Compression: text = QStringLiteral("COMP"); break;
+    case MeterKind::Alc:         text = QStringLiteral("ALC");  break;   // build 1009
     case MeterKind::RelativeSignal: text = QStringLiteral("dBFS"); break;
     case MeterKind::Signal:      return;
     }
@@ -755,7 +793,8 @@ QString SmartMtrWidget::extremeDbm(double raw) const
 {
     const int v = qRound(raw);
     if (m_kind == MeterKind::RelativeSignal) { return QStringLiteral("%1dBFS").arg(v); }
-    return m_kind == MeterKind::MicLevel ? QStringLiteral("%1dB").arg(v)
+    return (m_kind == MeterKind::MicLevel || m_kind == MeterKind::Alc)   // build 1009
+                                         ? QStringLiteral("%1dB").arg(v)
                                          : QStringLiteral("%1dBm").arg(v);
 }
 

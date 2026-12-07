@@ -164,7 +164,7 @@ public:
     // radio-aware full scale), Compression (dB). Default None. Appended values
     // keep their ordinals; deserialisation is token-based so old configs and
     // downgrades fall back to None on an unknown token.
-    enum class TxMeter { None, MicLevel, SWR, Power, Compression };
+    enum class TxMeter { None, MicLevel, SWR, Power, Compression, Alc };   // Alc: ANAN fork build 1009
 
     // Show the peak/trough "extremes" markers on the SmartMTR meter.
     static bool showExtremes()
@@ -229,6 +229,7 @@ public:
         if (s == QStringLiteral("SWR")) return TxMeter::SWR;
         if (s == QStringLiteral("Power")) return TxMeter::Power;
         if (s == QStringLiteral("Compression")) return TxMeter::Compression;
+        if (s == QStringLiteral("ALC")) return TxMeter::Alc;   // build 1009
         return TxMeter::None;
     }
     static void setTxMeter(TxMeter v)
@@ -263,6 +264,7 @@ public:
         case TxMeter::SWR: return QStringLiteral("SWR");
         case TxMeter::Power: return QStringLiteral("Power");
         case TxMeter::Compression: return QStringLiteral("Compression");
+        case TxMeter::Alc: return QStringLiteral("ALC");   // build 1009
         case TxMeter::None: break;
         }
         return QStringLiteral("None");

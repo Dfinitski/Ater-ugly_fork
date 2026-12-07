@@ -14,7 +14,9 @@ namespace AetherSDR {
 
 // The measurement the control currently shows. Extend here for new kinds.
 // Signal (dBm) and RelativeSignal (dBFS) are RX scales; the rest are TX scales.
-enum class MeterKind { RelativeSignal, Signal, MicLevel, SWR, Power, Compression };
+// ANAN fork build 1009: Alc -- the post-ALC peak, -20..0 dBFS, with the
+// ALC's gain reduction drawn back from 0 (MeterInput::hasGain / gain).
+enum class MeterKind { RelativeSignal, Signal, MicLevel, SWR, Power, Compression, Alc };
 
 // Forward-power scale headroom: the scale top sits this far above the radio's
 // rated power so a rig pushing slightly past rated doesn't peg the bar, and the
@@ -44,6 +46,12 @@ struct MeterInput {
     // hasPeak false and the widget falls back to its sliding-window envelope.
     bool hasPeak = false;
     double peak = 0.0;
+
+    // ANAN fork build 1009 (Alc only): the ALC's own gain, dB (<= 0; 0 = the
+    // ALC does not act). Drawn as a green line from the scale's 0 leftwards,
+    // as on the multi meter's ALC row (build 958).
+    bool hasGain = false;
+    double gain = 0.0;
 };
 
 // One static scale tick, authored per kind. position is in hole-local UNITS
