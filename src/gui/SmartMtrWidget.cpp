@@ -2,7 +2,6 @@
 
 #include "SmartMtrStyle.h"
 #include "core/ThemeManager.h"
-#include "core/fdv/FdvState.h"   // build 996: the RZ3QS branch
 
 #include <QEvent>
 #include <QFont>
@@ -44,15 +43,6 @@ const QColor& markerColor(MarkerColor color)
 {
     return color == MarkerColor::High ? SmartMtrColors::kMarkerHigh
                                       : SmartMtrColors::kMarkerNormal;
-}
-
-// ANAN fork build 996 (operator, 06.12: "for the RZ3QS branch, the flag's
-// SmartMTR: the bar always green, as at its start, and the numbers with
-// pluses not red but ordinary, as the others"). The branch is the FreeDV
-// text field reading RZ3QS (as the AeRX / AeTX buttons, builds 606 / 612).
-bool rz3qsBranch()
-{
-    return fdv::FdvState::instance().callsign == QLatin1String("RZ3QS");
 }
 } // namespace
 
@@ -307,13 +297,9 @@ void SmartMtrWidget::paintEvent(QPaintEvent*)
     // two pixmaps and rebuilt only when that key changes (see
     // rebuildStaticLayers) — keeping the hot repaint cheap over the GPU panadapter.
     const qreal dpr = devicePixelRatioF();
-    const bool rz3qs = rz3qsBranch();   // build 996: the label colours are cached
     if (!m_cacheValid || m_cacheSize != size() || m_cacheKind != m_input.kind
-        || m_cacheShift != m_contentShiftPx || m_cacheDpr != dpr || m_cacheMin != m_input.min || m_cacheMax != m_input.max
-        || m_cacheRz3qs != rz3qs) {
-        m_cacheRz3qs = rz3qs;
+        || m_cacheShift != m_contentShiftPx || m_cacheDpr != dpr || m_cacheMin != m_input.min || m_cacheMax != m_input.max)
         rebuildStaticLayers(g);
-    }
 
     p.drawPixmap(0, 0, m_belowBar);
     drawIndicator(p, g);
@@ -386,11 +372,10 @@ void SmartMtrWidget::drawHole(QPainter& p, const SmartMtrGeometry& g) const
     const QRectF hole = g.rect(kHoleMargX, kHoleMargY, kHoleW, kHoleH);
     const double r = g.len(kHoleRadius);
     p.setPen(Qt::NoPen);
-    // ANAN fork build 1000 (operator, 06.12: "the background the bar runs
-    // over, twice as dark, for the RZ3QS branch only"). Cached with the
-    // branch flag (m_cacheRz3qs, build 996).
-    p.setBrush(m_cacheRz3qs ? SmartMtrColors::kBackground.darker(200)
-                            : SmartMtrColors::kBackground);
+    // ANAN fork build 1000 (operator, 06.12): the background the bar runs
+    // over, twice as dark -- the RZ3QS branch's; build 1003 (operator,
+    // 06.12: "apply the RZ3QS flag SmartMTR changes for everybody"): for all.
+    p.setBrush(SmartMtrColors::kBackground.darker(200));
     p.drawRoundedRect(hole, r, r);
 }
 
@@ -437,7 +422,7 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
         QLinearGradient grad(band.left(), 0.0, band.right(), 0.0);
         grad.setColorAt(0.00, QColor(0x00, 0x90, 0x30));                     // dark green
         grad.setColorAt(relative ? 0.30 : 0.25, QColor(0x00, 0xc0, 0x40));   // green
-        if (rz3qsBranch() && !relative) {
+        if (!relative) {
             // Build 996: the RZ3QS branch was green on. ANAN fork build 1001
             // (operator, 06.12: "give the RZ3QS branch the coloured bar back,
             // but shift the red so it appears at +20"): the red stop at
@@ -445,17 +430,19 @@ void SmartMtrWidget::drawIndicator(QPainter& p, const SmartMtrGeometry& g) const
             // moved by the same 5 dB (-30.5 dBm).
             // Build 1002 (operator, 06.12: "the green must start changing at
             // S9"): green held up to S9 (0.5), yellow half way to the red
-            // (S9+10, 0.5833).
+            // (S9+10, 0.5833). Build 1003: for everybody (was the RZ3QS
+            // branch's).
             grad.setColorAt(0.50, QColor(0x00, 0xc0, 0x40));                 // green to S9
             grad.setColorAt(0.5833, QColor(0xd4, 0xc0, 0x00));               // yellow at +10
             grad.setColorAt(0.6667, QColor(0xdd, 0x14, 0x00));               // red at +20
             grad.setColorAt(0.8542, QColor(0xff, 0x00, 0x00));               // bright red
             grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                 // bright red
         } else {
-            grad.setColorAt(relative ? 0.50 : 0.4167, QColor(0xd4, 0xc0, 0x00)); // yellow
-            grad.setColorAt(relative ? 0.70 : 0.625, QColor(0xdd, 0x14, 0x00));  // red
-            grad.setColorAt(relative ? 0.85 : 0.8125, QColor(0xff, 0x00, 0x00)); // bright red
-            grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                     // bright red
+            // The relative (dBFS) meter: build 576's fractions.
+            grad.setColorAt(0.50, QColor(0xd4, 0xc0, 0x00));                 // yellow
+            grad.setColorAt(0.70, QColor(0xdd, 0x14, 0x00));                 // red
+            grad.setColorAt(0.85, QColor(0xff, 0x00, 0x00));                 // bright red
+            grad.setColorAt(1.00, QColor(0xff, 0x00, 0x00));                 // bright red
         }
         p.fillRect(g.rect(kHoleMargX, kHoleMargY, pos, kHoleH), grad);
         p.fillRect(g.rect(kHoleMargX + pos - kIndicatorLine, kHoleMargY,
@@ -609,10 +596,11 @@ void SmartMtrWidget::drawMarkers(QPainter& p, const SmartMtrGeometry& g) const
         const double cap = strong ? strongCap : normalCap;
         const double baseline = centerY + cap / 2.0;
         // Label fades with the tick: a small (secondary) tick gets a dimmed label.
-        // Build 996: the RZ3QS branch draws the receive meter's "+20 / +40 /
-        // +60" in the ordinary label colour (the ticks stay as they are).
+        // Build 996: the RZ3QS branch drew the receive meter's "+20 / +40 /
+        // +60" in the ordinary label colour (the ticks stay as they are);
+        // build 1003: everybody.
         QColor labelColor = tickColor;
-        if (m_cacheRz3qs && m_input.kind == MeterKind::Signal
+        if (m_input.kind == MeterKind::Signal
             && m.label.startsWith(QLatin1Char('+'))) {
             labelColor = markerColor(MarkerColor::Normal);
             if (m.size == MarkerSize::Small)
