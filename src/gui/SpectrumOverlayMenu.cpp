@@ -1911,9 +1911,41 @@ void SpectrumOverlayMenu::toggleAntPanel()
 void SpectrumOverlayMenu::toggle()
 {
     m_expanded = !m_expanded;
-    if (!m_expanded)
+    if (!m_expanded) {
+        // ANAN fork build 1006 (operator, 06.12: "the arrow that hides the
+        // buttons keeps the open menu windows and opens them again when the
+        // buttons are shown"). One sub-panel is open at a time; its button
+        // is remembered for the next expand.
+        if (m_bandPanelVisible || (m_bandPanel && m_bandPanel->isVisible()))
+            m_panelBeforeCollapse = kBtnBand;
+        else if (m_antPanelVisible)
+            m_panelBeforeCollapse = kBtnAnt;
+        else if (m_displayPanelVisible)
+            m_panelBeforeCollapse = kBtnDisplay;
+        else if (m_memoryPanelVisible)
+            m_panelBeforeCollapse = kBtnMemoryBrowse;
+        else if (m_daxPanelVisible)
+            m_panelBeforeCollapse = kBtnDax;
+        else
+            m_panelBeforeCollapse = -1;
         hideAllSubPanels();
+    }
     updateLayout();
+    if (m_expanded && m_panelBeforeCollapse >= 0) {
+        // Build 1006: after the layout, so the panel sits by its button.
+        const int reopen = m_panelBeforeCollapse;
+        m_panelBeforeCollapse = -1;
+        if (reopen == kBtnBand)
+            toggleBandPanel();
+        else if (reopen == kBtnAnt)
+            toggleAntPanel();
+        else if (reopen == kBtnDisplay)
+            toggleDisplayPanel();
+        else if (reopen == kBtnMemoryBrowse)
+            toggleMemoryPanel();
+        else if (reopen == kBtnDax && m_daxStreamsAvailable)
+            toggleDaxPanel();
+    }
 
     // Persist per-slot so each panadapter remembers its own collapsed state
     // across restarts (see setPanSlotIndex()).

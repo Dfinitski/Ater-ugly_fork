@@ -379,6 +379,9 @@ private:
     QPushButton* m_toggleBtn{nullptr};
     QVector<QPushButton*> m_menuBtns;
     bool m_expanded{true};
+    // ANAN fork build 1006: the sub-panel open when the arrow hid the
+    // buttons (its button index, -1 = none), opened again by the arrow.
+    int m_panelBeforeCollapse{-1};
 
     // Band sub-panel (shown to the right of the menu)
     QWidget* m_bandPanel{nullptr};
