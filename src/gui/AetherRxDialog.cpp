@@ -341,6 +341,21 @@ AetherRxDialog::AetherRxDialog(AudioEngine* audio, QWidget* parent)
 
     m_tabs->setCurrentStage(Nr);
     m_stack->setCurrentIndex(Nr);
+    // ANAN fork build 998 (operator, 06.12: "also remember which tab was
+    // open and apply it"): the page last shown opens again; every change of
+    // page (a click, or selectTab from outside) is stored. Written to disk
+    // with the geometry when the window hides (CanonWindow::hideEvent).
+    {
+        const int saved = AppSettings::instance()
+            .value("AetherRxDialogStage", QString::number(Nr)).toInt();
+        if (saved >= 0 && saved < m_stack->count()) {
+            m_tabs->setCurrentStage(saved);
+            m_stack->setCurrentIndex(saved);
+        }
+        connect(m_stack, &QStackedWidget::currentChanged, this, [](int index) {
+            AppSettings::instance().setValue("AetherRxDialogStage", QString::number(index));
+        });
+    }
 
     // The Client* stages are plain classes with no change signal, and the RX
     // chain strip toggles the same flags from outside this window, so the

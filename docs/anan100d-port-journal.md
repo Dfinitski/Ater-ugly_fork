@@ -17177,6 +17177,15 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `src/gui/AetherRxDialog.cpp`, `src/gui/AetherialAudioStrip.cpp`, `ForkBuild.h`.
 
+### Сборка 998 — AetherRX и AetherTX открываются на последней вкладке
+
+Оператор, 06.12: «также запоминать, какая вкладка была открыта, и применять» (к сборке 997).
+
+- `AetherRxDialog.cpp`, `AetherialAudioStrip.cpp`: после выбора вкладки по умолчанию (AetherNR / Gate) читается сохранённая — ключи AppSettings `AetherRxDialogStage` и `AetherialStripStage` (номер страницы; вне диапазона — по умолчанию). Каждая смена страницы (`QStackedWidget::currentChanged`: щелчок по вкладке или `selectTab` извне, например открытие на MNR) записывается; на диск — при скрытии/закрытии окна вместе с геометрией.
+- Метод внутри вкладки AetherNR не трогал — он и так запоминается (`LastClientNr`).
+
+Файлы: `src/gui/AetherRxDialog.cpp`, `src/gui/AetherialAudioStrip.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

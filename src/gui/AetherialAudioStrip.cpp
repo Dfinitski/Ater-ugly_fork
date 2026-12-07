@@ -349,6 +349,20 @@ AetherialAudioStrip::AetherialAudioStrip(AudioEngine* engine, QWidget* parent)
 
     m_tabs->setCurrentStage(Gate);
     m_stack->setCurrentIndex(Gate);
+    // ANAN fork build 998 (operator, 06.12: "also remember which tab was
+    // open and apply it"): the page last shown opens again; every change of
+    // page is stored, and written to disk when the window hides.
+    {
+        const int saved = AppSettings::instance()
+            .value("AetherialStripStage", QString::number(Gate)).toInt();
+        if (saved >= 0 && saved < m_stack->count()) {
+            m_tabs->setCurrentStage(saved);
+            m_stack->setCurrentIndex(saved);
+        }
+        connect(m_stack, &QStackedWidget::currentChanged, this, [](int index) {
+            AppSettings::instance().setValue("AetherialStripStage", QString::number(index));
+        });
+    }
 
     // The Client* stages are plain classes with no change signal, and the
     // docked chain applet writes the same flags, so the boxes are polled
