@@ -3551,6 +3551,20 @@ void Hl2Backend::ananPushCwKeyer()
     const int pct = std::clamp(st.value(QStringLiteral("AnanSideToneLevelPct"), 50).toInt(), 0, 99);
     k.sidetoneLevel = static_cast<int>(std::lround(255.0 * pct / 99.0));
     k.sidetoneHz = std::clamp(st.value(QStringLiteral("AnanSideToneFreq"), 700).toInt(), 400, 1000);
+    // ANAN fork build 1014 (operator, 07.12: "our CW offset looks fixed; it
+    // must be taken from the Side tone -> Frequency slider and applied at
+    // once in receive"). The receive CW pitch (the BFO offset of every CW
+    // receiver, setCwPitch) is the CW applet's side tone frequency: kept to
+    // it here, every 300 ms and on each mode change, whatever else set it
+    // (a pitch restored with the session, CAT); the slider itself pushes it
+    // at once through TransmitModel (MainWindow). Before 1014 the pitch was
+    // TransmitModel's own (600 Hz unless set elsewhere) while the radio's
+    // side tone, and so the operator's ear, sat at this frequency.
+    if (k.sidetoneHz != m_cwPitchHz) {
+        qCInfo(lcHl2) << "HL2: receive CW pitch" << m_cwPitchHz << "->" << k.sidetoneHz
+                      << "Hz (the CW applet's side tone frequency)";
+        setCwPitch(k.sidetoneHz);
+    }
     k.hangMs = std::clamp(st.value(QStringLiteral("AnanHangTime"), 250).toInt(), 10, 1000);
     k.demo = flag("AnanCwDemo");
     k.breakIn = true;   // the radio keys T/R itself and holds it for the hang time

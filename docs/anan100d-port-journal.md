@@ -17349,6 +17349,20 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `src/core/backends/hl2/Hl2TxDsp.h/.cpp`, `src/core/backends/hl2/Hl2Backend.cpp`, `ForkBuild.h`.
 
+### Сборка 1014 — сдвиг CW на приёме = частота самоконтроля (ползунок Side tone → Frequency)
+
+Оператор, 07.12: «похоже, что наш сдвиг на CW зафиксирован, а его нужно брать из значения ползунка Side tone → Frequency и применять немедленно в режиме приёма».
+
+**Как было.** Сдвиг CW на приёме (BFO каждого CW-приёмника, `Hl2Backend::setCwPitch` → `setShift` / `setFilter`, APF) брался из `TransmitModel::cwPitch` — 600 Гц, если его не меняли в другом месте (скрытый Pitch аплета Phone/CW, сохранённое состояние сеанса, CAT). Ползунок частоты самоконтроля аплета CW (`AnanSideToneFreq`, 400…1000 Гц, 700 по умолчанию) задавал только тон самоконтроля радио — сдвиг приёма от него не зависел.
+
+**Сделано.**
+- `CwApplet`: при движении ползунка «Frequency» — сигнал `sideToneFreqChanged(hz)`; `sideToneFreq()`.
+- `MainWindow`: сигнал → сразу `TransmitModel::setCwPitch(hz)` (→ `RadioModel` → backend: BFO и фильтр каждого CW-приёмника, APF); при запуске то же из текущего значения ползунка.
+- `Hl2Backend::ananPushCwKeyer` (каждые 300 мс и при смене моды): если сдвиг приёма отличается от частоты самоконтроля — `setCwPitch(частота самоконтроля)`, лог `HL2: receive CW pitch A -> B Hz (the CW applet's side tone frequency)`. Так сдвиг не уходит от ползунка, что бы его ни поменяло (восстановленное состояние сеанса при подключении, CAT, подгонка тона CWX по споту).
+- Передача не меняется: несущая CW — на частоте маркера, как была.
+
+Файлы: `src/core/backends/hl2/Hl2Backend.cpp`, `src/gui/CwApplet.h/.cpp`, `src/gui/MainWindow.cpp`, `ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

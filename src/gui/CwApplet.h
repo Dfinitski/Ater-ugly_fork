@@ -42,9 +42,13 @@ public:
     // Build 610: the radio's side tone level, 0..99 % (0 = off).
     void setSideToneLevel(int pct);
     int sideToneLevel() const;
+    // ANAN fork build 1014: the side tone frequency is also the receive CW
+    // pitch (the BFO offset); MainWindow hands it to TransmitModel.
+    int sideToneFreq() const;
 
 signals:
     void keyerSpeedChanged(int wpm);
+    void sideToneFreqChanged(int hz);   // build 1014: the operator moved it
 
 private:
     QComboBox* m_mode{nullptr};

@@ -7353,6 +7353,18 @@ void MainWindow::buildUI()
             if (wpm >= 10 && wpm <= 63 && cw->keyerSpeed() != wpm)
                 cw->setKeyerSpeed(wpm);
         });
+        // ANAN fork build 1014 (operator, 07.12: "the CW offset must be taken
+        // from the Side tone -> Frequency slider and applied at once in
+        // receive"): the slider is the receive CW pitch. Moved -> at once to
+        // TransmitModel, which hands it to the backend (every CW receiver's
+        // BFO and filter); from the start too. Hl2Backend keeps the pitch to
+        // the slider afterwards (ananPushCwKeyer).
+        connect(cw, &CwApplet::sideToneFreqChanged, this, [this](int hz) {
+            if (m_radioModel.transmitModel().cwPitch() != hz)
+                m_radioModel.transmitModel().setCwPitch(hz);
+        });
+        if (m_radioModel.transmitModel().cwPitch() != cw->sideToneFreq())
+            m_radioModel.transmitModel().setCwPitch(cw->sideToneFreq());
     }
     // ANAN-100D port: PureSignal tile; 2 TONE keys through the TX tile's MOX.
     if (auto* ps = m_appletPanel->psApplet()) {

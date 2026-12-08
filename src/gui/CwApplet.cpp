@@ -233,8 +233,16 @@ CwApplet::CwApplet(QWidget* parent)
             return;
         }
         showValues();
-        if (!m_loading) store(kStFreq, v);
+        if (!m_loading) {
+            store(kStFreq, v);
+            emit sideToneFreqChanged(v);   // build 1014: the receive CW pitch at once
+        }
     });
+}
+
+int CwApplet::sideToneFreq() const
+{
+    return m_stFreq ? m_stFreq->value() : 700;
 }
 
 void CwApplet::setKeyerSpeed(int wpm)
