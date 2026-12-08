@@ -44,6 +44,8 @@
 #endif
 
 #include <QPainter>
+#include <QPaintDevice>   // build 1015
+#include <QLineF>         // build 1015
 #include <QPainterPath>
 #include <QResizeEvent>
 #include <QScopeGuard>
@@ -18851,11 +18853,27 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& r)
 
     const float bottomDbm = m_refLevel - m_dynamicRange;
     const float firstDb = std::ceil(bottomDbm / dbStep) * dbStep;
-    p.setPen(QPen(AetherSDR::ThemeManager::instance().color("color.spectrum.grid"), 1, Qt::DotLine));
+
+    // ANAN fork build 1015 (operator, 07.12: "at a 150 % scale the
+    // panadapter grid behaves badly, some lines 1 pixel, some 2 -- the grid
+    // must not scale"). A 1-unit pen at a fractional device pixel ratio was
+    // 1.5 device pixels, rasterised as 1 or 2 by where each line fell, and
+    // its dots stretched with it. Now the grid is drawn in device pixels: a
+    // cosmetic pen (1 device pixel, its dot pattern in device pixels too),
+    // no antialiasing, every line put on a whole device pixel. The places
+    // stay those of before (the same logical positions, mhzToX's included).
+    const qreal dpr = (p.device() && p.device()->devicePixelRatioF() > 0.0)
+                          ? p.device()->devicePixelRatioF() : 1.0;
+    auto snap = [dpr](qreal logical) { return std::floor(logical * dpr) / dpr; };
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, false);
+    QPen gridPen(AetherSDR::ThemeManager::instance().color("color.spectrum.grid"), 0, Qt::DotLine);
+    gridPen.setCosmetic(true);
+    p.setPen(gridPen);
     for (float dbm = firstDb; dbm <= m_refLevel; dbm += dbStep) {
         const float frac = (m_refLevel - dbm) / m_dynamicRange;
-        const int y = r.top() + static_cast<int>(frac * h);
-        p.drawLine(0, y, w, y);
+        const qreal y = snap(r.top() + static_cast<int>(frac * h));
+        p.drawLine(QLineF(0.0, y, w, y));
     }
 
     // Vertical frequency grid lines (#1390: honour user spacing override)
@@ -18864,9 +18882,11 @@ void SpectrumWidget::drawGrid(QPainter& p, const QRect& r)
     const double gridStep = effectiveGridStepMhz(w);
     const double firstLine = std::ceil(startMhz / gridStep) * gridStep;
 
-    p.setPen(QPen(AetherSDR::ThemeManager::instance().color("color.spectrum.grid"), 1, Qt::DotLine));
-    for (double f = firstLine; f <= endMhz; f += gridStep)
-        p.drawLine(mhzToX(f), r.top(), mhzToX(f), r.bottom());
+    for (double f = firstLine; f <= endMhz; f += gridStep) {
+        const qreal x = snap(mhzToX(f));
+        p.drawLine(QLineF(x, r.top(), x, r.bottom()));
+    }
+    p.restore();
 }
 
 // ─── Spectrum line ────────────────────────────────────────────────────────────
