@@ -2259,6 +2259,7 @@ private:
     static constexpr int DBM_ARROW_H = 14;  // height of each arrow button
     bool  m_draggingDbm{false};
     bool  m_draggingDbmRange{false};
+    bool  m_dbmRangeDragInverted{false};   // build 1023: the right-button span drag runs the other way
     bool  m_draggingDssFloor{false};
     int   m_dbmDragStartY{0};
     float m_dbmDragStartRef{0.0f};

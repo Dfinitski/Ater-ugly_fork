@@ -11649,6 +11649,13 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
             ev->accept();
             return;
         }
+        // ANAN fork build 1023 (operator, 08.12: "isolate a right click on
+        // the time scale from the panadapter"): a right press on the
+        // waterfall's time scale does nothing -- no pan drag, no menu.
+        if (ev->button() == Qt::RightButton && timeScaleRect.contains(pos)) {
+            ev->accept();
+            return;
+        }
     }
 
     // Left-click on an off-screen slice indicator → let MainWindow activate
@@ -11696,6 +11703,9 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
             const bool rightDrag = ev->button() == Qt::RightButton;
             if (controlClick || rightDrag) {
                 m_draggingDbmRange = true;
+                // Build 1023 (operator, 08.12): the right-button drag inverted
+                // against Ctrl-drag.
+                m_dbmRangeDragInverted = rightDrag && !controlClick;
                 m_dbmDragStartY = y;
                 float startMinDbm = m_refLevel - m_dynamicRange;
                 float startMaxDbm = m_refLevel;
@@ -12955,7 +12965,7 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
 
     if (m_draggingDbmRange) {
         const int dragHeight = std::max(1, specH);
-        const int dy = m_dbmDragStartY - y;
+        const int dy = m_dbmRangeDragInverted ? y - m_dbmDragStartY : m_dbmDragStartY - y;   // build 1023
         const float deltaDb = (static_cast<float>(dy) / dragHeight) * m_dbmDragStartRange;
         m_dynamicRange =
             clampDbmRangeForBottom(m_dbmDragStartBottom,
