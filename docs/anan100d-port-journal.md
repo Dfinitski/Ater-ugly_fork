@@ -17389,6 +17389,25 @@ ANAN; элементы — ветвлениями в коде, как при д�
 
 Файлы: `src/gui/SpectrumWidget.cpp`, `ForkBuild.h`.
 
+### Сборка 1018 — шкала панорамы «как С-метр» и данные маркера (08.12)
+
+Запрос оператора: «шкала уровней панорамы не совпадает с С-метром» — галки для всех вариантов в Appearance > Panadapter; в Appearance > Meters — Show Markers Data: у крестика сверху частота, снизу уровень, какой показал бы С-метр на этом сигнале. Для всех радио (ANAN/HL2/Red Pitaya и Микрон).
+
+Что было: трасса «честна по шуму» — каждая точка = шум в 500 Гц (поправка `10·log10(500/ENBW бина)` ко всем бинам). Несущая от этого читается выше своей мощности на узких бинах (минус то, что съедает среднее по колонке пикселя); кроме того, спектр (нормировка на половину суммы окна) показывает тон на `kToneGainDb` = 6,02 дБ выше dBFS WDSP, на котором стоит С-метр. Опции С-метра ATT/LNA к панораме не применялись.
+
+Сделано:
+- `AnanUiState`: `panCarrierScale` (`PanScaleCarrier`), `panScaleAttLna` (`PanScaleSMeterAttLna`), `panShowMarkerData` (`PanShowMarkerData`); `panTraceCols[4]` (пишет панорама — колонки трассы), `panRulerDb[4]`, `panPointToCarrierDb[4]`, `panAttLnaDb[4]` (пишет бэкенд с каждым кадром).
+- `Hl2Backend::ananPanRulerDb(ddc, enbwHz, viewHz)`: несущая шкала = `10·log10(max(ENBW точки, ширина колонки)/500) − kToneGainDb`; ATT/LNA = `sMeterOffsetDb(att, lna) − sMeterCorrDb`. Сумма включённых опций добавляется к трассе.
+  - ANAN: в `dispOff`/`panShiftDb` (трасса, строки водопада, линия шумоподавителя). ENBW точки = max(1,5·rate/N, view/4096).
+  - Микрон: в `micronPublishView` только к уходящему (out, строка водопада, широкая трасса); кадры, пол, AUTO ATT остаются на шумовой линейке. ENBW точки = 2 бина BH4.
+- Линии шума и AGC Gate рисуются со сдвигом `panRulerDb` (подписи остаются в dBm/500 Гц); перетаскивание гейта переводит позицию обратно; пол Микрона для Auto Floor — со сдвигом.
+- Маркер: максимум точек трассы в ±3 px от курсора → `− panRulerDb + panPointToCarrierDb + panAttLnaDb`; текст «−73 dBm  S9» (S-единицы как у SMeterWidget). Частота в формате M.kkk.hhh, с привязкой к слайсу в 8 px. Пока показан маркер — не рисуются метка #726 и подпись тюн-гайда (линия остаётся). Обновление уровня при неподвижном курсоре — опрос 100 мс, перерисовка не чаще 4 раз/с.
+- Appearance > Panadapter: «Noise Scale (dBm / 500 Hz)» / «Carrier Scale (as S-Meter)» (взаимоисключающие), «S-Meter ATT / LNA on Scale». Appearance > Meters: «Show Markers Data».
+
+Файлы: `AnanUiState.h`, `Hl2Backend.h/.cpp`, `SpectrumWidget.h/.cpp`, `MainWindow_Menus.cpp`, `ForkBuild.h`.
+
+Компиляцию проверить не удалось (errcheck недоступен), код проверен вручную. Не проверено на радио, не собиралось под Windows.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

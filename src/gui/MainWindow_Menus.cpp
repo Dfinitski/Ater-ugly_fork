@@ -64,6 +64,7 @@
 #include "TxBandDialog.h"
 #include "TxApplet.h"
 #include <QButtonGroup>   // build 844
+#include "core/backends/anan/AnanUiState.h"   // build 1018
 #include <QComboBox>      // build 844
 #include "UlanziDialMapperDialog.h"
 #include "VfoWidget.h"
@@ -1750,6 +1751,19 @@ void MainWindow::buildMenuBar()
         showSwr->setChecked(m_appletPanel && m_appletPanel->sMeterWidget()
                             && m_appletPanel->sMeterWidget()->showSwrReadout());
         metersLay->addWidget(showSwr);
+        // Build 1018 (operator, 08.12): the frequency and the S-meter's level
+        // of the signal at the panadapter's cross cursor.
+        auto* markerData = new QCheckBox(QStringLiteral("Show Markers Data"), meters);
+        markerData->setObjectName(QStringLiteral("appearanceShowMarkersDataCheck"));
+        markerData->setToolTip(QStringLiteral(
+            "Next to the cross cursor on the panadapter: the frequency above it, and below it\n"
+            "the level the S-meter would read on the signal under the cursor (dBm and S units),\n"
+            "whatever scale the panadapter is drawn on."));
+        markerData->setChecked(AetherSDR::anan::AnanUiState::instance().panShowMarkerData);
+        metersLay->addWidget(markerData);
+        connect(markerData, &QCheckBox::toggled, this, [](bool on) {
+            AetherSDR::anan::AnanUiState::instance().setPanShowMarkerData(on);
+        });
         connect(showSwr, &QCheckBox::toggled, this, [this](bool on) {
             auto& st = AppSettings::instance();
             st.setValue(QStringLiteral("SMeterShowSwr"), on ? QStringLiteral("True") : QStringLiteral("False"));
@@ -1994,6 +2008,49 @@ void MainWindow::buildMenuBar()
         sliceBottom->setChecked(PanadapterApplet::sliceOnBottom());
         panLay->addWidget(zoomBottom, 2, 0);
         panLay->addWidget(sliceBottom, 2, 1);
+        // Build 1018 (operator, 08.12: "the level scale does not match the
+        // S-meter"): what the panadapter's level scale is referred to, for
+        // every radio. Noise: a point reads the noise in 500 Hz (a carrier
+        // reads above its power on narrow bins). Carrier: a carrier reads what
+        // the S-meter reads (the noise then reads in the trace's own
+        // resolution and moves with the zoom). And the S-meter's ATT / LNA
+        // options of Setup > Receive, on the panadapter too.
+        auto* scaleNoise = new QCheckBox(QStringLiteral("Noise Scale (dBm / 500 Hz)"), panGroup);
+        scaleNoise->setObjectName(QStringLiteral("appearancePanScaleNoise"));
+        scaleNoise->setToolTip(QStringLiteral(
+            "The level scale reads the noise in 500 Hz at any zoom: the noise floor stays where it is.\n"
+            "A steady carrier reads higher than on the S-meter, the more so the narrower the bins."));
+        auto* scaleCarrier = new QCheckBox(QStringLiteral("Carrier Scale (as S-Meter)"), panGroup);
+        scaleCarrier->setObjectName(QStringLiteral("appearancePanScaleCarrier"));
+        scaleCarrier->setToolTip(QStringLiteral(
+            "The level scale reads a steady carrier's power as the S-meter does, at any zoom.\n"
+            "The noise floor then reads the noise in one point of the trace and moves with the zoom.\n"
+            "The noise and AGC lines stay on the noise as drawn; their labels stay in dBm / 500 Hz."));
+        auto* scaleGroup = new QButtonGroup(panGroup);
+        scaleGroup->setExclusive(true);
+        scaleGroup->addButton(scaleNoise);
+        scaleGroup->addButton(scaleCarrier);
+        auto* scaleAttLna = new QCheckBox(QStringLiteral("S-Meter ATT / LNA on Scale"), panGroup);
+        scaleAttLna->setObjectName(QStringLiteral("appearancePanScaleAttLna"));
+        scaleAttLna->setToolTip(QStringLiteral(
+            "The S-meter's ATT and LNA options (Setup > Receive) apply to the panadapter's scale too,\n"
+            "so the attenuator does not move the levels against the S-meter. Off: the panadapter shows\n"
+            "the level at the ADC."));
+        {
+            const auto& ui = AetherSDR::anan::AnanUiState::instance();
+            scaleCarrier->setChecked(ui.panCarrierScale);
+            scaleNoise->setChecked(!ui.panCarrierScale);
+            scaleAttLna->setChecked(ui.panScaleAttLna);
+        }
+        panLay->addWidget(scaleNoise, 3, 0);
+        panLay->addWidget(scaleCarrier, 3, 1);
+        panLay->addWidget(scaleAttLna, 4, 0, 1, 2);
+        connect(scaleCarrier, &QCheckBox::toggled, this, [scaleAttLna](bool on) {
+            AetherSDR::anan::AnanUiState::instance().setPanScale(on, scaleAttLna->isChecked());
+        });
+        connect(scaleAttLna, &QCheckBox::toggled, this, [scaleCarrier](bool on) {
+            AetherSDR::anan::AnanUiState::instance().setPanScale(scaleCarrier->isChecked(), on);
+        });
         connect(zoomBottom, &QCheckBox::toggled, this, [this](bool on) {
             const int corner = on ? 2 : 0;
             SpectrumWidget::setZoomCorner(corner);

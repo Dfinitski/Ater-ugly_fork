@@ -2039,8 +2039,16 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
         // higher on narrower bins (the price of a noise-true display).
         // Build 357: less the RX Gain of the transverter in front of this
         // receiver -- the level at the transverter's antenna socket.
+        // Build 1018: plus the ruler options of Appearance > Panadapter (0
+        // by default). A point's noise bandwidth: a Hanning bin's, or, when a
+        // point is the mean of several bins, the point's own width.
+        const double viewHzNow = (rate > 0.0 && n > 0)
+            ? static_cast<double>(keep) * rate / static_cast<double>(n) : 0.0;
+        const double pointEnbwHz = (rate > 0.0 && n > 0)
+            ? std::max(1.5 * rate / static_cast<double>(n), viewHzNow / static_cast<double>(kOutBins)) : 0.0;
+        const double rulerDb = ananPanRulerDb(ids->ddcIndex, pointEnbwHz, viewHzNow);
         const double panShift = ananRbwTo500HzDb(rate, n) + ananDisplayCalDb()
-                              - ananXvtrRxGainDb(ids->ddcIndex);
+                              - ananXvtrRxGainDb(ids->ddcIndex) + rulerDb;
         const double dispOff = off + panShift;
         if (ids->ddcIndex < 2)
             anan::AnanUiState::instance().panShiftDb[ids->ddcIndex] = panShift;
@@ -7626,6 +7634,18 @@ void Hl2Backend::micronPublishView(bool withRow)
     std::vector<float> out;
     micronCompose(vC - vW / 2.0, vC + vW / 2.0, 4096, out);
     micronPublishFloor(vC - vW / 2.0, vC + vW / 2.0);
+    // Build 1018: the ruler options of Appearance > Panadapter, on what goes
+    // out only (the frames, the floor and the AUTO attenuator stay on the
+    // noise-true ruler). A point is the maximum of the band scope bins it
+    // touches: the noise bandwidth of a BH4 bin, 2 bins.
+    const double rulerDb = ananPanRulerDb(0, 2.0 * m_micronSm.spanHz / micron::MicronUsb::BS0_BINS, vW);
+    const auto applyRuler = [rulerDb](std::vector<float>& v) {
+        if (rulerDb == 0.0)
+            return;
+        for (float& x : v)
+            x += static_cast<float>(rulerDb);
+    };
+    applyRuler(out);
     SpectrumCoverage wf;
     if (withRow && m_micronAccN > 0 && m_micronAcc.size() == static_cast<std::size_t>(micron::MicronUsb::BS0_BINS)) {
         // The waterfall row: the power mean of the frames since the last row,
@@ -7703,12 +7723,14 @@ void Hl2Backend::micronPublishView(bool withRow)
                     if (!done)
                         wide[i] = micronNoiseSample();
                 }
+                applyRuler(wide);
                 wf.bins = floatBytes(wide);
                 wf.lowMhz = f0 / 1.0e6;
                 wf.highMhz = f1 / 1.0e6;
             }
         }
         if (wide.empty()) {   // no wider range: the band scope as before
+            applyRuler(row);
             wf.bins = floatBytes(row);
             wf.lowMhz = lowHz / 1.0e6;
             wf.highMhz = (lowHz + n * binHz) / 1.0e6;
@@ -7760,6 +7782,7 @@ void Hl2Backend::micronPublishView(bool withRow)
             if (points >= 2 && f0 > 0.0) {
                 std::vector<float> wide;
                 micronCompose(f0, f1, points, wide);
+                applyRuler(wide);
                 wf.trace = floatBytes(wide);
                 wf.traceLowMhz = f0 / 1.0e6;
                 wf.traceHighMhz = f1 / 1.0e6;
@@ -14424,6 +14447,38 @@ double Hl2Backend::ananDisplayCalDb() const
 {
     return anan::AnanUiState::instance().sMeterCorrDb + ananTraits().rxMeterOffsetDb
          - anan::modelTraits(anan::AnanModel::Anan100D).rxMeterOffsetDb;
+}
+
+// Build 1018 (operator, 08.12: "the panadapter's level scale does not match
+// the S-meter"). The trace is noise-true: a point reads the noise in 500 Hz.
+// A steady carrier is not spread like noise: it reads its power plus the
+// point's referral to 500 Hz, less what the panadapter's mean per pixel
+// column takes off it (a column wider than the point's noise bandwidth), and
+// the spectrum reads a tone kToneGainDb above WDSP's dBFS, which the S-meter
+// is on. The carrier ruler takes all of that off for a column, so a carrier
+// reads what the S-meter reads; the S-meter's ATT / LNA options can apply too.
+// Returns what is added to the noise-true trace; publishes the terms the
+// marker readout needs (AnanUiState::panRulerDb and its neighbours).
+double Hl2Backend::ananPanRulerDb(int ddc, double enbwHz, double viewHz)
+{
+    auto& ui = anan::AnanUiState::instance();
+    const int cols = (ddc >= 0 && ddc < 4) ? ui.panTraceCols[ddc] : 0;
+    const double colHz = (cols >= 2 && viewHz > 0.0) ? viewHz / static_cast<double>(cols) : 0.0;
+    const double effHz = std::max(enbwHz, colHz);
+    const double carrierDb = effHz > 0.0 ? 10.0 * std::log10(effHz / 500.0) - Hl2Spectrum::kToneGainDb : 0.0;
+    const double pointDb = enbwHz > 0.0 ? 10.0 * std::log10(enbwHz / 500.0) - Hl2Spectrum::kToneGainDb : 0.0;
+    // The S-meter's terms (meterUpdate): the attenuator of the ADC this
+    // receiver listens to, the LNA gain while the LNA is on.
+    const int smRx = std::clamp(ddc, 0, 1);
+    const int att = std::max(0, m_ananAdcAttPushed[std::clamp(m_ananAdc[smRx], 0, 1)]);
+    const double attLnaDb = ui.sMeterOffsetDb(att, m_ananLnaPushed == 1) - ui.sMeterCorrDb;
+    const double ruler = (ui.panCarrierScale ? carrierDb : 0.0) + (ui.panScaleAttLna ? attLnaDb : 0.0);
+    if (ddc >= 0 && ddc < 4) {
+        ui.panRulerDb[ddc] = ruler;
+        ui.panPointToCarrierDb[ddc] = pointDb;
+        ui.panAttLnaDb[ddc] = attLnaDb;
+    }
+    return ruler;
 }
 
 double Hl2Backend::ananXvtrRxGainDb(int ddc) const

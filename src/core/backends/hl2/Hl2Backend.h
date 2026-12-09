@@ -711,6 +711,10 @@ private:
     void ananAutoAttStep(int rx, double floorCalDbm, qint64 t);
     [[nodiscard]] static double ananRbwTo500HzDb(double rateHz, std::size_t fftSize) noexcept;
     [[nodiscard]] double ananDisplayCalDb() const;
+    // Build 1018: the panadapter's ruler options (AnanUiState::panCarrierScale,
+    // panScaleAttLna) for receiver ddc, whose trace points have the noise
+    // bandwidth enbwHz over a view of viewHz; publishes the marker's terms.
+    double ananPanRulerDb(int ddc, double enbwHz, double viewHz);
     // Build 357: the RX Gain of the transverter this receiver is tuned
     // through (0 on the radio's own bands), and the transverter the
     // transmitter is on (nullptr on the radio's own bands).

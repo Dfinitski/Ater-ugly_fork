@@ -72,6 +72,13 @@ public:
         wfAverageMs = std::clamp(st.value(QStringLiteral("AnanWfAverageMs"), 120).toInt(), 20, 1000);
         showAgcLine = st.value(QStringLiteral("AnanShowAgcLine"), QStringLiteral("True")).toString()
                       == QLatin1String("True");
+        // Build 1018: the panadapter's ruler and the marker readout (Appearance).
+        panCarrierScale = st.value(QStringLiteral("PanScaleCarrier"), QStringLiteral("False")).toString()
+                          == QLatin1String("True");
+        panScaleAttLna = st.value(QStringLiteral("PanScaleSMeterAttLna"), QStringLiteral("False")).toString()
+                         == QLatin1String("True");
+        panShowMarkerData = st.value(QStringLiteral("PanShowMarkerData"), QStringLiteral("False")).toString()
+                            == QLatin1String("True");
         // Build 302 (operator, 11.11: "make the lines on by default"): the
         // default was already on, but a setting saved off before stayed off.
         // Once, on this build, both lines are switched on; the checkboxes in
@@ -173,6 +180,51 @@ public:
     // referral of a bin to 500 Hz plus the meter's calibration); lines that
     // are mapped on the per-bin scale (the amsq squelch line) add it too.
     double panShiftDb[2] = {0.0, 0.0};
+    // Build 1018 (operator, 08.12: "the panadapter's level scale does not
+    // match the S-meter"; Appearance > Panadapter, for every radio). The
+    // trace is noise-true by default: each point is the noise in 500 Hz, so
+    // a steady carrier reads above its power on narrow bins. Two options:
+    //  - panCarrierScale: the trace reads a carrier's power on the S-meter's
+    //    scale -- the noise is then the noise in the trace's own resolution
+    //    (a pixel column, at least a bin), and moves with the zoom;
+    //  - panScaleAttLna: the S-meter's ATT / LNA options (Setup > Receive)
+    //    apply to the trace as well.
+    // panShowMarkerData (Appearance > Meters): next to the cross cursor, the
+    // frequency above and, below, the level the S-meter would read on the
+    // signal under it.
+    bool panCarrierScale = false;
+    bool panScaleAttLna = false;
+    bool panShowMarkerData = false;
+    void setPanScale(bool carrier, bool attLna)
+    {
+        panCarrierScale = carrier;
+        panScaleAttLna = attLna;
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("PanScaleCarrier"), carrier ? QStringLiteral("True") : QStringLiteral("False"));
+        st.setValue(QStringLiteral("PanScaleSMeterAttLna"), attLna ? QStringLiteral("True") : QStringLiteral("False"));
+        st.save();
+    }
+    void setPanShowMarkerData(bool on)
+    {
+        panShowMarkerData = on;
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("PanShowMarkerData"), on ? QStringLiteral("True") : QStringLiteral("False"));
+        st.save();
+    }
+    // Written by the panadapter: the trace's columns (device pixels) of the
+    // receiver's pan; the backend's carrier ruler needs a column's width.
+    int panTraceCols[4] = {0, 0, 0, 0};
+    // Written by the backend with every spectrum frame, per receiver:
+    //  panRulerDb -- what the options above add to the noise-true trace (the
+    //    lines drawn on the trace -- noise, AGC gate -- add it to sit on it);
+    //  panPointToCarrierDb -- noise-true point -> the S-meter's reading of a
+    //    carrier peaking in it (the point's noise bandwidth referred back
+    //    from 500 Hz, less the spectrum's tone gain over WDSP's dBFS);
+    //  panAttLnaDb -- the S-meter's ATT / LNA terms (Setup > Receive).
+    // The marker reads: point - panRulerDb + panPointToCarrierDb + panAttLnaDb.
+    double panRulerDb[4] = {0.0, 0.0, 0.0, 0.0};
+    double panPointToCarrierDb[4] = {0.0, 0.0, 0.0, 0.0};
+    double panAttLnaDb[4] = {0.0, 0.0, 0.0, 0.0};
     // Build 363, written by the backend with every spectrum frame: the part
     // of the VIEW (0..1, left to right) whose bins hold no built-up average
     // yet after a pan move (Hl2Spectrum::unsettledBins). Nothing computed from

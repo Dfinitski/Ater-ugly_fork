@@ -2082,11 +2082,11 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
             };
             const bool gateShown = ui.showAgcLine && std::isfinite(ui.agcGateDbm[rx]);
             lineSig = QStringLiteral("%1|%2|%3|%4|%5|%6")
-                          .arg(lineShown ? yOf(ui.shownFloorDbm[rx]) : -99999)
+                          .arg(lineShown ? yOf(ui.shownFloorDbm[rx] + ui.panRulerDb[rx]) : -99999)
                           .arg(lineShown ? std::lround(ui.shownFloorDbm[rx]) : -99999)
                           .arg(lineShown && std::isfinite(ui.ownFloorDbm[rx]) ? std::lround(ui.ownFloorDbm[rx]) : -99999)
                           // build 301: the AGC gate
-                          .arg(gateShown ? yOf(ui.agcGateDbm[rx]) : -99999)
+                          .arg(gateShown ? yOf(ui.agcGateDbm[rx] + ui.panRulerDb[rx]) : -99999)
                           .arg(gateShown ? std::lround(ui.agcGateDbm[rx]) : -99999)
                           .arg(gateShown && ui.agcAuto[rx] ? 1 : 0);
             stateSig = QStringLiteral("%1|%2|%3|%4|%5")
@@ -2095,6 +2095,16 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
                            .arg(adc)
                            .arg(lineShown ? 1 : 0)
                            .arg(gateShown ? 1 : 0);
+        }
+        // Build 1018: the marker's level follows the signal while the cursor
+        // stands still, at most four times a second.
+        if (ananMarkerDataShown()) {
+            const QString mt = ananMarkerLevelText(m_cursorPos.x());
+            if (mt != m_ananMarkerText
+                && (!m_ananMarkerClock.isValid() || m_ananMarkerClock.elapsed() >= 250)) {
+                m_ananMarkerClock.restart();
+                markOverlayDirty();
+            }
         }
         const bool stateChanged = stateSig != m_ananOverlayStateSig;
         const bool linesChanged = lineSig != m_ananOverlaySig;
@@ -3824,7 +3834,7 @@ float SpectrumWidget::estimateNoiseFloorDbm(const QVector<float>& bins) const
         const auto& ui = AetherSDR::anan::AnanUiState::instance();
         if (ui.rxForPan(m_overlayMenu->panId()) == 0 && ui.micronFloorDbm[0] > -500.0f
             && QDateTime::currentMSecsSinceEpoch() - ui.micronFloorAtMs[0] < 1000)
-            return ui.micronFloorDbm[0];
+            return ui.micronFloorDbm[0] + static_cast<float>(ui.panRulerDb[0]);   // build 1018: the trace's ruler
     }
     if (m_overlayMenu && !m_kiwiSdrWaterfallActive && all.size() >= 256) {
         const auto& ui = AetherSDR::anan::AnanUiState::instance();
@@ -5081,6 +5091,127 @@ double SpectrumWidget::ananAgcGateShownDbm(int rx) const
     return ui.agcGateDbm[rx];
 }
 
+// Build 1018 (operator, 08.12): Appearance > Meters > Show Markers Data.
+// Next to the cross cursor on the panadapter: the frequency above, and below
+// the level the S-meter would read on the signal under it -- the strongest
+// point within 3 pixels of the cursor, taken back from the trace's ruler to
+// a carrier's power on the S-meter's scale (the backend's terms in
+// AnanUiState: panRulerDb, panPointToCarrierDb, panAttLnaDb).
+bool SpectrumWidget::ananMarkerDataShown() const
+{
+    if (!AetherSDR::anan::AnanUiState::instance().panShowMarkerData || !m_overlayMenu
+        || m_kiwiSdrWaterfallActive || m_hoveredTnfId >= 0
+        || m_cursorPos.x() < 0 || m_cursorPos.y() < 0)
+        return false;
+    return spectrumDefaultsToCrosshairAt(m_cursorPos);
+}
+
+bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
+{
+    if (!m_overlayMenu || !dbm)
+        return false;
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    const int rx = ui.rxForPan(m_overlayMenu->panId());
+    if (rx < 0 || rx > 3)
+        return false;
+    const QVector<float> bins = croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));
+    const int n = static_cast<int>(bins.size());
+    const int cw = contentWidth();
+    if (n < 2 || cw <= 0 || x < 0 || x >= cw)
+        return false;
+    const double perPx = static_cast<double>(n) / static_cast<double>(cw);
+    const int i0 = std::clamp(static_cast<int>(std::floor((x - 3) * perPx)), 0, n - 1);
+    const int i1 = std::clamp(static_cast<int>(std::ceil((x + 4) * perPx)) - 1, i0, n - 1);
+    float peak = bins[i0];
+    for (int i = i0 + 1; i <= i1; ++i)
+        peak = std::max(peak, bins[i]);
+    if (!std::isfinite(peak))
+        return false;
+    *dbm = static_cast<double>(peak) - ui.panRulerDb[rx] + ui.panPointToCarrierDb[rx] + ui.panAttLnaDb[rx];
+    return true;
+}
+
+QString SpectrumWidget::ananMarkerLevelText(int x) const
+{
+    double dbm = 0.0;
+    if (!ananMarkerLevelDbm(x, &dbm))
+        return QString();
+    // The S unit reached, as the S-meter (SMeterWidget::sUnitsTextFor): S9 at
+    // -73 dBm, 6 dB a unit, above S9 the overshoot once it rounds to +1 dB.
+    constexpr double kS9Dbm = -73.0;
+    QString su;
+    const long over = std::lround(dbm - kS9Dbm);
+    if (over >= 1) {
+        su = QStringLiteral("S9+%1").arg(over);
+    } else {
+        const int sUnit = std::clamp(static_cast<int>(std::floor((dbm - (kS9Dbm - 54.0)) / 6.0)), 0, 9);
+        su = QStringLiteral("S%1").arg(sUnit);
+    }
+    return QStringLiteral("%1 dBm  %2").arg(std::lround(dbm)).arg(su);
+}
+
+void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset)
+{
+    if (!ananMarkerDataShown()) {
+        m_ananMarkerText.clear();
+        return;
+    }
+    const int cx = m_cursorPos.x();
+    const int cy = m_cursorPos.y();
+    double freqMhz = xToMhz(cx);
+    // Snapped to a slice within 8 px, as the cursor frequency label (#1369).
+    for (const auto& so : m_sliceOverlays) {
+        if (std::abs(cx - mhzToX(so.freqMhz)) <= 8) {
+            freqMhz = so.freqMhz;
+            break;
+        }
+    }
+    const long long hz = static_cast<long long>(std::llround(freqMhz * 1e6));
+    const QString freqText = QStringLiteral("%1.%2.%3")
+        .arg(static_cast<int>(hz / 1000000))
+        .arg(static_cast<int>((hz / 1000) % 1000), 3, 10, QChar('0'))
+        .arg(static_cast<int>(hz % 1000), 3, 10, QChar('0'));
+    m_ananMarkerText = ananMarkerLevelText(cx);
+    const QString levelText = m_ananMarkerText.isEmpty() ? QStringLiteral("--- dBm") : m_ananMarkerText;
+    p.save();
+    QFont f = p.font();
+    f.setPointSize(9);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    const int th = fm.height() + 4;
+    const auto box = [&p, &fm, th, cx, rightEdge](const QString& text, int top) {
+        const int tw = fm.horizontalAdvance(text) + 8;
+        int lx = cx + 12;
+        if (lx + tw > rightEdge)
+            lx = cx - tw - 4;
+        p.fillRect(lx, top, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
+        p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
+        p.drawText(lx + 4, top + fm.ascent() + 2, text);
+    };
+    // The frequency above the cross, the level below it; at the top edge both
+    // go below, the frequency first.
+    int freqTop = cy - th - 4;
+    int levelTop = cy + 16;
+    if (freqTop < topInset) {
+        freqTop = cy + 16;
+        levelTop = freqTop + th + 2;
+    }
+    levelTop = std::min(levelTop, std::max(0, height() - th));
+    box(freqText, freqTop);
+    box(levelText, levelTop);
+    p.restore();
+}
+
+void SpectrumWidget::publishAnanTraceCols(int cols) const
+{
+    if (!m_overlayMenu || m_kiwiSdrWaterfallActive)
+        return;
+    auto& ui = AetherSDR::anan::AnanUiState::instance();
+    const int rx = ui.rxForPan(m_overlayMenu->panId());
+    if (rx >= 0 && rx < 4)
+        ui.panTraceCols[rx] = cols;
+}
+
 // Only the manual gate is dragged; Auto's is shown.
 bool SpectrumWidget::ananAgcLineGrabbable(int specH, int y) const
 {
@@ -5102,7 +5233,8 @@ int SpectrumWidget::ananAgcLineY(int specH, int* rxOut) const
         return -1;
     if (rxOut)
         *rxOut = rx;
-    const double dbm = ananAgcGateShownDbm(rx);
+    // Build 1018: drawn on the trace's ruler (its label stays dBm / 500 Hz).
+    const double dbm = ananAgcGateShownDbm(rx) + ui.panRulerDb[rx];
     const float norm = (m_refLevel - static_cast<float>(dbm)) / m_dynamicRange;
     return static_cast<int>(std::clamp(norm, 0.0f, 1.0f) * specH);
 }
@@ -5179,12 +5311,15 @@ void SpectrumWidget::drawAnanNoiseFloor(QPainter& p, const QRect& specRect)
         return specRect.top() + static_cast<int>(std::clamp(norm, 0.0f, 1.0f) * specRect.height());
     };
     const double floorDbm = ui.shownFloorDbm[rx];
-    const int y = yFor(floorDbm);
+    // Build 1018: drawn on the trace's ruler (Appearance > Panadapter); the
+    // label stays the noise in 500 Hz.
+    const double rulerDb = ui.panRulerDb[rx];
+    const int y = yFor(floorDbm + rulerDb);
     const QColor c = AetherSDR::theme::withAlpha("color.accent.success", 190);
     p.setPen(QPen(c, 1, Qt::DashLine));
     p.drawLine(specRect.left(), y, specRect.right() - DBM_STRIP_W, y);
     if (std::isfinite(ui.ownFloorDbm[rx])) {
-        const int yo = yFor(ui.ownFloorDbm[rx]);
+        const int yo = yFor(ui.ownFloorDbm[rx] + rulerDb);
         p.setPen(QPen(c, 2));
         p.drawLine(specRect.right() - DBM_STRIP_W - 24, yo, specRect.right() - DBM_STRIP_W, yo);
     }
@@ -11145,7 +11280,8 @@ void SpectrumWidget::updateTrackedCursorState(const QPoint& localPos, bool insid
     // (#719) — measured ~6 ms/frame of pure waste while the cursor moves over the
     // panadapter. TNF-hover and tune-guide-visibility changes are genuine content
     // changes and still invalidate unconditionally.
-    const bool cursorReadoutShown = m_showCursorFreq || m_tuneGuideVisible;
+    const bool cursorReadoutShown = m_showCursorFreq || m_tuneGuideVisible
+                                     || AetherSDR::anan::AnanUiState::instance().panShowMarkerData;   // build 1018
     if ((m_cursorPos != oldCursorPos && cursorReadoutShown)
         || m_hoveredTnfId != oldHoveredTnfId
         || m_tuneGuideVisible != oldTuneGuideVisible) {
@@ -12794,8 +12930,10 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
         const auto& ui = AetherSDR::anan::AnanUiState::instance();
         const int rx = m_agcLineDragRx;
         if (rx >= 0 && rx < 4 && !ui.agcAuto[rx] && specH > 0 && m_dynamicRange > 0.0f) {
+            // Build 1018: the pointer is on the trace's ruler; the gate is not.
             const double dbm = m_refLevel
-                - std::clamp(static_cast<double>(y) / specH, 0.0, 1.0) * m_dynamicRange;
+                - std::clamp(static_cast<double>(y) / specH, 0.0, 1.0) * m_dynamicRange
+                - ui.panRulerDb[rx];
             const double gain = ui.agcGatePlusGainDb[rx] - dbm;
             const int t = std::clamp(static_cast<int>(std::lround(
                                          (gain - ui.agcGainAtT0Db[rx])
@@ -17399,7 +17537,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
             }
 
             // Cursor frequency label (#726)
-            if (m_showCursorFreq && m_hoveredTnfId < 0
+            if (m_showCursorFreq && m_hoveredTnfId < 0 && !ananMarkerDataShown()   // build 1018
                 && m_cursorPos.x() >= 0
                 && m_cursorPos.y() >= 0) {
                 double freqMhz = xToMhz(m_cursorPos.x());
@@ -17435,29 +17573,33 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
                 p.setPen(QPen(AetherSDR::ThemeManager::instance().color("color.text.label"), 1));
                 p.drawLine(cx, 0, cx, h);
 
-                const double freqMhz = xToMhz(cx);
-                long long hz = static_cast<long long>(std::round(freqMhz * 1e6));
-                int mhzPart = static_cast<int>(hz / 1000000);
-                int khzPart = static_cast<int>((hz / 1000) % 1000);
-                int hzPart  = static_cast<int>(hz % 1000);
-                const QString label = QString("%1.%2.%3")
-                    .arg(mhzPart)
-                    .arg(khzPart, 3, 10, QChar('0'))
-                    .arg(hzPart, 3, 10, QChar('0'));
-                QFont f = p.font();
-                f.setPointSize(12);
-                p.setFont(f);
-                const QFontMetrics fm(f);
-                const int tw = fm.horizontalAdvance(label) + 8;
-                const int th = fm.height() + 4;
-                int lx = cx + 12;
-                if (lx + tw > w - DBM_STRIP_W) { lx = cx - tw - 4; }  // content edge (#3482)
-                int ly = m_cursorPos.y() - th - 4;
-                if (ly < m_topInset) { ly = m_cursorPos.y() + 16; }
-                p.fillRect(lx, ly, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
-                p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
-                p.drawText(lx + 4, ly + fm.ascent() + 2, label);
+                // Build 1018: the marker data carries the frequency.
+                if (!ananMarkerDataShown()) {
+                    const double freqMhz = xToMhz(cx);
+                    long long hz = static_cast<long long>(std::round(freqMhz * 1e6));
+                    int mhzPart = static_cast<int>(hz / 1000000);
+                    int khzPart = static_cast<int>((hz / 1000) % 1000);
+                    int hzPart  = static_cast<int>(hz % 1000);
+                    const QString label = QString("%1.%2.%3")
+                        .arg(mhzPart)
+                        .arg(khzPart, 3, 10, QChar('0'))
+                        .arg(hzPart, 3, 10, QChar('0'));
+                    QFont f = p.font();
+                    f.setPointSize(12);
+                    p.setFont(f);
+                    const QFontMetrics fm(f);
+                    const int tw = fm.horizontalAdvance(label) + 8;
+                    const int th = fm.height() + 4;
+                    int lx = cx + 12;
+                    if (lx + tw > w - DBM_STRIP_W) { lx = cx - tw - 4; }  // content edge (#3482)
+                    int ly = m_cursorPos.y() - th - 4;
+                    if (ly < m_topInset) { ly = m_cursorPos.y() + 16; }
+                    p.fillRect(lx, ly, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
+                    p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
+                    p.drawText(lx + 4, ly + fm.ascent() + 2, label);
+                }
             }
+            drawAnanMarkerData(p, w - DBM_STRIP_W, m_topInset);   // build 1018
 
             drawConnectionAnimation(p, specRect);
             // dBm strip: both render modes use a readable full-height amplitude
@@ -17966,6 +18108,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
             // Build 619: shifted to the gliding view (glideShiftedBins).
             const QVector<float> croppedBins =
                 croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));
+            publishAnanTraceCols(cols);   // build 1018: the carrier ruler's column
             const QVector<float>& trace =
                 buildFftDisplayTrace(croppedBins, cols, specContentW);
             const int n = trace.size();
@@ -18607,7 +18750,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* ev)
     }
 
     // ── Cursor frequency label (#456) ──────────────────────────────────────
-    if (m_showCursorFreq && m_hoveredTnfId < 0
+    if (m_showCursorFreq && m_hoveredTnfId < 0 && !ananMarkerDataShown()   // build 1018
         && m_cursorPos.x() >= 0
         && m_cursorPos.y() >= 0) {
         double freqMhz = xToMhz(m_cursorPos.x());
@@ -18644,29 +18787,33 @@ void SpectrumWidget::paintEvent(QPaintEvent* ev)
         p.setPen(QPen(AetherSDR::ThemeManager::instance().color("color.text.label"), 1));
         p.drawLine(cx, 0, cx, height());
 
-        const double freqMhz = xToMhz(cx);
-        long long hz = static_cast<long long>(std::round(freqMhz * 1e6));
-        int mhzPart = static_cast<int>(hz / 1000000);
-        int khzPart = static_cast<int>((hz / 1000) % 1000);
-        int hzPart  = static_cast<int>(hz % 1000);
-        const QString label = QString("%1.%2.%3")
-            .arg(mhzPart)
-            .arg(khzPart, 3, 10, QChar('0'))
-            .arg(hzPart, 3, 10, QChar('0'));
-        QFont f = p.font();
-        f.setPointSize(12);
-        p.setFont(f);
-        const QFontMetrics fm(f);
-        const int tw = fm.horizontalAdvance(label) + 8;
-        const int th = fm.height() + 4;
-        int lx = cx + 12;
-        if (lx + tw > contentWidth()) { lx = cx - tw - 4; }  // content edge (#3482)
-        int ly = m_cursorPos.y() - th - 4;
-        if (ly < m_topInset) { ly = m_cursorPos.y() + 16; }
-        p.fillRect(lx, ly, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
-        p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
-        p.drawText(lx + 4, ly + fm.ascent() + 2, label);
+        // Build 1018: the marker data carries the frequency.
+        if (!ananMarkerDataShown()) {
+            const double freqMhz = xToMhz(cx);
+            long long hz = static_cast<long long>(std::round(freqMhz * 1e6));
+            int mhzPart = static_cast<int>(hz / 1000000);
+            int khzPart = static_cast<int>((hz / 1000) % 1000);
+            int hzPart  = static_cast<int>(hz % 1000);
+            const QString label = QString("%1.%2.%3")
+                .arg(mhzPart)
+                .arg(khzPart, 3, 10, QChar('0'))
+                .arg(hzPart, 3, 10, QChar('0'));
+            QFont f = p.font();
+            f.setPointSize(12);
+            p.setFont(f);
+            const QFontMetrics fm(f);
+            const int tw = fm.horizontalAdvance(label) + 8;
+            const int th = fm.height() + 4;
+            int lx = cx + 12;
+            if (lx + tw > contentWidth()) { lx = cx - tw - 4; }  // content edge (#3482)
+            int ly = m_cursorPos.y() - th - 4;
+            if (ly < m_topInset) { ly = m_cursorPos.y() + 16; }
+            p.fillRect(lx, ly, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
+            p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
+            p.drawText(lx + 4, ly + fm.ascent() + 2, label);
+        }
     }
+    drawAnanMarkerData(p, contentWidth(), m_topInset);   // build 1018
 
     // dBm strip: 2D draws a linear dBm axis; 3D maps the ticks onto the front
     // (live) trace's ridge band. Same strip chrome and click targets either way.
@@ -18897,6 +19044,7 @@ void SpectrumWidget::drawSpectrum(QPainter& p, const QRect& r)
     // buildFftDisplayTrace() call.
     const QVector<float> croppedBins =
         croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));   // build 619
+    publishAnanTraceCols(qMax(2, r.width() * kFftDisplayOversample));   // build 1018
     const QVector<float>& fftBins =
         buildFftDisplayTrace(croppedBins,
                              qMax(2, r.width() * kFftDisplayOversample),

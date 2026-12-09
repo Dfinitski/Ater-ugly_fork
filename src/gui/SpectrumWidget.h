@@ -1268,6 +1268,13 @@ private:
     // spectrum area, or -1 when it is not shown; rx of this pan.
     int ananAgcLineY(int specH, int* rxOut = nullptr) const;
     double ananAgcGateShownDbm(int rx) const;          // build 301
+    // Build 1018: Appearance > Meters > Show Markers Data -- the frequency
+    // and the S-meter's reading of the signal at the cross cursor.
+    bool ananMarkerLevelDbm(int x, double* dbm) const;
+    [[nodiscard]] QString ananMarkerLevelText(int x) const;
+    [[nodiscard]] bool ananMarkerDataShown() const;
+    void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
+    void publishAnanTraceCols(int cols) const;
     bool ananAgcLineGrabbable(int specH, int y) const;  // build 301
     bool m_draggingAgcLine = false;
     int m_agcLineDragRx = -1;
@@ -1902,6 +1909,8 @@ private:
     int m_dupTxHoldGen{0};
     QString m_ananOverlayStateSig;        // build 308: overload/visibility part
     QElapsedTimer m_ananOverlayLineClock; // build 308: line-driven repaints <= 2/s
+    QString m_ananMarkerText;             // build 1018: the marker level as last drawn
+    QElapsedTimer m_ananMarkerClock;      // build 1018: level-driven repaints <= 4/s
     QString m_ananOverlaySig; // auto-hides yellow line 3 s after enable/adjust (manual SQL only)
     bool  m_autoSquelchFloorVisible{true};
     bool  m_autoSquelchEnabled{false};
