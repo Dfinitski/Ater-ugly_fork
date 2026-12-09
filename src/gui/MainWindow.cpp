@@ -9009,6 +9009,42 @@ void MainWindow::buildUI()
             utcTitle->setText(now.toString(us ? QStringLiteral("MM/dd/yy")
                                               : QStringLiteral("yy-MM-dd")));
             utcValue->setText(now.toString(QStringLiteral("HH:mm:ss")));
+            // ANAN fork build 1016 (operator, 08.12: "the date is cut on the
+            // right -- with dashes it is longer than the time line. Work out
+            // which line is longer and give it the placement against the
+            // panel's edge the bottom line has now; the shorter one centred on
+            // the longer"). The width came from a 12 px default font (build
+            // 1008), not the labels' own, so a dashed date could outgrow it.
+            // Now each line's widest form (the widest digit in every place,
+            // its own separators) is measured with its label's own font; the
+            // stack is as wide as the longer one; the longer line is
+            // left-aligned (the bottom line's placement, build 826), the
+            // shorter centred over / under it. Widest forms, so the width
+            // does not move with the seconds (build 1008).
+            auto widest = [](const QFontMetrics& fm, QChar sep) {
+                int best = 0;
+                for (char d = '0'; d <= '9'; ++d) {
+                    const QString dd = QString(2, QLatin1Char(d));
+                    best = std::max(best, fm.horizontalAdvance(dd + sep + dd + sep + dd));
+                }
+                return best;
+            };
+            utcTitle->ensurePolished();
+            utcValue->ensurePolished();
+            const int dateW = widest(utcTitle->fontMetrics(), us ? QLatin1Char('/') : QLatin1Char('-'));
+            const int timeW = widest(utcValue->fontMetrics(), QLatin1Char(':'));
+            const bool dateLonger = dateW > timeW;
+            const int stackW = std::max(dateW, timeW) + 4;
+            if (utcStack->width() != stackW || utcStack->minimumWidth() != stackW)
+                utcStack->setFixedWidth(stackW);
+            const Qt::Alignment dateAlign =
+                (dateLonger ? Qt::AlignLeft : Qt::AlignHCenter) | Qt::AlignVCenter;
+            const Qt::Alignment timeAlign =
+                (dateLonger ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter;
+            if (utcTitle->alignment() != dateAlign)
+                utcTitle->setAlignment(dateAlign);
+            if (utcValue->alignment() != timeAlign)
+                utcValue->setAlignment(timeAlign);
             utcStack->setToolTip(now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss 'UTC'")));
             // Next tick just after the next whole second.
             utcTimer->start(1000 - now.time().msec() + 5);
