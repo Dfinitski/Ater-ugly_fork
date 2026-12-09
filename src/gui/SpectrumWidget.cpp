@@ -20652,8 +20652,16 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
 
     // ── dBm labels — full-height LINEAR axis: topDbm at the top, topDbm-rangeDb
     //    at the baseline, evenly spaced across specRect.height(). ──────────
+    // ANAN fork build 1017 (operator, 08.12: "the figures of the panadapter's
+    // level scale and of the waterfall's time scale must show as bright as
+    // the up / down arrows above them, and one size larger"). Same colour
+    // token as the arrows (color.text.secondary) already; the thin 7 pt
+    // figures looked dimmer as their antialiased edges blend into the strip.
+    // Now 8 pt and drawn without antialiasing: every pixel of a figure is the
+    // arrows' full colour.
     QFont f = p.font();
-    f.setPointSize(7);
+    f.setPointSize(8);
+    f.setStyleStrategy(QFont::NoAntialias);
     p.setFont(f);
     const QFontMetrics fm(f);
 
@@ -20771,9 +20779,12 @@ void SpectrumWidget::drawTimeScale(QPainter& p, const QRect& wfRect)
     const float totalSec = labelRect.height() * msPerRow / 1000.0f;
     if (totalSec <= 0) return;
 
+    // Build 1017: as the dBm figures -- 8 pt (was 7), no antialiasing, the
+    // arrows' brightness.
     QFont f = p.font();
-    f.setPointSize(7);
+    f.setPointSize(8);
     f.setBold(false);
+    f.setStyleStrategy(QFont::NoAntialias);
     p.setFont(f);
     const QFontMetrics fm(f);
 
