@@ -1274,6 +1274,7 @@ private:
     [[nodiscard]] QString ananMarkerLevelText(int x) const;
     [[nodiscard]] bool ananMarkerDataShown() const;
     void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
+    [[nodiscard]] static QColor scaleFigureColor();   // build 1019
     void publishAnanTraceCols(int cols) const;
     bool ananAgcLineGrabbable(int specH, int y) const;  // build 301
     bool m_draggingAgcLine = false;

@@ -20790,6 +20790,14 @@ void SpectrumWidget::drawDbmScaleChrome(QPainter& p, const QRect& specRect)
     p.drawPolygon(dnTri);
 }
 
+// Build 1019: the figures of the dBm and time scales -- the arrows' colour
+// (color.text.secondary), lightened by 15 %: an antialiased figure's thin
+// strokes blend into the strip and read darker than the solid arrows.
+QColor SpectrumWidget::scaleFigureColor()
+{
+    return AetherSDR::ThemeManager::instance().color("color.text.secondary").lighter(115);
+}
+
 void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
                                         float topDbm, float rangeDb)
 {
@@ -20805,11 +20813,14 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
     // the up / down arrows above them, and one size larger"). Same colour
     // token as the arrows (color.text.secondary) already; the thin 7 pt
     // figures looked dimmer as their antialiased edges blend into the strip.
-    // Now 8 pt and drawn without antialiasing: every pixel of a figure is the
-    // arrows' full colour.
+    // Build 1019 (operator, 08.12: "bring the smoothing back, add the
+    // brightness so it equals the triangles, one size larger"): antialiased
+    // again, 9 pt, DemiBold -- strokes thick enough to carry the arrows'
+    // colour -- and that colour a little lighter (scaleFigureColor), which
+    // the thin edges' blending takes back.
     QFont f = p.font();
-    f.setPointSize(8);
-    f.setStyleStrategy(QFont::NoAntialias);
+    f.setPointSize(9);
+    f.setWeight(QFont::DemiBold);
     p.setFont(f);
     const QFontMetrics fm(f);
 
@@ -20832,7 +20843,7 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
         p.drawLine(stripX, y, stripX + 4, y);
 
         const QString label = QString::number(static_cast<int>(std::lround(dbm)));
-        p.setPen(AetherSDR::ThemeManager::instance().color("color.text.secondary"));
+        p.setPen(scaleFigureColor());   // build 1019
         p.drawText(stripX + 6, textBaseline, label);
     };
 
@@ -20843,11 +20854,8 @@ void SpectrumWidget::drawDbmScaleLabels(QPainter& p, const QRect& specRect,
 
         drawTickLabel(dbm, y, y + fm.ascent() / 2);
     }
-
-    const int bottomY = specRect.bottom();
-    if (bottomY >= labelTop) {
-        drawTickLabel(bottomDbm, bottomY, bottomY - 2);
-    }
+    // Build 1019 (operator, 08.12): no fixed figure at the baseline any more
+    // -- the moving figures ran over it; the steps above carry the scale.
 }
 
 void SpectrumWidget::drawDbmScale(QPainter& p, const QRect& specRect)
@@ -20927,12 +20935,11 @@ void SpectrumWidget::drawTimeScale(QPainter& p, const QRect& wfRect)
     const float totalSec = labelRect.height() * msPerRow / 1000.0f;
     if (totalSec <= 0) return;
 
-    // Build 1017: as the dBm figures -- 8 pt (was 7), no antialiasing, the
-    // arrows' brightness.
+    // Build 1019: as the dBm figures -- 9 pt, DemiBold, antialiased, the
+    // arrows' brightness (scaleFigureColor).
     QFont f = p.font();
-    f.setPointSize(8);
-    f.setBold(false);
-    f.setStyleStrategy(QFont::NoAntialias);
+    f.setPointSize(9);
+    f.setWeight(QFont::DemiBold);
     p.setFont(f);
     const QFontMetrics fm(f);
 
@@ -20982,7 +20989,7 @@ void SpectrumWidget::drawTimeScale(QPainter& p, const QRect& wfRect)
             : pausedTimeLabelForAge(m_wfHistoryOffsetRows
                                     + static_cast<int>(std::round(sec * 1000.0f / msPerRow)));
 
-        p.setPen(AetherSDR::ThemeManager::instance().color("color.text.secondary"));
+        p.setPen(scaleFigureColor());   // build 1019
         const QRect textRect(stripX + 6, y - fm.height() / 2,
                              strip.width() - 10, fm.height());
         if (m_wfLive) {
