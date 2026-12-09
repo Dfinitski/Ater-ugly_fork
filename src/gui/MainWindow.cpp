@@ -9033,18 +9033,30 @@ void MainWindow::buildUI()
             utcValue->ensurePolished();
             const int dateW = widest(utcTitle->fontMetrics(), us ? QLatin1Char('/') : QLatin1Char('-'));
             const int timeW = widest(utcValue->fontMetrics(), QLatin1Char(':'));
-            const bool dateLonger = dateW > timeW;
             const int stackW = std::max(dateW, timeW) + 4;
             if (utcStack->width() != stackW || utcStack->minimumWidth() != stackW)
                 utcStack->setFixedWidth(stackW);
-            const Qt::Alignment dateAlign =
-                (dateLonger ? Qt::AlignLeft : Qt::AlignHCenter) | Qt::AlignVCenter;
-            const Qt::Alignment timeAlign =
-                (dateLonger ? Qt::AlignHCenter : Qt::AlignLeft) | Qt::AlignVCenter;
-            if (utcTitle->alignment() != dateAlign)
-                utcTitle->setAlignment(dateAlign);
-            if (utcValue->alignment() != timeAlign)
-                utcValue->setAlignment(timeAlign);
+            // Build 1021 (operator, 08.12: "the lines are not centred well on
+            // each other, the time line sits to the right"): AlignHCenter
+            // centred the shorter line on the whole stack -- the longer
+            // line's widest form plus 4 px of slack -- while the longer line
+            // sits at the left edge, so the shorter one stood about 2 px and
+            // more to the right. Both lines left-aligned now; the shorter one
+            // indented by half the difference: the date's own text (it changes
+            // once a day) against the time's widest form (so the seconds do
+            // not move it).
+            const int dateTextW = utcTitle->fontMetrics().horizontalAdvance(utcTitle->text());
+            const int dateIndent = std::max(0, (timeW - dateTextW) / 2);
+            const int timeIndent = std::max(0, (dateTextW - timeW) / 2);
+            const Qt::Alignment leftAlign = Qt::AlignLeft | Qt::AlignVCenter;
+            if (utcTitle->alignment() != leftAlign)
+                utcTitle->setAlignment(leftAlign);
+            if (utcValue->alignment() != leftAlign)
+                utcValue->setAlignment(leftAlign);
+            if (utcTitle->indent() != dateIndent)
+                utcTitle->setIndent(dateIndent);
+            if (utcValue->indent() != timeIndent)
+                utcValue->setIndent(timeIndent);
             utcStack->setToolTip(now.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss 'UTC'")));
             // Next tick just after the next whole second.
             utcTimer->start(1000 - now.time().msec() + 5);

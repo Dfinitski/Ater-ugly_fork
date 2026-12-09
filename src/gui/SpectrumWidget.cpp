@@ -11686,7 +11686,15 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
             const bool rangeDrag = modifiers.testFlag(Qt::ControlModifier);
             const bool controlClick = rangeDrag && primaryClick;
 #endif
-            if (controlClick) {
+            // ANAN fork build 1021 (operator, 08.12: "a right click on the
+            // panadapter's scale still goes to the panadapter -- it must be
+            // isolated; and a right-button drag changes the scale as the
+            // triangles do"): a right press on the strip is the span drag
+            // (Ctrl-drag's: the top moves, the bottom stays, as the arrows'
+            // +-10 dB steps); a right click without a move changes nothing.
+            // Either way it never reaches the panadapter's pan drag / menu.
+            const bool rightDrag = ev->button() == Qt::RightButton;
+            if (controlClick || rightDrag) {
                 m_draggingDbmRange = true;
                 m_dbmDragStartY = y;
                 float startMinDbm = m_refLevel - m_dynamicRange;
@@ -13289,10 +13297,10 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
                 const bool is3D = (m_spectrumRenderMode == SpectrumRenderMode::Mode3D);
 #ifdef Q_OS_MACOS
                 const QString rangeDragTip =
-                    "Ctrl-drag or &#8984;-drag &mdash; zoom span (anchor at bottom)<br>";
+                    "Ctrl-drag, &#8984;-drag or right-drag &mdash; zoom span (anchor at bottom)<br>";
 #else
                 const QString rangeDragTip =
-                    "Ctrl-drag &mdash; zoom span (anchor at bottom)<br>";
+                    "Ctrl-drag or right-drag &mdash; zoom span (anchor at bottom)<br>";
 #endif
                 const QString tip =
                     QString(is3D
