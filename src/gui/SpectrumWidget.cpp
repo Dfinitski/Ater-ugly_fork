@@ -5131,25 +5131,43 @@ bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
     return true;
 }
 
-QString SpectrumWidget::ananMarkerLevelText(int x) const
+bool SpectrumWidget::ananMarkerLevelParts(int x, QString* number, QString* sUnits) const
 {
     double dbm = 0.0;
     if (!ananMarkerLevelDbm(x, &dbm))
-        return QString();
+        return false;
     // The S unit reached, as the S-meter (SMeterWidget::sUnitsTextFor): S9 at
     // -73 dBm, 6 dB a unit, above S9 the overshoot once it rounds to +1 dB.
     constexpr double kS9Dbm = -73.0;
-    QString su;
     const long over = std::lround(dbm - kS9Dbm);
-    if (over >= 1) {
-        su = QStringLiteral("S9+%1").arg(over);
-    } else {
-        const int sUnit = std::clamp(static_cast<int>(std::floor((dbm - (kS9Dbm - 54.0)) / 6.0)), 0, 9);
-        su = QStringLiteral("S%1").arg(sUnit);
+    if (sUnits) {
+        if (over >= 1) {
+            *sUnits = QStringLiteral("S9+%1").arg(over);
+        } else {
+            const int sUnit = std::clamp(static_cast<int>(std::floor((dbm - (kS9Dbm - 54.0)) / 6.0)), 0, 9);
+            *sUnits = QStringLiteral("S%1").arg(sUnit);
+        }
     }
-    return QStringLiteral("%1 dBm  %2").arg(std::lround(dbm)).arg(su);
+    if (number)
+        *number = QString::number(std::lround(dbm));
+    return true;
 }
 
+QString SpectrumWidget::ananMarkerLevelText(int x) const
+{
+    QString number;
+    QString sUnits;
+    if (!ananMarkerLevelParts(x, &number, &sUnits))
+        return QString();
+    return QStringLiteral("%1 dBm  %2").arg(number, sUnits);
+}
+
+// Build 1020 (operator, 08.12, from a screenshot): two spaces further from
+// the cross, no backdrop, the level line right under the frequency line (the
+// pair centred on the cross), both lines aligned on the side towards the
+// cross; the figures of the level stand right-aligned in a field as wide as
+// "-000", so "dBm" does not move with the value, and the S units in a field
+// as wide as "S9+00", so "dBm" stays put when the pair is left of the cross.
 void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset)
 {
     if (!ananMarkerDataShown()) {
@@ -5171,34 +5189,51 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         .arg(static_cast<int>(hz / 1000000))
         .arg(static_cast<int>((hz / 1000) % 1000), 3, 10, QChar('0'))
         .arg(static_cast<int>(hz % 1000), 3, 10, QChar('0'));
-    m_ananMarkerText = ananMarkerLevelText(cx);
-    const QString levelText = m_ananMarkerText.isEmpty() ? QStringLiteral("--- dBm") : m_ananMarkerText;
+    QString number;
+    QString sUnits;
+    if (ananMarkerLevelParts(cx, &number, &sUnits)) {
+        m_ananMarkerText = QStringLiteral("%1 dBm  %2").arg(number, sUnits);
+    } else {
+        m_ananMarkerText.clear();
+        number = QStringLiteral("---");
+    }
     p.save();
     QFont f = p.font();
     f.setPointSize(9);
     p.setFont(f);
     const QFontMetrics fm(f);
-    const int th = fm.height() + 4;
-    const auto box = [&p, &fm, th, cx, rightEdge](const QString& text, int top) {
-        const int tw = fm.horizontalAdvance(text) + 8;
-        int lx = cx + 12;
-        if (lx + tw > rightEdge)
-            lx = cx - tw - 4;
-        p.fillRect(lx, top, tw, th, AetherSDR::theme::withAlpha("color.background.0", 200));
-        p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
-        p.drawText(lx + 4, top + fm.ascent() + 2, text);
-    };
-    // The frequency above the cross, the level below it; at the top edge both
-    // go below, the frequency first.
-    int freqTop = cy - th - 4;
-    int levelTop = cy + 16;
-    if (freqTop < topInset) {
-        freqTop = cy + 16;
-        levelTop = freqTop + th + 2;
+    const QString unitText = QStringLiteral(" dBm  ");
+    const int lh = fm.height();
+    const int gap = 12 + 2 * fm.horizontalAdvance(QLatin1Char(' '));
+    const int freqW = fm.horizontalAdvance(freqText);
+    const int numFieldW = fm.horizontalAdvance(QStringLiteral("-000"));
+    const int unitW = fm.horizontalAdvance(unitText);
+    const int sFieldW = fm.horizontalAdvance(QStringLiteral("S9+00"));
+    const int levelW = numFieldW + unitW + sFieldW;
+    // Right of the cross, left-aligned; flipped to the left of it at the
+    // content edge, right-aligned.
+    const bool left = cx + gap + std::max(freqW, levelW) > rightEdge;
+    int top = cy - lh;
+    if (top < topInset)
+        top = topInset;
+    top = std::min(top, std::max(0, height() - 2 * lh));
+    p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
+    if (left) {
+        const int xr = cx - gap;
+        p.drawText(QRect(xr - freqW, top, freqW, lh), Qt::AlignRight | Qt::AlignVCenter, freqText);
+        const int x0 = xr - levelW;
+        p.drawText(QRect(x0, top + lh, numFieldW, lh), Qt::AlignRight | Qt::AlignVCenter, number);
+        p.drawText(QRect(x0 + numFieldW, top + lh, unitW, lh), Qt::AlignLeft | Qt::AlignVCenter, unitText);
+        p.drawText(QRect(x0 + numFieldW + unitW, top + lh, sFieldW, lh), Qt::AlignRight | Qt::AlignVCenter,
+                   sUnits);
+    } else {
+        const int x0 = cx + gap;
+        p.drawText(QRect(x0, top, freqW, lh), Qt::AlignLeft | Qt::AlignVCenter, freqText);
+        p.drawText(QRect(x0, top + lh, numFieldW, lh), Qt::AlignRight | Qt::AlignVCenter, number);
+        p.drawText(QRect(x0 + numFieldW, top + lh, unitW, lh), Qt::AlignLeft | Qt::AlignVCenter, unitText);
+        p.drawText(QRect(x0 + numFieldW + unitW, top + lh, sFieldW, lh), Qt::AlignLeft | Qt::AlignVCenter,
+                   sUnits);
     }
-    levelTop = std::min(levelTop, std::max(0, height() - th));
-    box(freqText, freqTop);
-    box(levelText, levelTop);
     p.restore();
 }
 

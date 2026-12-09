@@ -1271,6 +1271,7 @@ private:
     // Build 1018: Appearance > Meters > Show Markers Data -- the frequency
     // and the S-meter's reading of the signal at the cross cursor.
     bool ananMarkerLevelDbm(int x, double* dbm) const;
+    bool ananMarkerLevelParts(int x, QString* number, QString* sUnits) const;   // build 1020
     [[nodiscard]] QString ananMarkerLevelText(int x) const;
     [[nodiscard]] bool ananMarkerDataShown() const;
     void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
