@@ -224,6 +224,7 @@
 #include <QBuffer>
 #include <QFont>
 #include <QFontMetrics>
+#include <QFontMetricsF>   // build 1022
 #include <QWidgetAction>
 #include <QPainter>
 #include <QPainterPath>
@@ -9033,21 +9034,25 @@ void MainWindow::buildUI()
             utcValue->ensurePolished();
             const int dateW = widest(utcTitle->fontMetrics(), us ? QLatin1Char('/') : QLatin1Char('-'));
             const int timeW = widest(utcValue->fontMetrics(), QLatin1Char(':'));
-            const int stackW = std::max(dateW, timeW) + 4;
+            // Build 1022 (operator, 08.12, screenshot: "12/09/26" over
+            // "03:47:19" -- the time's figures 2 px left of the date's):
+            // build 1021 centred the advance widths, but the visible figures
+            // do not fill them -- the "1" of the date stands well inside its
+            // cell, the slashes are wide. Now the INK is centred: the date's
+            // own text (it changes once a day) against "00:00:00" for the
+            // time (its first and last figures sit in their cells as the "0"
+            // does, so the seconds do not move it). The line whose ink centre
+            // lies further right keeps no indent; the other is indented by the
+            // difference.
+            const QRectF dateInk = QFontMetricsF(utcTitle->font()).tightBoundingRect(utcTitle->text());
+            const QRectF timeInk = QFontMetricsF(utcValue->font())
+                                       .tightBoundingRect(QStringLiteral("00:00:00"));
+            const double inkShift = dateInk.center().x() - timeInk.center().x();
+            const int timeIndent = inkShift > 0.0 ? static_cast<int>(std::lround(inkShift)) : 0;
+            const int dateIndent = inkShift < 0.0 ? static_cast<int>(std::lround(-inkShift)) : 0;
+            const int stackW = std::max(dateIndent + dateW, timeIndent + timeW) + 4;
             if (utcStack->width() != stackW || utcStack->minimumWidth() != stackW)
                 utcStack->setFixedWidth(stackW);
-            // Build 1021 (operator, 08.12: "the lines are not centred well on
-            // each other, the time line sits to the right"): AlignHCenter
-            // centred the shorter line on the whole stack -- the longer
-            // line's widest form plus 4 px of slack -- while the longer line
-            // sits at the left edge, so the shorter one stood about 2 px and
-            // more to the right. Both lines left-aligned now; the shorter one
-            // indented by half the difference: the date's own text (it changes
-            // once a day) against the time's widest form (so the seconds do
-            // not move it).
-            const int dateTextW = utcTitle->fontMetrics().horizontalAdvance(utcTitle->text());
-            const int dateIndent = std::max(0, (timeW - dateTextW) / 2);
-            const int timeIndent = std::max(0, (dateTextW - timeW) / 2);
             const Qt::Alignment leftAlign = Qt::AlignLeft | Qt::AlignVCenter;
             if (utcTitle->alignment() != leftAlign)
                 utcTitle->setAlignment(leftAlign);
