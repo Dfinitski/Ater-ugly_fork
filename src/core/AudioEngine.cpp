@@ -5853,6 +5853,29 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // also keeps every stage in this call on the same side of a mid-packet
     // interlock flip.
     const bool bypassRxChainForTx = m_radioTransmitting && !externalSource;
+    // ANAN fork build 1034 (operator, 09.12: "I seem to hear a bit of the
+    // old sound playing out, then a pause, and then the noise"). The bypass
+    // freezes the chain through the over -- with what it held of the sound
+    // BEFORE the over: the gate's look-ahead delay line and the EQ's (and
+    // tube's, PUDU's) filter memories. Unkeyed, the chain ran on and played
+    // that out first, then the over's held zeros (the pause), then the
+    // receiver. Back from the bypass on the main source, those memories are
+    // emptied; the gate's envelope and the compressor's gain stay (the
+    // bypass keeps them on purpose, #367/#1505).
+    if (!externalSource && source == RxDspSource::Main) {
+        if (m_rxChainWasBypassedForTx && !bypassRxChainForTx) {
+            std::lock_guard<std::recursive_mutex> dspLock(m_dspMutex);
+            if (m_clientGateRx)
+                m_clientGateRx->clearLookahead();
+            if (m_clientEqRx)
+                m_clientEqRx->reset();
+            if (m_clientTubeRx)
+                m_clientTubeRx->reset();
+            if (m_clientPuduRx)
+                m_clientPuduRx->reset();
+        }
+        m_rxChainWasBypassedForTx = bypassRxChainForTx;
+    }
 
     // Pre-DSP receive-presentation feed: nothing below has touched `pcm` yet,
     // so this is the one place every source's audio exists without client DSP.

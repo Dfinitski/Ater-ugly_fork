@@ -65,6 +65,9 @@ public:
 
     // Audio thread — flush envelope/hold state (e.g. on TX start).
     void reset() noexcept;
+    // ANAN fork build 1034: empty the look-ahead delay line only (the gate's
+    // envelope and open state stay) -- what it held from before an over.
+    void clearLookahead() noexcept;
 
     // UI thread — read-only snapshots of the latest detector state.
     float inputPeakDb() const noexcept;
