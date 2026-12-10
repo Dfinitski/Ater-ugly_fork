@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <deque>
 #include <mutex>
@@ -54,7 +55,18 @@ public:
     // the feed held 2000..3000 frames, 40..60 ms, on receive): the prime is
     // 15 ms -- the longest push gap measured is 11 ms. Underruns are counted
     // in the ANAN diag; if they appear, this is the number to raise.
-    static constexpr std::size_t kTargetFrames = 720;    // 15 ms prime
+    // ANAN fork build 1027 (a user, 09.12: small crackles on the radio's
+    // speaker after going back to receive; log 20261209-104312): on receive
+    // only the feed never went under 15 ms and never ran dry; from the first
+    // over on its low mark was 0..2 ms and it ran dry on about every second
+    // over (9 underruns in 18), each a fade, ~15 ms of silence and an abrupt
+    // restart -- the crackle. The prime is 30 ms now, and the sound comes
+    // back with a 5 ms fade-in after every (re)prime; an underrun fades the
+    // last sample out at 0.995 a frame (~10 ms to -20 dB; was 0.97, ~1.6 ms)
+    // and the fade goes on through the takes that follow while unprimed
+    // (before, it stopped at the end of the take with a step to zero).
+    static constexpr std::size_t kTargetFrames = 1440;   // 30 ms prime (build 1027; was 720, 15 ms)
+    static constexpr std::size_t kFadeInFrames = 240;    // 5 ms after a (re)prime (build 1027)
     static constexpr std::size_t kHighFrames = 4800;     // 100 ms: trim back to the target
     static constexpr std::size_t kMaxFrames = 24000;     // 500 ms cap
 
@@ -77,6 +89,8 @@ public:
         // but here it stayed and the radio speaker played it first. Now the
         // first real audio after a silence drops the queued silence down to
         // the prime -- only when ALL of it is silent, so no audio is lost.
+        // (2 * kTargetFrames floats = kTargetFrames frames: the prime, 30 ms
+        // since build 1027.)
         if (loudIn && !m_lastPushLoud && m_fifo.size() > 2 * kTargetFrames) {
             bool silent = true;
             for (float v : m_fifo) {
@@ -138,10 +152,20 @@ public:
         std::size_t have = m_fifo.size() / 2;
         if (!m_primed) {
             if (have < kTargetFrames) {
-                std::fill(out, out + 2 * frames, 0.0f);
+                // Build 1027: the underrun's fade-out goes on (silence once it
+                // has died away).
+                for (std::size_t k = 0; k < frames; ++k) {
+                    m_tailL *= 0.995f;
+                    m_tailR *= 0.995f;
+                    out[2 * k] = m_tailL;
+                    out[2 * k + 1] = m_tailR;
+                }
+                if (std::abs(m_tailL) < 1.0e-6f && std::abs(m_tailR) < 1.0e-6f)
+                    m_tailL = m_tailR = 0.0f;   // no denormals
                 return;
             }
             m_primed = true;
+            m_fadeInLeft = kFadeInFrames;   // build 1027: no step into the sound
         }
         if (have > kHighFrames + frames) {   // a backlog after a stall: back to the target
             const std::size_t drop = have - kTargetFrames;
@@ -159,17 +183,25 @@ public:
             m_fifo.pop_front();
             m_outR = m_fifo.front();
             m_fifo.pop_front();
+            if (m_fadeInLeft > 0) {   // build 1027: 5 ms linear fade-in after a (re)prime
+                const float g = 1.0f - static_cast<float>(m_fadeInLeft) / static_cast<float>(kFadeInFrames);
+                m_outL *= g;
+                m_outR *= g;
+                --m_fadeInLeft;
+            }
             out[2 * f] = m_outL;
             out[2 * f + 1] = m_outR;
         }
         if (f < frames) {   // underrun: fade the last sample out (no step), prime again
             float l = m_outL, r = m_outR;
             for (std::size_t k = f; k < frames; ++k) {
-                l *= 0.97f;
-                r *= 0.97f;
+                l *= 0.995f;   // build 1027: ~10 ms to -20 dB (was 0.97, ~1.6 ms)
+                r *= 0.995f;
                 out[2 * k] = l;
                 out[2 * k + 1] = r;
             }
+            m_tailL = l;   // build 1027: carried on while unprimed
+            m_tailR = r;
             m_outL = m_outR = 0.0f;
             m_primed = false;
             m_underruns.fetch_add(1, std::memory_order_relaxed);
@@ -227,6 +259,8 @@ private:
     float m_outL = 0.0f, m_outR = 0.0f;
     std::size_t m_blankIn = 0;
     bool m_primed = false;
+    std::size_t m_fadeInLeft = 0;   // build 1027: frames of fade-in still to apply
+    float m_tailL = 0.0f, m_tailR = 0.0f;   // build 1027: an underrun's fade-out, carried on
     std::atomic<bool> m_wanted{false};
     std::atomic<long long> m_lastPush{0};
     std::atomic<unsigned> m_underruns{0};
