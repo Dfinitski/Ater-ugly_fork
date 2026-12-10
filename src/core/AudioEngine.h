@@ -1400,6 +1400,19 @@ private:
     qint64 m_pcMatchLogMs{0};
     qsizetype m_pcExcessFrames{0};   // build 1033: excess silence the drain may drop at once
     bool m_rxChainWasBypassedForTx{false};   // build 1034: the main source's chain, last block
+    // ANAN fork build 1035: before the main source's receive processing
+    // (NR of any kind, the AetherRX chain) is frozen for an over, it is
+    // played out on silence, the output discarded, until its output has
+    // been silent for kRxTxFlushQuietMs -- the end-of-playout flag. Then
+    // nothing from before the over is left in it to play after the over,
+    // whatever is switched into it. Audio thread only.
+    void flushRxProcessingBeforeTxBypass();
+    static constexpr int kRxTxFlushQuietMs = 50;
+    static constexpr int kRxTxFlushCapMs = 1000;
+    static constexpr float kRxTxFlushQuietPeak = 1.0e-5f;   // -100 dBFS
+    bool m_rxTxFlushActive{false};      // a flush block is going through
+    float m_rxTxFlushPeak{0.0f};        // that block's peak out of the chain
+    qsizetype m_rxTxFlushOutFrames{0};  // its frames out of the chain
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

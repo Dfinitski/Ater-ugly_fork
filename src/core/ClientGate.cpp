@@ -160,12 +160,6 @@ void ClientGate::reset() noexcept
     m_delayWrite    = 0;
 }
 
-void ClientGate::clearLookahead() noexcept
-{
-    std::fill(m_delay.begin(), m_delay.end(), 0.0f);
-    m_delayWrite = 0;
-}
-
 float ClientGate::inputPeakDb() const noexcept
 { return m_meters.inputPeakDb.load(std::memory_order_relaxed); }
 float ClientGate::outputPeakDb() const noexcept
