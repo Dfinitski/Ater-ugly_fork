@@ -84,6 +84,27 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1039
+
+Full notes: [docs/release-notes-build-1039.md](docs/release-notes-build-1039.md).
+
+- **Sound around an over:** no crackles after going back to receive (computer and radio
+  speaker); the radio's speaker is clocked by the radio and works without a sound card in the
+  computer; less delay on the computer's sound; nothing from before the over is played after
+  it, and the level automatics of the receive processing stay as they were before it; the
+  receive audio fades out over 5 ms at key-down and in over 10 ms after the over.
+- **Panadapter:** Carrier Scale (as S-Meter) and S-Meter ATT / LNA on Scale, Show Markers Data
+  at the cursor cross, clearer scale figures, right-drag on the level scale, a 1-pixel grid at
+  any display scale, the Band and Memory windows stay open and come back with the menu arrow.
+- **VFO flag:** ALC transmit meter with the ALC Gain bar; a new look of the receive bar.
+- **Bottom bar:** UTC clock with the date.
+- **AetherRX / AetherTX:** the windows remember size, position and tab; receive filter width
+  per mode for each receiver, stored in AeR1 ... AeR4 too.
+- **CW:** the receive offset follows the side tone frequency; the microphone is blocked in CW
+  on all radios.
+- **Transmit:** the TUNE carrier is on the dial frequency again; PureSignal can be switched off
+  and on while transmitting.
+
 ## Build 994
 
 Full notes: [docs/release-notes-build-994.md](docs/release-notes-build-994.md).
@@ -94,22 +115,7 @@ Full notes: [docs/release-notes-build-994.md](docs/release-notes-build-994.md).
   receive: RX Pre-roll (after a transmission, receive audio is held until this much is queued;
   default Off) and Card Buffer (Windows: the shared-output sound card buffer; default 30 ms).
 
-## Build 992
-
-Full notes: [docs/release-notes-build-992.md](docs/release-notes-build-992.md).
-
-- **Transmit:** the TUNE carrier sits 700 Hz inside the SSB passband (heard and seen, also in
-  MON) and TUNE's Two Tone works; external tuner control by the protocols (enabled by default,
-  its bit follows TUNE and is cleared at every unkey); an overdriven microphone no longer makes
-  harmonics; the transmit EQ changes while transmitting; with PureSignal the TX panadapter shows
-  the signal before the correction; MON on the radio's speaker goes out once.
-- **Noise reduction:** NR2's Reduction, Naturalness, Smoothing and Voice Threshold are back.
-- **Panadapter and waterfall:** past the captured band the waterfall shows noise instead of
-  empty fields; new header buttons (pop out and minimize the main window, dock back and
-  restore); the bottom slice title and zoom buttons stay above the CW decoder.
-- **Bottom bar:** AetherDSP presets AeR1 ... AeR4 / AeT1 ... AeT4.
-
-Earlier notes: [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
