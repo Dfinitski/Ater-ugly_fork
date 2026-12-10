@@ -214,8 +214,10 @@ PsApplet::PsApplet(QWidget* parent)
             return;
         if (auto* ps = pureSignal())
             ps->setEnabled(on);
-        if (!on && m_twoToneKeyed)
-            requestTwoTone(false);
+        // ANAN fork build 1025 (operator, 09.12: "switching PureSignal off
+        // stops the transmission -- the user must be able to switch it on and
+        // off while transmitting, to compare"): the 2 Tone goes on; it is
+        // stopped by its own button, MOX, or leaving SSB.
         refresh();
     });
     connect(m_autoBtn, &QPushButton::clicked, this, [this] {

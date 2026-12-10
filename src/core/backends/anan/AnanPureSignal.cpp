@@ -547,8 +547,9 @@ void AnanPureSignal::setEnabled(bool on)
             for (int i = 0; i < 7; ++i)
                 pscc(m_channel, kBlock, zero.data(), zero.data());
         }
-        if (m_twoTone)
-            setTwoTone(false);
+        // Build 1025: the two-tone (2 Tone, or TUNE's Two Tone) is no longer
+        // stopped here -- PureSignal can be switched off and on under it to
+        // compare the signal with and without the correction.
         pushTransport();
     }
     updateFeedGate();
