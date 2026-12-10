@@ -1378,6 +1378,14 @@ private:
     bool startNullRxSink();
     void ananNullSinkTick();
     QElapsedTimer m_ananNullSinkRetry;
+    // ANAN fork build 1030: how far apart the receive blocks arrive (the
+    // cushion kept when the queued silence is dropped after an over).
+    void noteRxArrival();
+    int rxResumeCushionMs() const;
+    qint64 m_rxArrivalLastMs{0};
+    qint64 m_rxArrivalWinStartMs{0};
+    qint64 m_rxArrivalGapWinMaxMs{0};
+    qint64 m_rxArrivalGapPrevMaxMs{0};
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

@@ -5740,6 +5740,8 @@ void AudioEngine::processRxAudioData(const QByteArray& pcm, bool emitTncTap,
 {
     if (!m_audioDevice) return;  // PC audio disabled
     m_lastAudioFeedTime.start();  // reset liveness watchdog (#1411)
+    if (targetBuffer == RxAudioBuffer::Main)
+        noteRxArrival();   // build 1030
 
     // Source callbacks queue stereo PCM at their declared producer rate. With NR2 enabled,
     // each receive source keeps whole packet-sized blocks until the timer
@@ -8069,6 +8071,33 @@ void AudioEngine::setSidetoneIntoExclusive(bool on)
     attachExclusiveSideTones();
 }
 
+// ANAN fork build 1030: the gaps between receive blocks (Main), in windows
+// of 5 s; a gap over 100 ms is a hold (an over), not the delivery's rhythm.
+void AudioEngine::noteRxArrival()
+{
+    const qint64 now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (m_rxArrivalLastMs > 0) {
+        const qint64 gap = now - m_rxArrivalLastMs;
+        if (gap >= 0 && gap <= 100)
+            m_rxArrivalGapWinMaxMs = std::max(m_rxArrivalGapWinMaxMs, gap);
+    }
+    m_rxArrivalLastMs = now;
+    if (m_rxArrivalWinStartMs == 0)
+        m_rxArrivalWinStartMs = now;
+    if (now - m_rxArrivalWinStartMs >= 5000) {
+        m_rxArrivalGapPrevMaxMs = m_rxArrivalGapWinMaxMs;
+        m_rxArrivalGapWinMaxMs = 0;
+        m_rxArrivalWinStartMs = now;
+    }
+}
+
+int AudioEngine::rxResumeCushionMs() const
+{
+    const qint64 gap = std::max(m_rxArrivalGapWinMaxMs, m_rxArrivalGapPrevMaxMs);
+    return static_cast<int>(std::clamp<qint64>(gap + 10, 10, 60));
+}
+
 void AudioEngine::dropQueuedRxSilence()
 {
     // ANAN fork build 599 (operator, 21.11: "now I hear no extra breaks, but
@@ -8088,19 +8117,43 @@ void AudioEngine::dropQueuedRxSilence()
     const int inRate = std::max(1, m_rxProducerRate.load());
     const int outRate = std::max(1, m_rxOutputRate.load());
     const qsizetype frameBytes = 2 * static_cast<qsizetype>(sizeof(float));
-    int inMs = 0, outMs = 0;
-    if (!m_rxBuffer.isEmpty() && silent(m_rxBuffer)) {
-        inMs = static_cast<int>(m_rxBuffer.size() / frameBytes * 1000 / inRate);
-        m_rxBuffer.clear();
-    }
+    // ANAN fork build 1030 (operator, 09.12, Micron-TRX: crackles on the PC
+    // sound going back to receive; log 21:05, exclusive output, a 20 ms ring:
+    // 5 underruns after the first over, then 3, 1, 1). The receive audio
+    // comes in blocks -- the Micron's ~21 ms apart, up to 29 ms ("longest gap
+    // 29 ms") -- and all the queued silence went, so the sound card was left
+    // with its own ring and ran dry before the next block came. Some of that
+    // silence is kept now: the longest gap between receive blocks of the
+    // last 5-10 s plus one 10 ms drain tick (10..60 ms), the output side
+    // first (that is where it waits since build 1028), the rest on the input.
+    const int cushionMs = rxResumeCushionMs();
+    int inMs = 0, outMs = 0, keptMs = 0;
     if (!m_rxOutputBuffer.isEmpty() && silent(m_rxOutputBuffer)) {
-        outMs = static_cast<int>(m_rxOutputBuffer.size() / frameBytes * 1000 / outRate);
-        m_rxOutputBuffer.clear();
+        const qsizetype keep = std::min(m_rxOutputBuffer.size(),
+                                        static_cast<qsizetype>(outRate) * cushionMs / 1000 * frameBytes);
+        const qsizetype drop = m_rxOutputBuffer.size() - keep;
+        outMs = static_cast<int>(drop / frameBytes * 1000 / outRate);
+        keptMs = static_cast<int>(keep / frameBytes * 1000 / outRate);
+        m_rxOutputBuffer.remove(0, drop);
+    } else if (!m_rxOutputBuffer.isEmpty()) {
+        keptMs = static_cast<int>(m_rxOutputBuffer.size() / frameBytes * 1000 / outRate);
+    }
+    if (!m_rxBuffer.isEmpty() && silent(m_rxBuffer)) {
+        const int keepInMs = std::max(0, cushionMs - keptMs);
+        const qsizetype keep = std::min(m_rxBuffer.size(),
+                                        static_cast<qsizetype>(inRate) * keepInMs / 1000 * frameBytes);
+        const qsizetype drop = m_rxBuffer.size() - keep;
+        inMs = static_cast<int>(drop / frameBytes * 1000 / inRate);
+        keptMs += static_cast<int>(keep / frameBytes * 1000 / inRate);
+        m_rxBuffer.remove(0, drop);
     }
     // Build 600: qInfo -- lcAudio is filtered at warning level, the 599 line
     // never reached the log.
     qInfo().nospace().noquote() << "AudioEngine: after the transmit hold, queued silence dropped: "
-                      << inMs << " ms in, " << outMs << " ms out; the sound device holds "
+                      << inMs << " ms in, " << outMs << " ms out, " << keptMs
+                      << " ms kept (cushion " << cushionMs << " ms: receive blocks up to "
+                      << std::max(m_rxArrivalGapWinMaxMs, m_rxArrivalGapPrevMaxMs)
+                      << " ms apart); the sound device holds "
                       << m_rxPlaybackQueuedMs.load(std::memory_order_relaxed) << " ms (buffer "
                       << (m_audioSink ? m_audioSink->bufferSize() : 0) << " bytes"
                       << (m_audioSink && m_audioSink->exclusive()
