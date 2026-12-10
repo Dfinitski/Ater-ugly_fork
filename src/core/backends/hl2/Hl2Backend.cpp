@@ -5526,6 +5526,12 @@ void Hl2Backend::invalidateTxDspConfiguration()
 void Hl2Backend::disconnectRadio()
 {
     anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
+    // ANAN fork build 1032 (log 21:53, 1031: after "stop" the null RX output
+    // came back -- the radio speaker still "wanted" AetherRX -- and 15 s
+    // later the liveness watchdog restarted RX on the REAL card, held in
+    // exclusive mode with no radio, every 15 s). The radio's speaker goes
+    // with the session; the next connect sets it again (ananPushCodecMix).
+    anan::AnanCodecFeed::instance().setWanted(false);
     m_splits = {};   // build 470: the SPLIT VFOs end with the session
     retirePcmStreams();
     if (m_audioMixer) {   // build 373: the audio thread's stream ends with it

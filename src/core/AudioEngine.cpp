@@ -2286,7 +2286,10 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
     // the audio backend may have silently stopped (CoreAudio after
     // extended idle, or the radio stopped sending VITA-49 packets).
     // Restart the sink to re-acquire a fresh handle. (#1411)
+    // Build 1032: not for the null output (no card to re-acquire; restarting
+    // it opened the real card instead).
     if (m_lastAudioFeedTime.isValid()
+        && !rxSinkIsNull()
         && m_lastAudioFeedTime.elapsed() > kAudioLivenessTimeoutMs
         && m_rxBuffer.isEmpty()
         && m_rxPackets.empty()
