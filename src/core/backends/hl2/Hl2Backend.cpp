@@ -11045,6 +11045,9 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
         // transport's tone now made as WDSP's, Q = -sin), or, with Two Tone
         // chosen, the TXA two-tone instead of the carrier. Other modes keep
         // the carrier on the frequency.
+        // Build 1024 (operator, 09.12: "put the TUNE signal back on the
+        // filter's zero frequency"): the single carrier is on the tuned
+        // frequency again in every mode (offset 0); the two-tone stays.
         {
             const Receiver* txr = rx(m_txDdc);
             const QString mode = txr ? txr->mode.toUpper() : QString();
@@ -11054,13 +11057,10 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
                 setTxTestTone(0.0, 0.0, operation);   // the transport's carrier stays off
                 ananTuneTwoTone(true);
             } else {
-                const double offsetHz = usb ? 700.0 : (lsb ? -700.0 : 0.0);
-                setTxTestTone(offsetHz, kHl2CarrierAmplitude, operation);
+                setTxTestTone(0.0, kHl2CarrierAmplitude, operation);   // build 1024: on the frequency
             }
             qInfo() << "Hl2Backend: ANAN TUNE in" << mode << "->"
-                    << (m_tuneTwoToneActive ? "two-tone"
-                                            : (usb ? "carrier +700 Hz"
-                                                   : (lsb ? "carrier -700 Hz" : "carrier on the frequency")));
+                    << (m_tuneTwoToneActive ? "two-tone" : "carrier on the frequency");
         }
         m_toneFromTune = true;   // set AFTER: setTxTestTone clears the flag
         // ANAN-100D port: the protocol's tuner start bit, held for the TUNE.
