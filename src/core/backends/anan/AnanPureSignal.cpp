@@ -522,6 +522,9 @@ void AnanPureSignal::setEnabled(bool on)
 {
     if (on == m_s.enabled)
         return;
+    // Build 1029: the feedback was going into pscc when this was called (a
+    // transmission under way).
+    const bool feedingBefore = m_feedOk.load(std::memory_order_acquire);
     m_s.enabled = on;
     save();
     qCInfo(lcAnanPs) << "PureSignal" << (on ? "ON" : "off");
@@ -597,7 +600,34 @@ void AnanPureSignal::setEnabled(bool on)
         // compare the signal with and without the correction.
         pushTransport();
     }
-    updateFeedGate();
+    // ANAN fork build 1029 (operator, 09.12: "with 2 Tone on, PureSignal off
+    // and no duplex, extra distortion lines are sometimes seen"). OUR ERROR:
+    // WDSP carries out the reset (and with it switches the predistortion,
+    // iqc, off) only inside pscc. Switched off during a transmission, the
+    // gate below closed the feed at once, pscc ran no more, and the
+    // correction stayed applied with PureSignal "off" -- on this over and the
+    // next ones, until PS came on again; the TX panorama (the wire samples
+    // while PS is off) showed the predistortion's products. Now the feed
+    // stays open 200 ms more, so the reset goes through on the live
+    // feedback; then the gate is decided from the state of that moment.
+    if (!on && feedingBefore) {
+        qCInfo(lcAnanPs) << "PureSignal: switched off while transmitting -- feed kept 200 ms for the reset";
+        QTimer::singleShot(200, this, [this] {
+            updateFeedGate();
+            // Unkeyed within those 200 ms (the gate closed already): the
+            // zeros of the receive-side switch-off, so the reset runs anyway.
+            if (!m_s.enabled && !m_feedOk.load(std::memory_order_acquire)) {
+                const wdsp::TxaShared txaHold;   // see WdspTxaGuard.h
+                if (txaHold && m_channel >= 0) {
+                    std::vector<double> zero(2 * kBlock, 0.0);
+                    for (int i = 0; i < 7; ++i)
+                        pscc(m_channel, kBlock, zero.data(), zero.data());
+                }
+            }
+        });
+    } else {
+        updateFeedGate();
+    }
     emit statusChanged();
 }
 
