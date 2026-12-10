@@ -537,7 +537,52 @@ void AnanPureSignal::setEnabled(bool on)
             if (m_s.enabled)
                 control(1, m_s.mode == Mode::Single ? 1 : 0, m_s.mode == Mode::Auto ? 1 : 0, 0);
         });
+#if !AETHER_WDSP_PS_CLASSIC
+        // ANAN fork build 1026 (operator, 09.12: "PureSignal switched on
+        // while transmitting should bring the correction back at once -- kept
+        // per band"): switched on under a transmission, the band's kept
+        // correction is restored as soon as the engine's reset has gone
+        // through (the feed runs while keyed: 400 ms after it), not only once
+        // the transmission ends (correctionStoreTick). Auto learns on top of
+        // it, as after any restore.
+        QTimer::singleShot(500, this, [this] {
+            if (!m_s.enabled || !m_keyed || m_band.isEmpty() || m_channel < 0)
+                return;
+            const QString f = correctionFile(m_band);
+            if (!QFile::exists(f))
+                return;
+            if (restoreCorrectionAuto(f)) {
+                m_corrBand = m_band;
+                m_corrUnsaved = false;
+                m_restoreKey = QStringLiteral("%1|%2|%3").arg(m_band).arg(m_s.feedbackAdc).arg(m_channelGen);
+                qCInfo(lcAnanPs).nospace() << "PureSignal: switched on while transmitting, kept correction of "
+                                           << m_band << " restored (" << f << ")";
+            }
+        });
+#endif
     } else {
+#if !AETHER_WDSP_PS_CLASSIC
+        // Build 1026: switched off, a correction in force that is not in its
+        // band's file yet (a calibration newer than the last save) is saved
+        // first, so switching off and on again -- to compare -- gives it back.
+        if (m_info[14] == 1 && !m_band.isEmpty()) {
+            const bool newCal = m_calSeen >= 0 && m_info[5] != m_calSeen && !m_restoreAutoPending;
+            if (m_corrUnsaved || newCal) {
+                const QString band = (m_corrUnsaved && !m_corrBand.isEmpty()) ? m_corrBand : m_band;
+                QDir().mkpath(correctionFolder());
+                const QString f = correctionFile(band);
+                if (saveCorrection(QDir::toNativeSeparators(f))) {
+                    m_corrUnsaved = false;
+                    m_corrSavedMs = nowMs();
+                    m_corrBand = band;
+                    if (newCal)
+                        m_calSeen = m_info[5];
+                    qCInfo(lcAnanPs).nospace() << "PureSignal: switched off, correction of " << band
+                                               << " saved (" << f << ")";
+                }
+            }
+        }
+#endif
         control(1, 0, 0, 0);
         // The reset only takes effect while pscc runs (deskHPSDR): feed a few
         // blocks of zeros when nothing else is feeding.
