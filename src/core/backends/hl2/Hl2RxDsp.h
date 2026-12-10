@@ -936,7 +936,10 @@ private:
     bool m_overDropSeen{false};     // the blanked zeros reached the output
     // ANAN fork build 1038: the fade-out of the receive audio at the host's
     // key-down (see processIq's output mute).
-    static constexpr int kKeyFadeMs = 10;
+    // Build 1039 (operator: "too long, it must be the same as at the change
+    // to receive"): 5 ms. The resume fade-in is 10 ms; a decay is heard
+    // longer than a rise of the same length (the ear's forward masking).
+    static constexpr int kKeyFadeMs = 5;
     bool m_outWasInOver{false};
     bool m_keyFadeActive{false};
     std::size_t m_keyFadeDone{0};

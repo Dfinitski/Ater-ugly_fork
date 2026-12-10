@@ -252,8 +252,9 @@ private:
     std::size_t m_resumeFadeDone = 0;   // frames of the fade already applied
     std::vector<float> m_fadeBuf;       // mixer thread
     // ANAN fork build 1037: the receive audio fades out at key-down over this
-    // (10 ms at 24 kHz, as the fade-in), from the first block of the hold.
-    static constexpr std::size_t kMuteFadeFrames = 240;
+    // (build 1039: 5 ms at 24 kHz, as Hl2RxDsp::kKeyFadeMs), from the first
+    // block of the hold.
+    static constexpr std::size_t kMuteFadeFrames = 120;
     bool m_mutePrevMuted = false;       // mixer thread: the hold already began
 
     // Diagnostics: one log line every 5 s. "longest gap" is the longest time
