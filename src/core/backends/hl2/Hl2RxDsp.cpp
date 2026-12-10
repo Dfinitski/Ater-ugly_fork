@@ -1660,8 +1660,56 @@ void Hl2RxDsp::processIqBlock(const std::vector<std::complex<float>>& iq, bool d
         }
         if (!inOver)
             m_overWatch = false;
+        // ANAN fork build 1038 (operator, 09.12, build 1037: "the fade-out
+        // does not work"; the 1037 log: the engine saw silence before the
+        // interlock -- this output mute cuts first, the mixer's fade gets
+        // zeros). The receive audio fades out here at the host's key-down
+        // over kKeyFadeMs, raised cosine, then the mute -- the mirror of the
+        // fade-in after the over. What leaves the chain at that moment is
+        // still from before the over (its filters delay the IQ; the host
+        // keys before the radio does). Not at the radio's own PTT edge
+        // (pressBlank: our transmitter can already be in it), and a block
+        // more than 6 dB above the last block before the over ends the fade
+        // at once (the transmitter in it after all).
+        std::size_t keepFrames = 0;
+        if (inOver && !m_outWasInOver) {
+            m_keyFadeDone = 0;
+            m_keyFadeTotal = static_cast<std::size_t>(
+                std::max(1, m_config.audioSampleRateHz * kKeyFadeMs / 1000));
+            m_keyFadeActive = !m_pressHold && m_pressBlankFrames == 0
+                              && m_lastOpenOutPk > 0.0f;
+            qCInfo(lcHl2RxDsp).noquote() << (m_keyFadeActive
+                ? QStringLiteral("RX audio at the key: fading out over %1 ms").arg(kKeyFadeMs)
+                : QStringLiteral("RX audio at the key: cut (the radio's own PTT edge, or silence before)"));
+        }
+        if (inOver && m_keyFadeActive) {
+            if (outPk > 2.0f * m_lastOpenOutPk) {
+                m_keyFadeActive = false;
+                qCInfo(lcHl2RxDsp).noquote()
+                    << QStringLiteral("RX audio at the key: fade cut after %1 frames, a block %2 dB above the last before the over")
+                           .arg(m_keyFadeDone)
+                           .arg(20.0 * std::log10(outPk / m_lastOpenOutPk), 0, 'f', 1);
+            } else {
+                constexpr float kPi = 3.14159265f;
+                for (std::size_t k = 0; k < outN && m_keyFadeDone < m_keyFadeTotal; ++k) {
+                    const float x = static_cast<float>(m_keyFadeDone)
+                                    / static_cast<float>(m_keyFadeTotal);
+                    const float g = 0.5f + 0.5f * std::cos(kPi * x);
+                    m_stereo[2 * k] *= g;
+                    m_stereo[2 * k + 1] *= g;
+                    ++m_keyFadeDone;
+                    keepFrames = k + 1;
+                }
+                if (m_keyFadeDone >= m_keyFadeTotal)
+                    m_keyFadeActive = false;
+            }
+        }
+        if (!inOver)
+            m_lastOpenOutPk = outPk;
+        m_outWasInOver = inOver;
         if (inOver) {
-            std::fill(m_stereo.begin(), m_stereo.end(), 0.0f);   // the output mute only
+            std::fill(m_stereo.begin() + static_cast<std::ptrdiff_t>(2 * keepFrames),
+                      m_stereo.end(), 0.0f);   // the output mute only (1038: after the fade)
             // Build 583: counts down from the AGC release (the unkey), also
             // while the host's mute still holds -- that time is credited.
             if (!m_agcTxHeld && m_pressBlankFrames == 0) {

@@ -934,6 +934,14 @@ private:
     bool m_overWatch{false};        // the unkey's guard is running
     float m_overOutPkMax{0.0f};     // loudest output block held since the unkey
     bool m_overDropSeen{false};     // the blanked zeros reached the output
+    // ANAN fork build 1038: the fade-out of the receive audio at the host's
+    // key-down (see processIq's output mute).
+    static constexpr int kKeyFadeMs = 10;
+    bool m_outWasInOver{false};
+    bool m_keyFadeActive{false};
+    std::size_t m_keyFadeDone{0};
+    std::size_t m_keyFadeTotal{1};
+    float m_lastOpenOutPk{0.0f};    // the output's peak, last block before the over
     double m_lastOverTailMs{-1.0};
     std::atomic<bool> m_sMeterPeak {true};
     std::atomic<std::uint64_t> m_unsettled {0};   // build 335: see unsettledBins()
