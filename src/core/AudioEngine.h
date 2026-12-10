@@ -1386,6 +1386,18 @@ private:
     qint64 m_rxArrivalWinStartMs{0};
     qint64 m_rxArrivalGapWinMaxMs{0};
     qint64 m_rxArrivalGapPrevMaxMs{0};
+    // ANAN fork build 1031: the PC card's queue held on a small target --
+    // its own clock matched to the receiver's by a slight rate change.
+    int pcOutputTargetMs() const;
+    QByteArray takeRxOutputRateMatched(qsizetype maxOutFrames);
+    void updatePcRateMatch(qsizetype levelFrames);
+    double m_pcMatchRatio{1.0};
+    double m_pcMatchPos{1.0};
+    float m_pcMatchPrevL{0.0f};
+    float m_pcMatchPrevR{0.0f};
+    qsizetype m_pcLevelMinFrames{-1};
+    qint64 m_pcLevelWinStartMs{0};
+    qint64 m_pcMatchLogMs{0};
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

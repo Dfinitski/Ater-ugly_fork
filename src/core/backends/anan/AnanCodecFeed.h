@@ -76,6 +76,18 @@ public:
     // (before, it stopped at the end of the take with a step to zero).
     static constexpr std::size_t kTargetFrames = 1440;   // 30 ms prime (build 1027; was 720, 15 ms)
     static constexpr std::size_t kFadeInFrames = 240;    // 5 ms after a (re)prime (build 1027)
+    // ANAN fork build 1031 (operator, 09.12: "a shorter reaction time is
+    // always welcome -- do everything possible for it"). With both ends on
+    // the radio's clock (1028) the prime only has to bridge the receive
+    // blocks' rhythm: AudioEngine sets it from the longest gap between them
+    // (gap + 10 ms, 15..60 ms; the ANAN's ~3 ms blocks: about 20 ms).
+    // kTargetFrames stays the start value.
+    void setPrimeMs(int ms)
+    {
+        const int c = std::clamp(ms, 15, 60);
+        m_primeFrames.store(static_cast<std::size_t>(c) * kRate / 1000, std::memory_order_relaxed);
+    }
+    std::size_t primeFrames() const { return m_primeFrames.load(std::memory_order_relaxed); }
     static constexpr std::size_t kHighFrames = 4800;     // 100 ms: trim back to the target
     static constexpr std::size_t kMaxFrames = 24000;     // 500 ms cap
 
@@ -100,7 +112,8 @@ public:
         // the prime -- only when ALL of it is silent, so no audio is lost.
         // (2 * kTargetFrames floats = kTargetFrames frames: the prime, 30 ms
         // since build 1027.)
-        if (loudIn && !m_lastPushLoud && m_fifo.size() > 2 * kTargetFrames) {
+        const std::size_t prime = primeFrames();   // build 1031
+        if (loudIn && !m_lastPushLoud && m_fifo.size() > 2 * prime) {
             bool silent = true;
             for (float v : m_fifo) {
                 if (std::abs(v) > AnanLatencyMarks::kSilent) {
@@ -109,7 +122,7 @@ public:
                 }
             }
             if (silent) {
-                const std::size_t drop = m_fifo.size() - 2 * kTargetFrames;
+                const std::size_t drop = m_fifo.size() - 2 * prime;
                 m_fifo.erase(m_fifo.begin(), m_fifo.begin() + static_cast<std::ptrdiff_t>(drop));
                 m_silenceDrops.fetch_add(1, std::memory_order_relaxed);
                 m_silenceDroppedFrames.store(static_cast<unsigned>(drop / 2), std::memory_order_relaxed);
@@ -159,8 +172,9 @@ public:
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         std::size_t have = m_fifo.size() / 2;
+        const std::size_t prime = primeFrames();   // build 1031
         if (!m_primed) {
-            if (have < kTargetFrames) {
+            if (have < prime) {
                 // Build 1027: the underrun's fade-out goes on (silence once it
                 // has died away).
                 for (std::size_t k = 0; k < frames; ++k) {
@@ -177,7 +191,7 @@ public:
             m_fadeInLeft = kFadeInFrames;   // build 1027: no step into the sound
         }
         if (have > kHighFrames + frames) {   // a backlog after a stall: back to the target
-            const std::size_t drop = have - kTargetFrames;
+            const std::size_t drop = have - prime;
             m_fifo.erase(m_fifo.begin(), m_fifo.begin() + static_cast<std::ptrdiff_t>(2 * drop));
             have -= drop;
             m_trims.fetch_add(1, std::memory_order_relaxed);
@@ -269,6 +283,7 @@ private:
     std::size_t m_blankIn = 0;
     bool m_primed = false;
     std::size_t m_fadeInLeft = 0;   // build 1027: frames of fade-in still to apply
+    std::atomic<std::size_t> m_primeFrames{kTargetFrames};   // build 1031
     float m_tailL = 0.0f, m_tailR = 0.0f;   // build 1027: an underrun's fade-out, carried on
     std::atomic<bool> m_wanted{false};
     std::atomic<long long> m_lastPush{0};
