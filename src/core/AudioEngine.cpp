@@ -5890,17 +5890,41 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
             m_rxTxHoldFrames += hn / 2;
         }
     }
-    const bool bypassRxChainForTx =
-        (m_radioTransmitting && !externalSource) || overHoldBypass;
+    // ANAN fork build 1037: keyed, the main source's processing goes on
+    // until the receive audio has stopped -- the first block of digital
+    // silence (the hold), at most kRxTxFreezeWaitMs -- so the fade-out the
+    // mixer puts on its last block (build 1037) goes through the NR and the
+    // chain as the sound before it did, and what they then hold is faded.
+    bool keyedBypass = m_radioTransmitting && !externalSource;
+    if (mainRxSource && keyedBypass && !m_rxChainWasBypassedForTx) {
+        const auto* ks = reinterpret_cast<const float*>(pcm.constData());
+        const int kn = pcm.size() / static_cast<int>(sizeof(float));
+        bool sound = false;
+        for (int i = 0; i < kn; ++i) {
+            if (ks[i] != 0.0f) {
+                sound = true;
+                break;
+            }
+        }
+        const qsizetype waitCap = static_cast<qsizetype>(std::max(8000, m_rxProducerRate.load()))
+            * kRxTxFreezeWaitMs / 1000;
+        if (sound && m_rxTxFreezeWaitFrames < waitCap) {
+            keyedBypass = false;
+            m_rxTxFreezeWaitFrames += kn / 2;
+        }
+    }
+    const bool bypassRxChainForTx = keyedBypass || overHoldBypass;
     if (mainRxSource) {
         if (bypassRxChainForTx && !m_rxChainWasBypassedForTx) {
             flushRxChainBeforeTxBypass();
             m_rxNrResumeGate = false;
         }
-        if (m_radioTransmitting) {
+        if (m_radioTransmitting && bypassRxChainForTx) {
             m_rxTxHoldActive = true;
             m_rxTxHoldFrames = 0;
         }
+        if (!m_radioTransmitting)
+            m_rxTxFreezeWaitFrames = 0;
         m_rxChainWasBypassedForTx = bypassRxChainForTx;
     }
 
@@ -6341,8 +6365,10 @@ void AudioEngine::flushRxChainBeforeTxBypass()
     if (flagged) {
         qInfo().noquote() << QStringLiteral(
             "AudioEngine: into TX, AetherRX chain played out on silence with its "
-            "level automatics frozen: %1 ms, quiet at %2 ms (last sound %3 dBFS)")
-            .arg(toMs(fed)).arg(toMs(fed - quiet)).arg(last);
+            "level automatics frozen: %1 ms, quiet at %2 ms (last sound %3 dBFS); "
+            "frozen %4 ms of sound after the key")
+            .arg(toMs(fed)).arg(toMs(fed - quiet)).arg(last)
+            .arg(toMs(m_rxTxFreezeWaitFrames));
     } else {
         qWarning().noquote() << QStringLiteral(
             "AudioEngine: into TX, AetherRX chain NOT quiet after %1 ms of "

@@ -652,6 +652,8 @@ void Hl2AudioMixer::mixIn(int receiver, const std::vector<float>& pcm, const Par
 
     const bool muted = m_muted.load(std::memory_order_acquire);
     diag(pcm, muted);
+    if (!muted)
+        m_mutePrevMuted = false;   // build 1037
     // The hold is a GAP in the output, not zeros (the engine's capture and
     // the unkey timing rely on that), and blocks in flight at key-down are
     // dropped.
@@ -674,9 +676,42 @@ void Hl2AudioMixer::mixIn(int receiver, const std::vector<float>& pcm, const Par
         // ms; after its last one the receiver's silence takes over at once,
         // so the device does not run dry at the end of a monitored over.
         const bool monitorPlaying = m_passClock.isValid() && m_passClock.elapsed() < 40;
+        // ANAN fork build 1037 (operator, 09.12: "a shaping on the fade-out
+        // too, the difference is very audible"): the receive audio stopped
+        // dead at key-down. The block that arrives as the hold begins is
+        // still from before the over (the receiver's output lags its IQ, and
+        // the host keys before the radio does): it is played faded out over
+        // kMuteFadeFrames, raised cosine, then silence -- the mirror of the
+        // resume fade-in -- to the computer and to the radio's codec. A block
+        // the receiver DSP already held (the radio's own PTT, where our
+        // transmitter can be in it) comes as zeros and stays zeros.
+        bool fadeSound = false;
+        if (receiver == first && !m_mutePrevMuted) {
+            m_mutePrevMuted = true;
+            const std::size_t frames = pcm.size() / 2;
+            if (!monitorPlaying && frames > 0) {
+                const float gain = p.gain[static_cast<std::size_t>(receiver)];
+                const std::size_t n = std::min(frames, kMuteFadeFrames);
+                m_fadeBuf.assign(frames * 2, 0.0f);
+                for (std::size_t f = 0; f < n; ++f) {
+                    const float x = static_cast<float>(f) / static_cast<float>(n);
+                    const float g = gain * (0.5f + 0.5f * std::cos(3.14159265f * x));
+                    m_fadeBuf[2 * f] = pcm[2 * f] * g;
+                    m_fadeBuf[2 * f + 1] = pcm[2 * f + 1] * g;
+                    if (m_fadeBuf[2 * f] != 0.0f || m_fadeBuf[2 * f + 1] != 0.0f)
+                        fadeSound = true;
+                }
+            }
+        }
+        if (fadeSound && m_codecSink)
+            m_codecSink(m_fadeBuf);
         if (!monitorPlaying) {
             if (receiver == first && p.live && m_streaming && !pcm.empty()) {
                 QVector<float> silence(static_cast<qsizetype>(pcm.size() & ~std::size_t{1}), 0.0f);
+                if (fadeSound)   // build 1037: the fade-out instead of the first silence
+                    std::copy(m_fadeBuf.begin(),
+                              m_fadeBuf.begin() + static_cast<std::ptrdiff_t>(silence.size()),
+                              silence.begin());
                 if (const auto frame = m_producer.produce(std::move(silence))) {
                     if (m_outClock.isValid())
                         m_diagMaxGapMs = std::max(m_diagMaxGapMs, m_outClock.restart());

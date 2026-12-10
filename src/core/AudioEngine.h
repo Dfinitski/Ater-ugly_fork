@@ -1413,6 +1413,8 @@ private:
     static constexpr float kRxTxFlushQuietPeak = 1.0e-5f;   // -100 dBFS
     static constexpr int kRxNrFadeInMs = 5;
     static constexpr int kRxNrUnknownDelayMs = 100;
+    static constexpr int kRxTxFreezeWaitMs = 30;   // build 1037
+    qsizetype m_rxTxFreezeWaitFrames{0};   // build 1037: sound processed after the key
     bool m_rxTxHoldActive{false};     // keyed, or the over's hold not yet over
     qsizetype m_rxTxHoldFrames{0};    // hold frames kept out after the unkey
     bool m_rxNrResumeGate{false};     // the NR's pre-over content to silence
