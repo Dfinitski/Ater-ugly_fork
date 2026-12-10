@@ -30,6 +30,9 @@ public:
     ~MacNRFilter();
 
     bool isValid() const { return m_fftSetup != nullptr; }
+    // ANAN fork build 1036: what this filter holds from its input, in
+    // frames: the input and output queues and one FFT frame.
+    int delaySamples() const;
 
     // Process configured-rate stereo float32 PCM; returns same format, same byte count.
     QByteArray process(const QByteArray& pcmStereo);

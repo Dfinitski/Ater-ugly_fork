@@ -29,6 +29,8 @@ public:
     QByteArray process(const QByteArray& pcmStereo);
 
     bool isValid() const { return m_handles[0] != nullptr && m_handles[1] != nullptr; }
+    // ANAN fork build 1036: libspecbleach's latency, in samples.
+    int delaySamples() const;
     // Reset both noise profiles. Recreate on a new source or discontinuity to
     // also discard libspecbleach's internal overlap state.
     void reset();

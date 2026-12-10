@@ -79,6 +79,11 @@ public:
 
     // Audio thread — flush envelope + tone-filter state.
     void reset() noexcept;
+    // ANAN fork build 1036: while frozen, process() leaves the level
+    // automatics (envelope followers, gain state) as they are; the signal
+    // memories run on. Set around the playout before a transmit freeze
+    // (AudioEngine::flushRxChainBeforeTxBypass). Audio thread only.
+    void setAutomaticsFrozen(bool frozen) noexcept { m_automaticsFrozen = frozen; }
 
     // UI thread — read-only snapshots.
     float inputPeakDb() const noexcept;
@@ -139,6 +144,7 @@ private:
     // Audio-thread state.
     uint64_t m_lastVersion{0};
     float    m_envLin{0.0f};          // input peak envelope, linear
+    bool     m_automaticsFrozen{false};   // build 1036
     // One-pole tilt state (tone filter) per channel.  Implemented as
     // a simple HP/LP blend driven by m_cached.tone — positive tone
     // brightens, negative darkens before the shaper.

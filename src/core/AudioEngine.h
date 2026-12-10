@@ -1400,19 +1400,26 @@ private:
     qint64 m_pcMatchLogMs{0};
     qsizetype m_pcExcessFrames{0};   // build 1033: excess silence the drain may drop at once
     bool m_rxChainWasBypassedForTx{false};   // build 1034: the main source's chain, last block
-    // ANAN fork build 1035: before the main source's receive processing
-    // (NR of any kind, the AetherRX chain) is frozen for an over, it is
-    // played out on silence, the output discarded, until its output has
-    // been silent for kRxTxFlushQuietMs -- the end-of-playout flag. Then
-    // nothing from before the over is left in it to play after the over,
-    // whatever is switched into it. Audio thread only.
-    void flushRxProcessingBeforeTxBypass();
+    // ANAN fork build 1036: the over on the main source. Its level
+    // automatics stay as they were before the over; what the processing held
+    // from before it is not played after it (see processMixedRxAudioData()).
+    // Audio thread only.
+    void flushRxChainBeforeTxBypass();
+    int rxNrDelayFrames(RxDspSource source, ExternalRxAudioSourceState* externalSource);
+    void armRxNrResumeGate();
+    void applyRxNrResumeGate(QByteArray& stereo);
     static constexpr int kRxTxFlushQuietMs = 50;
     static constexpr int kRxTxFlushCapMs = 1000;
     static constexpr float kRxTxFlushQuietPeak = 1.0e-5f;   // -100 dBFS
-    bool m_rxTxFlushActive{false};      // a flush block is going through
-    float m_rxTxFlushPeak{0.0f};        // that block's peak out of the chain
-    qsizetype m_rxTxFlushOutFrames{0};  // its frames out of the chain
+    static constexpr int kRxNrFadeInMs = 5;
+    static constexpr int kRxNrUnknownDelayMs = 100;
+    bool m_rxTxHoldActive{false};     // keyed, or the over's hold not yet over
+    qsizetype m_rxTxHoldFrames{0};    // hold frames kept out after the unkey
+    bool m_rxNrResumeGate{false};     // the NR's pre-over content to silence
+    bool m_rxNrDelayUnknown{false};
+    int m_rxNrStaleFrames{0};
+    int m_rxNrFadeTotal{1};
+    int m_rxNrFadeLeft{0};
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

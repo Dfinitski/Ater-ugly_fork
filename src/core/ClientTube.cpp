@@ -240,7 +240,8 @@ void ClientTube::process(float* interleaved, int frames, int channels) noexcept
 
         // Envelope follower for dynamic drive.
         const float alpha = (inAbs > m_envLin) ? attackCoeff : releaseCoeff;
-        m_envLin += alpha * (inAbs - m_envLin);
+        if (!m_automaticsFrozen)   // build 1036
+            m_envLin += alpha * (inAbs - m_envLin);
 
         // Effective drive: baseDrive * (1 + envAmount * envLin).
         //   envAmount = 0        → static drive (no modulation)

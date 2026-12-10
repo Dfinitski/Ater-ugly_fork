@@ -65,6 +65,11 @@ public:
 
     // Audio thread — flush envelope/hold state (e.g. on TX start).
     void reset() noexcept;
+    // ANAN fork build 1036: while frozen, process() leaves the level
+    // automatics (envelope followers, gain state) as they are; the signal
+    // memories run on. Set around the playout before a transmit freeze
+    // (AudioEngine::flushRxChainBeforeTxBypass). Audio thread only.
+    void setAutomaticsFrozen(bool frozen) noexcept { m_automaticsFrozen = frozen; }
 
     // UI thread — read-only snapshots of the latest detector state.
     float inputPeakDb() const noexcept;
@@ -125,6 +130,7 @@ private:
     // Audio-thread state — accessed only from process().
     uint64_t m_lastVersion{0};
     float    m_envLin{0.0f};          // peak envelope (linear)
+    bool     m_automaticsFrozen{false};   // build 1036
     float    m_currentGainDb{0.0f};   // the gain currently being applied (≤ 0)
     int      m_holdCountdown{0};      // samples remaining in hold phase
     bool     m_isOpen{false};         // Schmitt-trigger state — above-threshold latch

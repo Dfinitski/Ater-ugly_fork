@@ -145,6 +145,9 @@ public:
     float post2DecaySeconds() const  { return m_post2Decay.load(); }
 
     int fftSize() const { return m_fftSize; }
+    // ANAN fork build 1036: input-to-output delay in samples -- the one frame
+    // of latency padding the overlap-add queue starts with.
+    int delaySamples() const { return m_fftSize; }
 
     // Highest bin the post-processing stage touches, for the current geometry.
     // Exposed so a test can pin the Hz-to-bin conversion the port turns on.

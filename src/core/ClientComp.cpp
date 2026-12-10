@@ -296,7 +296,8 @@ void ClientComp::process(float* interleaved, int frames, int channels) noexcept
         float gainLin = 1.0f;
         if (enabled) {
             const float alpha = (inAbs > m_envLin) ? attackCoeff : releaseCoeff;
-            m_envLin += alpha * (inAbs - m_envLin);
+            if (!m_automaticsFrozen)   // build 1036
+                m_envLin += alpha * (inAbs - m_envLin);
             const float envDb = linToDb(std::max(m_envLin, 1e-6f));
             const float gainDb = staticCurveGainDb(envDb);
             if (gainDb < worstGrDb) worstGrDb = gainDb;
@@ -320,7 +321,8 @@ void ClientComp::process(float* interleaved, int frames, int channels) noexcept
             const float over   = maxAbs / std::max(limCeiling, 1e-6f);
             const float target = std::max(1.0f, over);
             const float lc = (target > m_limEnvLin) ? limAttack : limRelease;
-            m_limEnvLin += lc * (target - m_limEnvLin);
+            if (!m_automaticsFrozen)   // build 1036
+                m_limEnvLin += lc * (target - m_limEnvLin);
             // Threshold slightly above 1.0 — the envelope decays
             // asymptotically toward 1.0 in float and never quite
             // reaches it, so a strict `> 1.0f` check would latch the

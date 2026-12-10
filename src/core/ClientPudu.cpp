@@ -289,7 +289,8 @@ void ClientPudu::process(float* interleaved, int frames, int channels) noexcept
             : lpfSideL;
         const float lpAbs = std::max(std::fabs(lpfSideL), std::fabs(lpfSideR));
         const float alpha = (lpAbs > m_lfEnvLin) ? envAttack : envRelease;
-        m_lfEnvLin += alpha * (lpAbs - m_lfEnvLin);
+        if (!m_automaticsFrozen)   // build 1036
+            m_lfEnvLin += alpha * (lpAbs - m_lfEnvLin);
 
         // LF wet per mode. Aphex Big Bottom: LPF -> drive-scaled soft saturation with an
         // inverted-envelope dynamic boost (quiet lows get more harmonics). Behringer

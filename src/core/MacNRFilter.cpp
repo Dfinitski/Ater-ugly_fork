@@ -319,6 +319,11 @@ QByteArray MacNRFilter::process(const QByteArray& pcmStereo)
     return out;
 }
 
+int MacNRFilter::delaySamples() const
+{
+    return static_cast<int>(m_inAccumL.size() + m_outAccumL.size()) + m_fftSize;
+}
+
 } // namespace AetherSDR
 
 #endif // __APPLE__

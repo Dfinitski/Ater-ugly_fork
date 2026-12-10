@@ -158,6 +158,11 @@ void SpecbleachFilter::setNoiseEstimationMethod(int m) { m_noiseMethod = std::cl
 void SpecbleachFilter::setMaskingDepth(float v)        { m_maskingDepth = std::clamp(v, 0.0f, 1.0f); m_paramsDirty = true; }
 void SpecbleachFilter::setSuppressionStrength(float v) { m_suppression = std::clamp(v, 0.0f, 1.0f); m_paramsDirty = true; }
 
+int SpecbleachFilter::delaySamples() const
+{
+    return m_handles[0] ? static_cast<int>(specbleach_get_latency(m_handles[0])) : 0;
+}
+
 } // namespace AetherSDR
 
 #endif // HAVE_SPECBLEACH

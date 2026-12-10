@@ -312,4 +312,21 @@ int RNNoiseFilter::process48kStereo(
     return stereoFrames;
 }
 
+int RNNoiseFilter::delaySamples() const
+{
+    // ANAN fork build 1036: the output queue, the partial 48 kHz frame,
+    // RNNoise's own frame (its analysis overlap) and the resamplers' group
+    // delay.
+    const int ioRate = m_rateDomain == RateDomain::Legacy24k ? 24000 : 48000;
+    int frames = static_cast<int>(m_outAccum.size() / static_cast<int>(2 * sizeof(float)));
+    frames += static_cast<int>(m_inAccum[0].size() / static_cast<int>(sizeof(float)))
+        * ioRate / 48000;
+    frames += FRAME_SIZE * ioRate / 48000;
+    if (m_up[0])
+        frames += m_up[0]->groupDelayInputFrames();
+    if (m_down[0])
+        frames += m_down[0]->groupDelayInputFrames() * ioRate / 48000;
+    return frames;
+}
+
 } // namespace AetherSDR

@@ -5853,22 +5853,54 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // also keeps every stage in this call on the same side of a mid-packet
     // interlock flip.
     //
-    // ANAN fork build 1035: a flush block (flushRxProcessingBeforeTxBypass)
-    // always goes through the processing, never bypassed.
+    // ANAN fork build 1036 (operator, 09.12: "at the over the levels change
+    // abruptly, the level automatics of every stage in the chain must be
+    // frozen"; and build 1034's "a bit of the old sound playing out, then a
+    // pause, and then the noise"). On the main source:
+    //  - at the entry into the bypass, the AetherRX chain is played out on
+    //    silence with its level automatics frozen, until its output is quiet
+    //    (the end-of-playout flag; flushRxChainBeforeTxBypass): it then holds
+    //    only silence and its envelopes and gains are those from before the
+    //    over;
+    //  - the bypass lasts past the interlock's release until the first block
+    //    that carries sound: the over's hold silence reaches neither the NR
+    //    nor the chain (it passes through as it is);
+    //  - then what the NR held from before the over comes out first: that
+    //    many frames (its declared delay) are silenced, then a 5 ms fade-in
+    //    (applyRxNrResumeGate).
+    // Build 1035's playout of the whole processing on silence is gone: it
+    // let the automatics see that silence.
+    const bool mainRxSource = !externalSource && source == RxDspSource::Main;
+    bool overHoldBypass = false;
+    if (mainRxSource && m_rxTxHoldActive && !m_radioTransmitting) {
+        const auto* hs = reinterpret_cast<const float*>(pcm.constData());
+        const int hn = pcm.size() / static_cast<int>(sizeof(float));
+        bool sound = false;
+        for (int i = 0; i < hn; ++i) {
+            if (hs[i] != 0.0f) {
+                sound = true;
+                break;
+            }
+        }
+        if (sound) {
+            m_rxTxHoldActive = false;
+            armRxNrResumeGate();
+        } else {
+            overHoldBypass = true;
+            m_rxTxHoldFrames += hn / 2;
+        }
+    }
     const bool bypassRxChainForTx =
-        m_radioTransmitting && !externalSource && !m_rxTxFlushActive;
-    // ANAN fork build 1035 (operator, 09.12: "I seem to hear a bit of the
-    // old sound playing out, then a pause, and then the noise"). The bypass
-    // froze the processing through the over with what it held of the sound
-    // BEFORE the over (the NR's frames, the gate's look-ahead, the filter
-    // memories), and unkeyed it played that out first. At the main source's
-    // entry into the bypass, the processing is now played out on silence
-    // first, until its output is silent (the end-of-playout flag); frozen,
-    // it then holds only silence. This does not depend on which stages are
-    // switched in (build 1034's per-stage resets are gone).
-    if (!externalSource && source == RxDspSource::Main && !m_rxTxFlushActive) {
-        if (bypassRxChainForTx && !m_rxChainWasBypassedForTx)
-            flushRxProcessingBeforeTxBypass();
+        (m_radioTransmitting && !externalSource) || overHoldBypass;
+    if (mainRxSource) {
+        if (bypassRxChainForTx && !m_rxChainWasBypassedForTx) {
+            flushRxChainBeforeTxBypass();
+            m_rxNrResumeGate = false;
+        }
+        if (m_radioTransmitting) {
+            m_rxTxHoldActive = true;
+            m_rxTxHoldFrames = 0;
+        }
         m_rxChainWasBypassedForTx = bypassRxChainForTx;
     }
 
@@ -5882,7 +5914,7 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // Channels is 2 because every caller hands this function whole interleaved
     // stereo frames at the producer rate; see the drain loops in
     // drainRxAudio() and the frame alignment in the feed paths.
-    if (m_audioDevice->isOpen() && !txPresentationGated && !m_rxTxFlushActive) {
+    if (m_audioDevice->isOpen() && !txPresentationGated) {
         emit receivePresentationPreDspAudioReady(
             source == RxDspSource::KiwiSdr ? QStringLiteral("kiwi")
                                            : QStringLiteral("flex"),
@@ -5939,19 +5971,6 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
         const QByteArray* stageSource = runRxChain(
             m_rxChainPacked.load(std::memory_order_acquire), data, chainModules,
             m_rxChainScratch, bypassRxChainForTx, &postEqSource);
-
-        // ANAN fork build 1035: a flush block stops here -- its peak out of
-        // the chain is measured and nothing is played, shown or fed on.
-        if (m_rxTxFlushActive) {
-            const auto* fs = reinterpret_cast<const float*>(stageSource->constData());
-            const int fn = stageSource->size() / static_cast<int>(sizeof(float));
-            float fpk = 0.0f;
-            for (int i = 0; i < fn; ++i)
-                fpk = std::max(fpk, std::abs(fs[i]));
-            m_rxTxFlushPeak = std::max(m_rxTxFlushPeak, fpk);
-            m_rxTxFlushOutFrames += fn / 2;
-            return;
-        }
 
         // Tap post-EQ audio into the ring buffer for the editor's FFT
         // analyzer. Runs whether EQ is active or bypassed — the tap shows the
@@ -6100,7 +6119,7 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
                                      txPresentationGated, &writeAudio](
                                         const QByteArray& data) {
         writeAudio(data, applyKiwiOutputPan);
-        if (!txPresentationGated && !m_rxTxFlushActive) {
+        if (!txPresentationGated) {
             emit levelChanged(computeRMS(data));
         }
     };
@@ -6109,16 +6128,25 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // external sources run their own filter instances). A block too quiet to divide
     // by reports the previous gain. Overlap-add methods (NR2) emit delayed audio, so
     // the meter twitches for a block or two on onsets; accepted for a meter.
-    const bool publishNrGain = (source == RxDspSource::Main) && !externalSource
-        && !m_rxTxFlushActive;   // build 1035: not from a flush block
+    const bool publishNrGain = (source == RxDspSource::Main) && !externalSource;
     // Computed on first use, not up front: the idle path below never reads it,
     // and for an operator running no NR at all that was a full-buffer RMS pass
     // on the audio thread for every block, thrown away.
     float preNrRms = -1.0f;
-    const auto writeNrAudioAndLevel = [this, publishNrGain, &preNrRms, &pcm,
-                                       &writeAudioAndLevel](
-                                          const QByteArray& processed) {
-        if (publishNrGain) {
+    const auto writeNrAudioAndLevel = [this, publishNrGain, mainRxSource,
+                                       &preNrRms, &pcm, &writeAudioAndLevel](
+                                          const QByteArray& nrOut) {
+        // ANAN fork build 1036: the NR's content from before the over,
+        // silenced, then faded in (see armRxNrResumeGate()).
+        QByteArray gated;
+        bool gatedBlock = false;
+        if (mainRxSource && m_rxNrResumeGate) {
+            gated = nrOut;
+            applyRxNrResumeGate(gated);
+            gatedBlock = true;
+        }
+        const QByteArray& processed = gatedBlock ? gated : nrOut;
+        if (publishNrGain && !gatedBlock) {
             if (preNrRms < 0.0f) preNrRms = computeRMS(pcm);
             if (preNrRms > 1.0e-6f) {
                 const float gain =
@@ -6134,8 +6162,12 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // The chain is running dry: no method engaged, or bypassed for TX. Say so
     // rather than publishing a gain of 1.0, which a strip cannot tell apart
     // from a method that is passing everything through.
-    const auto writeAudioNrIdle = [this, publishNrGain, &writeAudioAndLevel](
+    const auto writeAudioNrIdle = [this, publishNrGain, mainRxSource,
+                                   bypassRxChainForTx, &writeAudioAndLevel](
                                       const QByteArray& data) {
+        // ANAN fork build 1036: no NR at the resume, nothing of it to silence.
+        if (mainRxSource && !bypassRxChainForTx)
+            m_rxNrResumeGate = false;
         // Build 590: with the radio's NR2 on, its reading (setExternalNr2Gain)
         // is published here, on the audio path, instead of "idle".
         if (publishNrGain && rxOwnNrEnabled()) {   // build 591: any of the three
@@ -6239,18 +6271,21 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     }
 }
 
-void AudioEngine::flushRxProcessingBeforeTxBypass()
+void AudioEngine::flushRxChainBeforeTxBypass()
 {
-    // ANAN fork build 1035. Called on the audio thread at the main source's
-    // entry into the TX bypass, before that block. Silence goes through the
-    // whole receive processing (the NR switched in, the AetherRX chain) in
-    // 10 ms blocks, its output discarded, until what comes out has been
-    // silent for kRxTxFlushQuietMs: the end-of-playout flag. The quiet run
-    // also covers a stage that holds sound without letting it out (a closed
-    // gate's look-ahead): 50 ms of silence in has pushed it through. Capped
-    // at kRxTxFlushCapMs; with no output at all after 300 ms (an NR still
-    // preparing, no device) it stops early.
-    if (!m_audioDevice || !m_audioDevice->isOpen())
+    // ANAN fork build 1036. Audio thread, at the main source's entry into the
+    // TX bypass, before that block. The AetherRX chain (the operator's order)
+    // is played out on silence in 10 ms blocks with the level automatics of
+    // its stages frozen (gate, compressor and limiter, tube, PUDU; the EQ has
+    // none), its output discarded, until what comes out has been quiet for
+    // kRxTxFlushQuietMs: the end-of-playout flag. The quiet run also pushes
+    // through a stage that holds sound without letting it out (the gate's
+    // look-ahead). Capped at kRxTxFlushCapMs. The NR before the chain is not
+    // run: it stays frozen as it is, and what it holds is silenced at the
+    // resume by its declared delay (armRxNrResumeGate()).
+    std::lock_guard<std::recursive_mutex> dspLock(m_dspMutex);
+    if (!m_clientEqRx || !m_clientGateRx || !m_clientCompRx || !m_clientTubeRx
+        || !m_clientPuduRx)
         return;
     const int rate = std::max(8000, m_rxProducerRate.load());
     const int blockFrames = rate / 100;
@@ -6258,57 +6293,164 @@ void AudioEngine::flushRxProcessingBeforeTxBypass()
         static_cast<qsizetype>(blockFrames) * 2 * static_cast<qsizetype>(sizeof(float)), '\0');
     const qsizetype quietNeeded = static_cast<qsizetype>(rate) * kRxTxFlushQuietMs / 1000;
     const qsizetype capFrames = static_cast<qsizetype>(rate) * kRxTxFlushCapMs / 1000;
-    const qsizetype noOutputFrames = static_cast<qsizetype>(rate) * 300 / 1000;
+    RxChainModules modules;
+    modules.eq = m_clientEqRx.get();
+    modules.gate = m_clientGateRx.get();
+    modules.comp = m_clientCompRx.get();
+    modules.tube = m_clientTubeRx.get();
+    modules.pudu = m_clientPuduRx.get();
+    modules.gate->setAutomaticsFrozen(true);
+    modules.comp->setAutomaticsFrozen(true);
+    modules.tube->setAutomaticsFrozen(true);
+    modules.pudu->setAutomaticsFrozen(true);
+    const uint64_t packed = m_rxChainPacked.load(std::memory_order_acquire);
     qsizetype fed = 0;
     qsizetype quiet = 0;
-    qsizetype outTotal = 0;
     float lastLoudPeak = 0.0f;
     bool flagged = false;
-    m_rxTxFlushActive = true;
     while (fed < capFrames) {
-        m_rxTxFlushPeak = 0.0f;
-        m_rxTxFlushOutFrames = 0;
-        processMixedRxAudioData(silence, RxDspSource::Main, nullptr);
+        const QByteArray* out = runRxChain(packed, silence, modules,
+                                           m_rxChainScratch, false);
+        const auto* fs = reinterpret_cast<const float*>(out->constData());
+        const int fn = out->size() / static_cast<int>(sizeof(float));
+        float pk = 0.0f;
+        for (int i = 0; i < fn; ++i)
+            pk = std::max(pk, std::abs(fs[i]));
         fed += blockFrames;
-        outTotal += m_rxTxFlushOutFrames;
-        if (m_rxTxFlushOutFrames > 0) {
-            if (m_rxTxFlushPeak < kRxTxFlushQuietPeak) {
-                quiet += m_rxTxFlushOutFrames;
-            } else {
-                quiet = 0;
-                lastLoudPeak = m_rxTxFlushPeak;
-            }
+        if (pk < kRxTxFlushQuietPeak) {
+            quiet += fn / 2;
+        } else {
+            quiet = 0;
+            lastLoudPeak = pk;
         }
         if (quiet >= quietNeeded) {
             flagged = true;
             break;
         }
-        if (outTotal == 0 && fed >= noOutputFrames)
-            break;
     }
-    m_rxTxFlushActive = false;
-    m_rxTxFlushPeak = 0.0f;
-    m_rxTxFlushOutFrames = 0;
+    modules.gate->setAutomaticsFrozen(false);
+    modules.comp->setAutomaticsFrozen(false);
+    modules.tube->setAutomaticsFrozen(false);
+    modules.pudu->setAutomaticsFrozen(false);
     const auto toMs = [rate](qsizetype frames) {
         return static_cast<int>(frames * 1000 / rate);
     };
+    const QString last = lastLoudPeak > 0.0f
+        ? QString::number(20.0 * std::log10(lastLoudPeak), 'f', 0)
+        : QStringLiteral("none");
     if (flagged) {
         qInfo().noquote() << QStringLiteral(
-            "AudioEngine: into TX, receive processing played out on silence: "
-            "%1 ms in, %2 ms out, quiet at %3 ms (last sound %4 dBFS)")
-            .arg(toMs(fed)).arg(toMs(outTotal)).arg(toMs(outTotal - quiet))
-            .arg(lastLoudPeak > 0.0f
-                     ? QString::number(20.0 * std::log10(lastLoudPeak), 'f', 0)
-                     : QStringLiteral("none"));
+            "AudioEngine: into TX, AetherRX chain played out on silence with its "
+            "level automatics frozen: %1 ms, quiet at %2 ms (last sound %3 dBFS)")
+            .arg(toMs(fed)).arg(toMs(fed - quiet)).arg(last);
     } else {
         qWarning().noquote() << QStringLiteral(
-            "AudioEngine: into TX, receive processing NOT quiet after %1 ms of "
-            "silence (%2 ms out, last peak %3 dBFS) -- frozen as it is")
-            .arg(toMs(fed)).arg(toMs(outTotal))
-            .arg(lastLoudPeak > 0.0f
-                     ? QString::number(20.0 * std::log10(lastLoudPeak), 'f', 0)
-                     : QStringLiteral("none"));
+            "AudioEngine: into TX, AetherRX chain NOT quiet after %1 ms of "
+            "silence (last peak %2 dBFS) -- frozen as it is")
+            .arg(toMs(fed)).arg(last);
     }
+}
+
+int AudioEngine::rxNrDelayFrames(RxDspSource source,
+                                 ExternalRxAudioSourceState* externalSource)
+{
+    // ANAN fork build 1036: the delay of the NR the dispatch in
+    // processMixedRxAudioData() would run, in the same order; -1 when none
+    // of these is engaged.
+    std::lock_guard<std::recursive_mutex> dspLock(m_dspMutex);
+    if (m_rn2Enabled) {
+        RNNoiseFilter* f = rn2ForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+    if (m_nr2Enabled) {
+        SpectralNR* f = externalSource ? externalSource->nr2.get()
+            : (source == RxDspSource::KiwiSdr ? m_kiwiSdrNr2.get() : m_nr2.get());
+        return f ? f->delaySamples() : 0;
+    }
+#ifdef HAVE_SPECBLEACH
+    if (m_nr4Enabled) {
+        SpecbleachFilter* f = nr4ForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+#endif
+#ifdef HAVE_DFNR
+    if (m_dfnrEnabled) {
+        DeepFilterFilter* f = dfnrForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+#endif
+    if (m_nnrEnabled) {
+        NnrFilter* f = nnrForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+#ifdef HAVE_NVIDIA_AFX
+    if (m_nvAfxEnabled) {
+        NvidiaAfxFilter* f = nvAfxForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+#endif
+#ifdef __APPLE__
+    if (m_mnrEnabled) {
+        MacNRFilter* f = mnrForSource(source, externalSource);
+        return (f && f->isValid()) ? f->delaySamples() : 0;
+    }
+#endif
+    return -1;
+}
+
+void AudioEngine::armRxNrResumeGate()
+{
+    // ANAN fork build 1036. Audio thread, main source, at the first block
+    // with sound after the over, before the NR takes it. What the NR holds
+    // now is from before the over: its delay. An NR this function does not
+    // know (rxNrDelayFrames() == -1 while a block still goes through an NR)
+    // gets kRxNrUnknownDelayMs -- it never plays the old sound.
+    const int rate = std::max(8000, m_rxProducerRate.load());
+    const int delay = rxNrDelayFrames(RxDspSource::Main, nullptr);
+    m_rxNrDelayUnknown = delay < 0;
+    m_rxNrStaleFrames = m_rxNrDelayUnknown
+        ? rate * kRxNrUnknownDelayMs / 1000 : delay;
+    m_rxNrFadeTotal = std::max(1, rate * kRxNrFadeInMs / 1000);
+    m_rxNrFadeLeft = m_rxNrFadeTotal;
+    m_rxNrResumeGate = true;
+    qInfo().noquote() << QStringLiteral(
+        "AudioEngine: back to receive at the first sound (%1 ms of the over's "
+        "hold kept out of the receive processing); NR before the over: %2")
+        .arg(static_cast<int>(static_cast<qint64>(m_rxTxHoldFrames) * 1000 / rate))
+        .arg(m_rxNrDelayUnknown
+                 ? QStringLiteral("none known here")
+                 : QStringLiteral("%1 ms held -> silenced, then a %2 ms fade-in")
+                       .arg(m_rxNrStaleFrames * 1000 / rate).arg(kRxNrFadeInMs));
+}
+
+void AudioEngine::applyRxNrResumeGate(QByteArray& stereo)
+{
+    // ANAN fork build 1036: in place on the NR's output (interleaved stereo
+    // float). An NR not known to rxNrDelayFrames() gets the fallback here,
+    // where it is seen running.
+    if (m_rxNrDelayUnknown) {
+        m_rxNrDelayUnknown = false;
+        qWarning().noquote() << QStringLiteral(
+            "AudioEngine: back to receive through an NR whose delay is not "
+            "declared -- %1 ms silenced").arg(kRxNrUnknownDelayMs);
+    }
+    auto* s = reinterpret_cast<float*>(stereo.data());
+    const int frames = stereo.size() / static_cast<int>(2 * sizeof(float));
+    int i = 0;
+    for (; i < frames && m_rxNrStaleFrames > 0; ++i, --m_rxNrStaleFrames) {
+        s[i * 2] = 0.0f;
+        s[i * 2 + 1] = 0.0f;
+    }
+    constexpr float kPi = 3.14159265358979f;
+    for (; i < frames && m_rxNrFadeLeft > 0; ++i, --m_rxNrFadeLeft) {
+        const int done = m_rxNrFadeTotal - m_rxNrFadeLeft + 1;
+        const float g = 0.5f - 0.5f * std::cos(kPi * static_cast<float>(done)
+                                               / static_cast<float>(m_rxNrFadeTotal));
+        s[i * 2] *= g;
+        s[i * 2 + 1] *= g;
+    }
+    if (m_rxNrStaleFrames <= 0 && m_rxNrFadeLeft <= 0)
+        m_rxNrResumeGate = false;
 }
 
 void AudioEngine::updateAuxiliaryClientEffectMeters(RxClientEffects& source)

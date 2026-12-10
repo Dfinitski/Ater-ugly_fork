@@ -472,6 +472,24 @@ void NvidiaAfxFilter::reset()
     createResamplers();
 }
 
+int NvidiaAfxFilter::delaySamples() const
+{
+    // ANAN fork build 1036: the unread output, the partial 48 kHz frame, two
+    // effect frames (its own frame and whatever it looks ahead; generous)
+    // and the resamplers' group delay.
+    const int ioRate = m_sampleRate;
+    int frames = static_cast<int>((m_outAccum.size() - m_outReadPos)
+                                  / static_cast<int>(2 * sizeof(float)));
+    frames += static_cast<int>(m_inAccum[0].size() / static_cast<int>(sizeof(float)))
+        * ioRate / 48000;
+    frames += 2 * m_afxFrame * ioRate / 48000;
+    if (m_up[0])
+        frames += m_up[0]->groupDelayInputFrames();
+    if (m_down[0])
+        frames += m_down[0]->groupDelayInputFrames() * ioRate / 48000;
+    return frames;
+}
+
 } // namespace AetherSDR
 
 #endif // HAVE_NVIDIA_AFX

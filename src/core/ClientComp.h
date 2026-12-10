@@ -68,6 +68,11 @@ public:
 
     // Audio thread — flush envelope state (e.g. on TX start).
     void reset() noexcept;
+    // ANAN fork build 1036: while frozen, process() leaves the level
+    // automatics (envelope followers, gain state) as they are; the signal
+    // memories run on. Set around the playout before a transmit freeze
+    // (AudioEngine::flushRxChainBeforeTxBypass). Audio thread only.
+    void setAutomaticsFrozen(bool frozen) noexcept { m_automaticsFrozen = frozen; }
 
     // UI thread — read-only snapshots of the latest detector state for
     // meters. Updated once per block on the audio thread via atomics.
@@ -142,6 +147,7 @@ private:
     // tracking — log-domain smoothing of a sine would settle ~4 dB below
     // the peak (average of log|sin|), which is wrong for a peak compressor.
     float    m_envLin{0.0f};
+    bool     m_automaticsFrozen{false};   // build 1036
     float    m_limEnvLin{0.0f};       // limiter envelope (linear)
 
     // Pre-compressor phase rotator (#2887). Owned here so the comp's

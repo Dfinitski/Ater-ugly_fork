@@ -273,6 +273,8 @@ void ClientGate::process(float* interleaved, int frames, int channels) noexcept
 
         float gainLin = 1.0f;
         if (enabled) {
+            // ANAN fork build 1036: frozen, the gain stays where it was.
+            if (!m_automaticsFrozen) {
             // Fast peak-detector envelope — used purely for
             // threshold detection.  User ballistics apply to the
             // gain smoother below.  Instant attack, fixed 10 ms
@@ -316,6 +318,8 @@ void ClientGate::process(float* interleaved, int frames, int channels) noexcept
                     m_currentGainDb += releaseCoeff
                         * (targetGainDb - m_currentGainDb);
                 }
+            }
+
             }
 
             if (m_currentGainDb < worstGrDb) worstGrDb = m_currentGainDb;

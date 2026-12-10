@@ -48,6 +48,9 @@ public:
 
     // True once the effect is created, model loaded, and the engine is ready.
     bool isValid() const { return m_ready; }
+    // ANAN fork build 1036: what this filter holds from its input, in frames
+    // at its I/O rate.
+    int delaySamples() const;
 
     // Human-readable reason the filter failed to init (for status UI / logs).
     QString lastError() const { return m_lastError; }

@@ -63,6 +63,11 @@ public:
 
     // Audio thread — flush biquad + envelope + DC-block state.
     void reset() noexcept;
+    // ANAN fork build 1036: while frozen, process() leaves the level
+    // automatics (envelope followers, gain state) as they are; the signal
+    // memories run on. Set around the playout before a transmit freeze
+    // (AudioEngine::flushRxChainBeforeTxBypass). Audio thread only.
+    void setAutomaticsFrozen(bool frozen) noexcept { m_automaticsFrozen = frozen; }
 
     // UI thread — read-only snapshots.
     float inputPeakDb() const noexcept;
@@ -147,6 +152,7 @@ private:
     // Aphex mode treats them as a dynamic-EQ level detector; Behringer
     // mode treats them as a compressor sidechain.
     float        m_lfEnvLin{0.0f};
+    bool         m_automaticsFrozen{false};   // build 1036
 };
 
 } // namespace AetherSDR

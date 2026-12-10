@@ -56,6 +56,10 @@ public:
 
     // Returns true if every state required by the selected output mode exists.
     bool isValid() const;
+    // ANAN fork build 1036: what this filter holds from its input, in frames
+    // at its I/O rate (24 or 48 kHz): the audio it plays after a freeze
+    // before anything fed after it.
+    int delaySamples() const;
 
     // Reset internal state (e.g., on band change).
     void reset();
