@@ -27,6 +27,7 @@
 #include <QAudioDevice>
 #include <QAudioFormat>
 #include <QAudioSink>
+#include <QElapsedTimer>   // build 1028: NullRxSink
 #include <QIODevice>
 #include <QHash>
 #include <QList>
@@ -72,6 +73,8 @@ public:
     virtual bool exclusive() const { return false; }
     virtual QString describe() const { return {}; }
     virtual unsigned underruns() const { return 0; }
+    // Build 1028: no sound card behind it (NullRxSink).
+    virtual bool isNull() const { return false; }
     // Build 607: the PC CW sidetone and the Quindar tone mixed into this
     // output (exclusive mode: the card takes no second stream). Default: not.
     virtual bool setSideSources(CwSidetoneGenerator*, ClientQuindarTone*) { return false; }
@@ -121,6 +124,66 @@ public:
 
 private:
     QAudioSink* m_sink;
+};
+
+// ── No sound card (ANAN fork build 1028) ────────────────────────────────────
+// Operator, 09.12: "the codec's sound must be clocked independently, by the
+// radio's clock -- even with no sound card on the computer it must work".
+// The receive chain (AetherRX) and the radio speaker's copy of it live in
+// AudioEngine, which runs only while an RX output is open. With no card (or
+// PC audio off) and the radio's speaker wanting the AetherRX audio, this
+// output stands in: what is written is discarded, there is always room for
+// 30 ms. The radio's speaker is fed as the receive audio arrives
+// (AudioEngine::processAnanRadioClockedRx), not by this output's pace.
+class NullRxDevice final : public QIODevice {
+public:
+    NullRxDevice() = default;
+
+protected:
+    qint64 readData(char*, qint64) override { return -1; }
+    qint64 writeData(const char*, qint64 len) override { return len; }
+};
+
+class NullRxSink final : public RxSink {
+public:
+    explicit NullRxSink(int rate, QObject* parent = nullptr) : RxSink(parent), m_rate(rate) {}
+    ~NullRxSink() override
+    {
+        if (m_dev.isOpen())
+            m_dev.close();
+    }
+    QIODevice* start() override
+    {
+        if (!m_dev.isOpen())
+            m_dev.open(QIODevice::WriteOnly);
+        m_clock.start();
+        return &m_dev;
+    }
+    void stop() override
+    {
+        if (m_dev.isOpen())
+            m_dev.close();
+    }
+    void reset() override {}
+    QAudio::State state() const override
+    {
+        return m_dev.isOpen() ? QAudio::ActiveState : QAudio::StoppedState;
+    }
+    QAudio::Error error() const override { return QAudio::NoError; }
+    qsizetype bytesFree() const override { return bufferSize(); }
+    qsizetype bufferSize() const override
+    {
+        return static_cast<qsizetype>(m_rate) * 2 * static_cast<qsizetype>(sizeof(float)) * 30 / 1000;
+    }
+    qint64 processedUSecs() const override { return m_clock.isValid() ? m_clock.nsecsElapsed() / 1000 : 0; }
+    void setVolume(float) override {}
+    QString describe() const override { return QStringLiteral("null output (no sound card)"); }
+    bool isNull() const override { return true; }
+
+private:
+    int m_rate;
+    NullRxDevice m_dev;
+    QElapsedTimer m_clock;
 };
 
 #ifdef AETHER_RX_EXCLUSIVE_AVAILABLE

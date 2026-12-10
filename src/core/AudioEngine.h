@@ -224,6 +224,8 @@ public:
     bool isMuted() const       { return m_muted.load(); }
     void setMuted(bool m);
     bool isRxStreaming() const { return m_audioSink != nullptr; }
+    // ANAN fork build 1028: the RX output is the null one (no sound card).
+    bool rxSinkIsNull() const;
     bool isTxStreaming() const { return m_audioSource != nullptr; }
     // Which producer currently owns the QSO recorder's TX slot (#2539,
     // #4281). Both the mic monitor tap and the CW record pump reach
@@ -1369,6 +1371,13 @@ private:
 
     friend class AudioEngineRatesTestAccess;
     void drainRxAudio(qsizetype freeBytes);
+    // ANAN fork build 1028: the radio speaker's AetherRX copy clocked by the
+    // receive audio's arrival (the radio), not by the PC card's demand.
+    void processAnanRadioClockedRx();
+    bool ananRadioClocked() const;
+    bool startNullRxSink();
+    void ananNullSinkTick();
+    QElapsedTimer m_ananNullSinkRetry;
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

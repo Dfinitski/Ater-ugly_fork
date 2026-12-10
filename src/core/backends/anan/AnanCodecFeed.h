@@ -21,6 +21,15 @@
 //
 // The path is optional (AppSettings "AnanCodecAetherRx"): off, the codec plays
 // the I/O-thread mix on the radio's clock. Default on since build 567.
+//
+// ANAN fork build 1028: the "one clock" above was not so -- AudioEngine ran
+// the receive chain in its 10 ms drain only as far as the PC card had room,
+// so what came here was paced by the card. Now, while this feed is wanted,
+// AudioEngine processes the receive audio as it arrives from the radio
+// (AudioEngine::processAnanRadioClockedRx, batches of >= 5 ms) and pushes it
+// here at once; with no sound card a null output keeps it running. Both ends
+// of this FIFO are on the radio's clock: push on the receiver's data, take on
+// the codec's packets.
 
 #include <algorithm>
 #include <atomic>

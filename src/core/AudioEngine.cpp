@@ -2026,6 +2026,7 @@ AudioEngine::AudioEngine(QObject* parent)
     m_rxTimer->setInterval(10);
     connect(m_rxTimer, &QTimer::timeout, this, [this]() {
         retireInvalidPcmSources();
+        ananNullSinkTick();   // ANAN fork build 1028: no card, the radio speaker still fed
         if (!m_audioSink || !m_audioDevice || !m_audioDevice->isOpen()
             || m_audioSink->state() == QAudio::StoppedState) {
             return;
@@ -2033,6 +2034,101 @@ AudioEngine::AudioEngine(QObject* parent)
         drainRxAudio(m_audioSink->bytesFree());
     });
     m_rxTimer->start();
+}
+
+// ANAN fork build 1028 (operator, 09.12: "we must redo this properly; the
+// codec's sound must be clocked independently, by the radio's clock --
+// even with no sound card on the computer it must work. The clocks can be
+// matched on the receiver's data: it is tied to every clock of the device
+// and always comes"). Until now the receive chain (AetherRX) ran in the
+// 10 ms drain below, as much of the queued receive audio as the PC card had
+// room for -- so the radio speaker's copy (AnanCodecFeed) was paced by the
+// Realtek's demand and its buffer, and after every over, as the PC side
+// re-filled, the speaker's cushion sank (log 20261209-104312: 15..25 ms on
+// receive, then 0..2 ms and an underrun on about every second over). Now,
+// while the radio speaker takes the AetherRX audio, the main receive audio
+// goes through the chain as it ARRIVES -- the receiver's blocks, on the
+// radio's clock -- in batches of at least 5 ms; the radio speaker gets its
+// copy right there, and the PC card only takes what is ready
+// (m_rxOutputBuffer, trimmed to the buffer cap as before when its own clock
+// runs slower). No sound card at all: a null output keeps the engine running
+// (startNullRxSink).
+bool AudioEngine::ananRadioClocked() const
+{
+    return anan::AnanCodecFeed::instance().wanted();
+}
+
+bool AudioEngine::rxSinkIsNull() const
+{
+    return m_audioSink && m_audioSink->isNull();
+}
+
+void AudioEngine::processAnanRadioClockedRx()
+{
+    if (!m_audioDevice)
+        return;
+    constexpr qsizetype kFrameBytes = 2 * static_cast<qsizetype>(sizeof(float));
+    const int producerRate = std::max(1, m_rxProducerRate.load());
+    const qsizetype minBytes = static_cast<qsizetype>(producerRate) * 5 / 1000 * kFrameBytes;
+    std::lock_guard<std::recursive_mutex> dspLock(m_dspMutex);
+    if (m_nr2Enabled.load(std::memory_order_relaxed)) {
+        if (queuedAudioBytes(m_rxPackets) < minBytes)
+            return;
+        while (!m_rxPackets.empty()) {
+            QByteArray packet = std::move(m_rxPackets.front());
+            m_rxPackets.pop_front();
+            processMixedRxAudioData(packet, RxDspSource::Main);
+        }
+        return;
+    }
+    const qsizetype bytes = (m_rxBuffer.size() / kFrameBytes) * kFrameBytes;
+    if (bytes < minBytes)
+        return;
+    const QByteArray pcm = m_rxBuffer.left(bytes);
+    m_rxBuffer.remove(0, bytes);
+    processMixedRxAudioData(pcm, RxDspSource::Main);
+}
+
+bool AudioEngine::startNullRxSink()
+{
+    if (m_audioSink)
+        return true;
+    auto* sink = new NullRxSink(DEFAULT_SAMPLE_RATE * 2, this);   // 48 kHz
+    QIODevice* io = sink->start();
+    if (!io) {
+        delete sink;
+        return false;
+    }
+    m_rxBuffer.clear();
+    m_rxPackets.clear();
+    m_rxOutputBuffer.clear();
+    m_audioSink = sink;
+    m_audioDevice = io;
+    setRxDeviceRate(DEFAULT_SAMPLE_RATE * 2);
+    qCWarning(lcAudio) << "AudioEngine: no PC sound output -- the receive chain runs on a null output"
+                       << "(48 kHz) so the radio speaker keeps the AetherRX audio";
+    return true;
+}
+
+// Every RX timer tick: the radio speaker wants the AetherRX audio and there
+// is no output -- open the null one (at most every 2 s); a null output nobody
+// wants any more is closed.
+void AudioEngine::ananNullSinkTick()
+{
+    const bool wanted = anan::AnanCodecFeed::instance().wanted();
+    if (!m_audioSink) {
+        if (!wanted)
+            return;
+        if (m_ananNullSinkRetry.isValid() && m_ananNullSinkRetry.elapsed() < 2000)
+            return;
+        m_ananNullSinkRetry.start();
+        startNullRxSink();
+        return;
+    }
+    if (m_audioSink->isNull() && !wanted) {
+        qCWarning(lcAudio) << "AudioEngine: the radio speaker no longer takes AetherRX -- null RX output closed";
+        closeRxSink();
+    }
 }
 
 // The device supplies a byte budget; the same queue, DSP and mix path can be
@@ -2220,7 +2316,10 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
             return rawBytes
                    + rawEquivalentAudioBytes(outputBytes, sampleRate, m_rxProducerRate.load());
         };
+        // ANAN fork build 1028: radio-clocked, the main receive audio is
+        // processed as it arrives (processAnanRadioClockedRx), not here.
         while (!flexPresentationPrebuffering
+               && !ananRadioClocked()
                && !m_rxPackets.empty()
                && (m_rxOutputBuffer.size() / frameBytes) < freeFrames
                && (flexPrebufferBytes <= 0
@@ -2353,7 +2452,7 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
             : wantedMainOutputFrames;
     const qsizetype wantedMainNativeBytes = wantedMainNativeFrames * frameBytes;
     const qsizetype availableMainBytes =
-        (!nr2PacketMode && !flexPresentationPrebuffering)
+        (!nr2PacketMode && !flexPresentationPrebuffering && !ananRadioClocked())   // build 1028
             ? std::max<qsizetype>(0, m_rxBuffer.size() - flexPrebufferBytes)
             : 0;
     const qsizetype mainBytes =
@@ -4123,6 +4222,12 @@ void AudioEngine::captureAutomationAudio(const QString& point,
 
 bool AudioEngine::startRxStream()
 {
+    // ANAN fork build 1028: the null output (no sound card) gives way to a
+    // real one whenever one is asked for.
+    if (m_audioSink && m_audioSink->isNull()) {
+        qCWarning(lcAudio) << "AudioEngine: leaving the null RX output for a sound card";
+        closeRxSink();
+    }
     if (m_audioSink) return true;   // already running
 
     m_rxBuffer.clear();
@@ -5667,6 +5772,8 @@ void AudioEngine::processRxAudioData(const QByteArray& pcm, bool emitTncTap,
         m_rxPackets.push_back(alignedPcm);
         trimAudioPacketQueue(m_rxPackets, cap);
         updateRxBufferStats();
+        if (ananRadioClocked())
+            processAnanRadioClockedRx();   // build 1028
         return;
     }
 
@@ -5678,6 +5785,8 @@ void AudioEngine::processRxAudioData(const QByteArray& pcm, bool emitTncTap,
         dropAudioBufferFront(target, target.size() - cap, producerRate);
     }
     updateRxBufferStats();
+    if (targetBuffer == RxAudioBuffer::Main && ananRadioClocked())
+        processAnanRadioClockedRx();   // build 1028
 }
 
 void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
@@ -10967,7 +11076,7 @@ void AudioEngine::applyBackendAudioCapabilities(
         if (!isTxStreaming()) {
             startTxStream(address, 4991);
         }
-        if (caps.hostModulates && !isRxStreaming()) {
+        if (caps.hostModulates && (!isRxStreaming() || rxSinkIsNull())) {   // build 1028
             startRxStream();
         }
     } else if ((wasSeamAudio || seamAudio) && isTxStreaming()) {
