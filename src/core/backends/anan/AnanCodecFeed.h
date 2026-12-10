@@ -103,30 +103,22 @@ public:
         const double step = static_cast<double>(rate) / static_cast<double>(kRate);
         std::lock_guard<std::mutex> lock(m_mutex);
         const bool loudIn = AnanLatencyMarks::above(stereo, 2 * frames, AnanLatencyMarks::kSilent);
-        // ANAN fork build 614 (613 timeline: 2100..2500 frames, 45..55 ms of
-        // silence queued ahead of the first sound after an over). OUR ERROR:
-        // the mixer's resume cushion (build 597) is meant for the PC sound
-        // device, and AudioEngine drops what it has queued of it (build 599),
-        // but here it stayed and the radio speaker played it first. Now the
-        // first real audio after a silence drops the queued silence down to
-        // the prime -- only when ALL of it is silent, so no audio is lost.
-        // (2 * kTargetFrames floats = kTargetFrames frames: the prime, 30 ms
-        // since build 1027.)
+        // ANAN fork build 1033 (operator, 09.12: "just mute to zero, never
+        // stop feeding"). Build 614 dropped the silence queued ahead of the
+        // first sound after an over, down to the prime -- a jump in the queue
+        // made for the gaps of those days. Now the stream never stops and the
+        // queue stands at the prime: a SILENT block that finds more than the
+        // prime + 5 ms queued is simply not queued (nothing audible lost, no
+        // jump), so silence -- an over's zeros -- can never build latency up,
+        // and a lower prime (setPrimeMs) takes effect at the next silence.
         const std::size_t prime = primeFrames();   // build 1031
-        if (loudIn && !m_lastPushLoud && m_fifo.size() > 2 * prime) {
-            bool silent = true;
-            for (float v : m_fifo) {
-                if (std::abs(v) > AnanLatencyMarks::kSilent) {
-                    silent = false;
-                    break;
-                }
-            }
-            if (silent) {
-                const std::size_t drop = m_fifo.size() - 2 * prime;
-                m_fifo.erase(m_fifo.begin(), m_fifo.begin() + static_cast<std::ptrdiff_t>(drop));
-                m_silenceDrops.fetch_add(1, std::memory_order_relaxed);
-                m_silenceDroppedFrames.store(static_cast<unsigned>(drop / 2), std::memory_order_relaxed);
-            }
+        if (!loudIn && m_fifo.size() / 2 >= prime + kFadeInFrames) {
+            m_prevL = m_prevR = 0.0f;
+            m_lastPushLoud = false;
+            m_silenceDrops.fetch_add(1, std::memory_order_relaxed);
+            m_silenceDroppedFrames.store(static_cast<unsigned>(frames), std::memory_order_relaxed);
+            m_lastPush.store(nowMs(), std::memory_order_relaxed);
+            return;
         }
         m_lastPushLoud = loudIn;
         if (rate != m_lastRate) {

@@ -2672,6 +2672,22 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
             if (ananRadioClocked()) {
                 // ANAN fork build 1031: the card's queue follows the radio.
                 updatePcRateMatch(m_rxOutputBuffer.size() / frameBytes);
+                // Build 1033: an excess over the target goes at once where
+                // the queue starts with silence (an over's zeros): no rate
+                // change needed for it.
+                if (m_pcExcessFrames > 0) {
+                    const auto* f = reinterpret_cast<const float*>(m_rxOutputBuffer.constData());
+                    const qsizetype frames = m_rxOutputBuffer.size() / frameBytes;
+                    qsizetype k = 0;
+                    while (k < frames && k < m_pcExcessFrames
+                           && std::abs(f[2 * k]) <= 1.0e-6f && std::abs(f[2 * k + 1]) <= 1.0e-6f)
+                        ++k;
+                    if (k > 0) {
+                        m_rxOutputBuffer.remove(0, k * frameBytes);
+                        m_pcExcessFrames -= k;
+                        len = std::min(len, m_rxOutputBuffer.size());
+                    }
+                }
                 chunk = takeRxOutputRateMatched(len / frameBytes);
             } else {
                 chunk = m_rxOutputBuffer.left(len);
@@ -8151,6 +8167,9 @@ void AudioEngine::updatePcRateMatch(qsizetype levelFrames)
     const double minMs = static_cast<double>(m_pcLevelMinFrames) * 1000.0 / outRate;
     const int targetMs = pcOutputTargetMs();
     const double excessMs = minMs - targetMs;
+    // Build 1033: what may go as silence at once (the drain), beyond 2 ms.
+    m_pcExcessFrames = excessMs > 2.0
+        ? static_cast<qsizetype>((excessMs - 2.0) * outRate / 1000.0) : 0;
     const double want = std::abs(excessMs) <= 2.0 ? 0.0 : excessMs * 0.0004;
     m_pcMatchRatio = 1.0 + std::clamp(want, -0.004, 0.01);
     m_pcLevelMinFrames = -1;
@@ -8229,41 +8248,20 @@ void AudioEngine::dropQueuedRxSilence()
     // over. Now the LEADING silence goes, whatever follows it, down to what
     // the card needs beside its own buffer (pcOutputTargetMs: the receive
     // blocks' longest gap + 10 ms, less the card's buffer, + 5 ms).
+    // ANAN fork build 1033 (operator, 09.12: "why stop feeding the sound
+    // device on transmit at all -- just mute to zero"). Nothing is dropped
+    // here any more: the receive stream runs on through the over as zeros
+    // (Hl2AudioMixer), so the queue stands where it stood on receive, at the
+    // rate match's target (updatePcRateMatch), and a drop could only empty it
+    // -- the underruns of 1029. Excess silence anywhere goes in the drain
+    // (m_pcExcessFrames). What is left here: this report and the pre-roll.
     const int cushionMs = pcOutputTargetMs();
-    const auto silentPrefixFrames = [](const QByteArray& b) {
-        const auto* f = reinterpret_cast<const float*>(b.constData());
-        const qsizetype frames = b.size() / static_cast<qsizetype>(2 * sizeof(float));
-        qsizetype i = 0;
-        for (; i < frames; ++i)
-            if (std::abs(f[2 * i]) > 1.0e-6f || std::abs(f[2 * i + 1]) > 1.0e-6f)
-                break;
-        return i;
-    };
-    int inMs = 0, outMs = 0, keptMs = 0;
-    if (!m_rxOutputBuffer.isEmpty()) {
-        const qsizetype frames = m_rxOutputBuffer.size() / frameBytes;
-        const qsizetype prefix = silentPrefixFrames(m_rxOutputBuffer);
-        const qsizetype keepFrames = static_cast<qsizetype>(outRate) * cushionMs / 1000;
-        const qsizetype dropFrames = std::max<qsizetype>(0, std::min(prefix, frames - keepFrames));
-        outMs = static_cast<int>(dropFrames * 1000 / outRate);
-        m_rxOutputBuffer.remove(0, dropFrames * frameBytes);
-        keptMs = static_cast<int>((frames - dropFrames) * 1000 / outRate);
-    }
-    if (!m_rxBuffer.isEmpty()) {
-        const qsizetype frames = m_rxBuffer.size() / frameBytes;
-        const qsizetype prefix = silentPrefixFrames(m_rxBuffer);
-        const int keepInMs = std::max(0, cushionMs - keptMs);
-        const qsizetype keepFrames = static_cast<qsizetype>(inRate) * keepInMs / 1000;
-        const qsizetype dropFrames = std::max<qsizetype>(0, std::min(prefix, frames - keepFrames));
-        inMs = static_cast<int>(dropFrames * 1000 / inRate);
-        m_rxBuffer.remove(0, dropFrames * frameBytes);
-        keptMs += static_cast<int>((frames - dropFrames) * 1000 / inRate);
-    }
+    const int queuedMs = static_cast<int>(m_rxOutputBuffer.size() / frameBytes * 1000 / outRate
+                                          + m_rxBuffer.size() / frameBytes * 1000 / inRate);
     // Build 600: qInfo -- lcAudio is filtered at warning level, the 599 line
     // never reached the log.
-    qInfo().nospace().noquote() << "AudioEngine: after the transmit hold, queued silence dropped: "
-                      << inMs << " ms in, " << outMs << " ms out, " << keptMs
-                      << " ms kept (target " << cushionMs << " ms: receive blocks up to "
+    qInfo().nospace().noquote() << "AudioEngine: back to receive, nothing dropped: "
+                      << queuedMs << " ms queued (target " << cushionMs << " ms: receive blocks up to "
                       << std::max(m_rxArrivalGapWinMaxMs, m_rxArrivalGapPrevMaxMs)
                       << " ms apart); the sound device holds "
                       << m_rxPlaybackQueuedMs.load(std::memory_order_relaxed) << " ms (buffer "

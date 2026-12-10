@@ -237,17 +237,20 @@ private:
     std::vector<float> m_accum;
     PcmProducer m_producer;
     bool m_streaming = false;
-    // Build 597: after the transmit hold the sound device restarts from
-    // empty; it gets at least kResumeCushionFrames of silence before the
-    // first sound (mixer thread).
-    static constexpr std::size_t kResumeCushionFrames = 1200;   // 50 ms at 24 kHz
-    bool m_resumePending = false;
-    std::size_t m_resumeSilentFrames = 0;
+    // Build 597's resume cushion (50 ms of silence before the first sound
+    // after a hold that was a gap) is gone in build 1033: the hold is never
+    // a gap now.
     // Build 598: through the hold the sound device gets silence at the
     // receiver's own pace instead of nothing -- unless the transmit monitor
     // is playing to it then (passthrough within the last 200 ms).
     QElapsedTimer m_passClock;
     bool m_resumeFlushPending = false;   // build 599, mixer thread
+    // ANAN fork build 1033: the receive audio comes back after an over with
+    // a raised-cosine fade-in (no click), starting at its first sound.
+    static constexpr std::size_t kResumeFadeFrames = 240;   // 10 ms at 24 kHz
+    bool m_resumeFadePending = false;   // mixer thread
+    std::size_t m_resumeFadeDone = 0;   // frames of the fade already applied
+    std::vector<float> m_fadeBuf;       // mixer thread
 
     // Diagnostics: one log line every 5 s. "longest gap" is the longest time
     // between two frames handed to the engine -- the figure this thread

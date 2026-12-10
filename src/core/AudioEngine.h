@@ -1398,6 +1398,7 @@ private:
     qsizetype m_pcLevelMinFrames{-1};
     qint64 m_pcLevelWinStartMs{0};
     qint64 m_pcMatchLogMs{0};
+    qsizetype m_pcExcessFrames{0};   // build 1033: excess silence the drain may drop at once
     bool retireInvalidPcmSources();
     void queueLegacyKiwiAudioData(const QByteArray& pcm24kStereoFloat);
     void queueKiwiAudioData(const QString& sourceId, const QByteArray& pcm24kStereoFloat);

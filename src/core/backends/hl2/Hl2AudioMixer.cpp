@@ -366,29 +366,40 @@ void Hl2AudioMixer::emitOut(const std::vector<float>& pcm, const Params& p)
             emit rxResumeFromHold();
         }
     }
-    if (m_resumePending && p.live && m_streaming && !m_muted.load(std::memory_order_acquire)) {
-        bool silent = true;
-        for (float v : pcm) {
-            if (v != 0.0f) {
-                silent = false;
-                break;
-            }
+    // ANAN fork build 1033 (operator, 09.12: "why stop feeding the sound
+    // device on transmit at all -- just mute to zero; the receiver always
+    // runs"). The 597 cushion (50 ms of silence before the first sound when
+    // the hold had been a gap) is gone: the hold is never a gap now (mixIn),
+    // the device runs on through it. And (operator: "I do not hear the
+    // shaping, the sound comes with a click") the first sound after the hold
+    // fades in over kResumeFadeFrames -- it came at the held AGC's full level
+    // at once, a click on the computer's and the radio's speaker alike.
+    const std::vector<float>* outPcm = &pcm;
+    if (m_resumeFadePending) {
+        const std::size_t frames = pcm.size() / 2;
+        std::size_t first = 0;
+        if (m_resumeFadeDone == 0) {   // the fade starts at the first sound
+            while (first < frames && pcm[2 * first] == 0.0f && pcm[2 * first + 1] == 0.0f)
+                ++first;
         }
-        if (silent) {
-            m_resumeSilentFrames += pcm.size() / 2;
-        } else {
-            m_resumePending = false;
-            if (m_resumeSilentFrames < kResumeCushionFrames) {
-                QVector<float> cushion(
-                    static_cast<qsizetype>(2 * (kResumeCushionFrames - m_resumeSilentFrames)), 0.0f);
-                if (const auto frame = m_producer.produce(std::move(cushion)))
-                    emit speakerFrameReady(*frame);
+        if (first < frames) {
+            m_fadeBuf = pcm;
+            for (std::size_t f = first; f < frames && m_resumeFadeDone < kResumeFadeFrames; ++f) {
+                const float x = static_cast<float>(m_resumeFadeDone) / static_cast<float>(kResumeFadeFrames);
+                const float g = 0.5f - 0.5f * std::cos(3.14159265f * x);
+                m_fadeBuf[2 * f] *= g;
+                m_fadeBuf[2 * f + 1] *= g;
+                ++m_resumeFadeDone;
             }
+            if (m_resumeFadeDone >= kResumeFadeFrames)
+                m_resumeFadePending = false;
+            outPcm = &m_fadeBuf;
         }
     }
+    const std::vector<float>& out = *outPcm;
     if (p.live && m_streaming) {
-        QVector<float> samples(static_cast<qsizetype>(pcm.size()));
-        std::copy(pcm.begin(), pcm.end(), samples.begin());
+        QVector<float> samples(static_cast<qsizetype>(out.size()));
+        std::copy(out.begin(), out.end(), samples.begin());
         if (const auto frame = m_producer.produce(std::move(samples))) {
             if (m_outClock.isValid())
                 m_diagMaxGapMs = std::max(m_diagMaxGapMs, m_outClock.restart());
@@ -399,10 +410,10 @@ void Hl2AudioMixer::emitOut(const std::vector<float>& pcm, const Params& p)
         }
     }
     if (m_codecSink)
-        m_codecSink(pcm);   // the radio's codec, when the I/O-thread mixer is not feeding it
+        m_codecSink(out);   // the radio's codec, when the I/O-thread mixer is not feeding it
     // The owner's copy, whether or not the stream is live: it applies its own
     // gate (publishLegacyAudio) for the consumers behind it.
-    emit mixedBlockReady(pcm);
+    emit mixedBlockReady(out);
 }
 
 void Hl2AudioMixer::receiverAudio(const void* dsp, const std::vector<float>& pcm)
@@ -659,7 +670,10 @@ void Hl2AudioMixer::mixIn(int receiver, const std::vector<float>& pcm, const Par
         for (int i = 0; i < kMaxReceivers && first < 0; ++i)
             if (p.dsp[static_cast<std::size_t>(i)])
                 first = i;
-        const bool monitorPlaying = m_passClock.isValid() && m_passClock.elapsed() < 200;
+        // Build 1033: 40 ms (was 200): the monitor's blocks come every few
+        // ms; after its last one the receiver's silence takes over at once,
+        // so the device does not run dry at the end of a monitored over.
+        const bool monitorPlaying = m_passClock.isValid() && m_passClock.elapsed() < 40;
         if (!monitorPlaying) {
             if (receiver == first && p.live && m_streaming && !pcm.empty()) {
                 QVector<float> silence(static_cast<qsizetype>(pcm.size() & ~std::size_t{1}), 0.0f);
@@ -672,12 +686,13 @@ void Hl2AudioMixer::mixIn(int receiver, const std::vector<float>& pcm, const Par
                     emit speakerFrameReady(*frame);
                 }
             }
-            m_resumePending = false;   // the device is running: no cushion
-            m_resumeFlushPending = true;   // build 599
+            m_resumeFlushPending = true;   // build 599 (1033: an event only -- the engine drops nothing)
         } else {
-            m_resumePending = true;    // build 597
-            m_resumeSilentFrames = 0;
+            m_resumeFlushPending = true;
         }
+        // Build 1033: the sound after this hold fades in.
+        m_resumeFadePending = true;
+        m_resumeFadeDone = 0;
         // Build 513: a sub receiver's block queued just ahead of this one
         // goes with it, or it would stay one block behind from here on.
         for (int i = kMaxReceivers; i < kSlots; ++i)
