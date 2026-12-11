@@ -4433,29 +4433,46 @@ bool SpectrumWidget::updateNoiseFloorBaseline(const QVector<float>& bins, bool f
                 m_noiseFloorLastSampleMs = nowMs;
                 return false;
             }
+            // ANAN fork build 1040 (operator, 11.12: "on connecting the
+            // antenna the floor often does not go to its place and stays
+            // higher; one click of the mouse wheel and it is there at once").
+            // A confirmed shift is adopted as the level it was confirmed at.
+            // Before, it only fed one smoothing step (tau >= 1.2 s for a rise:
+            // ~3 % at 25 frames/s) and the candidate was dropped, so a rise
+            // waited 1.2 s again for every next 3 %: a 30 dB rise took over a
+            // minute. The wheel re-acquired the baseline cold (tuning resets
+            // it), hence "at once".
+            const float adoptedFromDbm = m_noiseFloorBaselineDbm;
+            const int adoptedFrames = m_noiseFloorCandidateFrames;
+            m_noiseFloorBaselineDbm = m_noiseFloorCandidateDbm;
+            m_noiseFloorLastSampleMs = nowMs;
+            m_noiseFloorCandidateValid = false;
+            m_noiseFloorCandidateFrames = 0;
+            qInfo().noquote() << QStringLiteral(
+                "SpectrumWidget: noise floor %1 -> %2 dBm adopted after %3 ms (%4 frames)")
+                .arg(adoptedFromDbm, 0, 'f', 1)
+                .arg(m_noiseFloorBaselineDbm, 0, 'f', 1)
+                .arg(candidateAgeMs)
+                .arg(adoptedFrames);
         } else {
             m_noiseFloorCandidateValid = false;
             m_noiseFloorCandidateFrames = 0;
-        }
 
-        const float elapsedSec = std::clamp(
-            static_cast<float>(nowMs - m_noiseFloorLastSampleMs) / 1000.0f,
-            0.001f, 1.0f);
-        float tauSec = 2.5f;
-        if (baselineDeltaAbs > 20.0f)      tauSec = 0.08f;
-        else if (baselineDeltaAbs > 10.0f) tauSec = 0.15f;
-        else if (baselineDeltaAbs > 5.0f)  tauSec = 0.35f;
-        else if (baselineDeltaAbs < 0.60f) tauSec = 8.0f;
-        if (baselineDelta < -1.0f)       tauSec = std::min(tauSec, 0.12f);
-        else if (baselineDelta > 1.0f)   tauSec = std::max(tauSec, 1.2f);
+            const float elapsedSec = std::clamp(
+                static_cast<float>(nowMs - m_noiseFloorLastSampleMs) / 1000.0f,
+                0.001f, 1.0f);
+            float tauSec = 2.5f;
+            if (baselineDeltaAbs > 20.0f)      tauSec = 0.08f;
+            else if (baselineDeltaAbs > 10.0f) tauSec = 0.15f;
+            else if (baselineDeltaAbs > 5.0f)  tauSec = 0.35f;
+            else if (baselineDeltaAbs < 0.60f) tauSec = 8.0f;
+            if (baselineDelta < -1.0f)       tauSec = std::min(tauSec, 0.12f);
+            else if (baselineDelta > 1.0f)   tauSec = std::max(tauSec, 1.2f);
 
-        const float alpha = 1.0f - std::exp(-elapsedSec / tauSec);
-        m_noiseFloorBaselineDbm =
-            (1.0f - alpha) * m_noiseFloorBaselineDbm + alpha * frameFloor;
-        m_noiseFloorLastSampleMs = nowMs;
-        if (baselineDeltaAbs > kTransientShiftDb) {
-            m_noiseFloorCandidateValid = false;
-            m_noiseFloorCandidateFrames = 0;
+            const float alpha = 1.0f - std::exp(-elapsedSec / tauSec);
+            m_noiseFloorBaselineDbm =
+                (1.0f - alpha) * m_noiseFloorBaselineDbm + alpha * frameFloor;
+            m_noiseFloorLastSampleMs = nowMs;
         }
     }
 
