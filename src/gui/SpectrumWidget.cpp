@@ -9183,8 +9183,8 @@ void SpectrumWidget::setDuplexTxHold(bool hold)
         // kept for the transmit mode, else top +10 dBm over the receive
         // bottom; the operator's changes during the over go to that scale
         // (setDupTxScale) and are kept for the mode when it ends; the receive
-        // scale comes back with the hold's end (the over's receive tail
-        // included). A range set meanwhile from elsewhere (the radio's echo,
+        // scale comes back at the unkey (build 1041; was with the hold's end,
+        // 500 ms later). A range set meanwhile from elsewhere (the radio's echo,
         // the model) is applied then, as with the fixed TX scale. Display
         // only: nothing is sent to the radio.
         if (!m_dupTopActive) {
@@ -9216,30 +9216,37 @@ void SpectrumWidget::setDuplexTxHold(bool hold)
     }
     if (!m_dupTxHold)
         return;
+    // ANAN fork build 1041 (operator, 11.12: "the problem is the too long
+    // delay of half a second; the scales differ, so the operator sees a jump
+    // after going back to receive"). The receive scale comes back at the
+    // unkey itself, no longer with the hold's end 500 ms later -- the trace
+    // had been showing receive in the over's scale until then. The hold of
+    // the automatics (noise floor, squelch, black level, blanker) still runs
+    // its 500 ms: they do not move the scale while it lasts.
+    if (m_dupTopActive) {   // build 721: the operator's scale back
+        m_dupTopActive = false;
+        // Build 722: the over's scale, if the operator moved it, kept for
+        // the mode.
+        if (m_dupScaleEdited && !m_dupTxMode.isEmpty()) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("AnanDupTxScale_") + m_dupTxMode,
+                        QString::number(m_refLevel, 'f', 1) + QLatin1Char(';')
+                            + QString::number(m_refLevel - m_dynamicRange, 'f', 1));
+            st.save();
+        }
+        m_dupScaleEdited = false;
+        m_refLevel = m_dupSavedRefLevel;
+        m_dynamicRange = m_dupSavedDynamicRange;
+        markOverlayDirty();
+        if (m_txFixedDeferredValid) {
+            m_txFixedDeferredValid = false;
+            applyDbmRangeImmediate(m_txFixedDeferredMin, m_txFixedDeferredMax);
+        }
+    }
     QTimer::singleShot(500, this, [this, gen] {
         if (gen != m_dupTxHoldGen)
             return;
         m_dupTxHold = false;
-        if (m_dupTopActive) {   // build 721: the operator's scale back
-            m_dupTopActive = false;
-            // Build 722: the over's scale, if the operator moved it, kept for
-            // the mode.
-            if (m_dupScaleEdited && !m_dupTxMode.isEmpty()) {
-                auto& st = AppSettings::instance();
-                st.setValue(QStringLiteral("AnanDupTxScale_") + m_dupTxMode,
-                            QString::number(m_refLevel, 'f', 1) + QLatin1Char(';')
-                                + QString::number(m_refLevel - m_dynamicRange, 'f', 1));
-                st.save();
-            }
-            m_dupScaleEdited = false;
-            m_refLevel = m_dupSavedRefLevel;
-            m_dynamicRange = m_dupSavedDynamicRange;
-            markOverlayDirty();
-            if (m_txFixedDeferredValid) {
-                m_txFixedDeferredValid = false;
-                applyDbmRangeImmediate(m_txFixedDeferredMin, m_txFixedDeferredMax);
-            }
-        }
     });
 }
 
