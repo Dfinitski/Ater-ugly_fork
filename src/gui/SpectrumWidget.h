@@ -2678,6 +2678,11 @@ private:
     QRhiShaderResourceBindings* m_ovPreviewSrb{nullptr};
     QRhiBuffer* m_ovPreviewUbo{nullptr};
     QRhiBuffer* m_ovVbo{nullptr};
+    // ANAN fork build 1046: the chrome overlay in a resize preview, as two
+    // quads -- the part left of the dBm strip stretched, the strip at its own
+    // width on the right edge (8 vertices, pos2 + uv2).
+    QRhiBuffer* m_ovSplitVbo{nullptr};
+    bool m_ovSplitReady{false};
     QRhiTexture* m_ovGpuTex{nullptr};
     QRhiSampler* m_ovSampler{nullptr};
     QImage m_overlayStatic;     // screen-space chrome — drawn ABOVE FFT

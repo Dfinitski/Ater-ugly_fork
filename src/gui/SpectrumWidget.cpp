@@ -15972,6 +15972,12 @@ void SpectrumWidget::initOverlayPipeline()
 
     m_ovVbo = r->newBuffer(QRhiBuffer::Immutable, QRhiBuffer::VertexBuffer, sizeof(kQuadData));
     m_ovVbo->create();
+    m_ovSplitVbo = r->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer,
+                                2 * sizeof(kQuadData));   // build 1046
+    if (!m_ovSplitVbo->create()) {
+        delete m_ovSplitVbo;
+        m_ovSplitVbo = nullptr;
+    }
 
     const qreal dpr = devicePixelRatioF();
     const QSize fullFramePx = fullFrameTextureSize();
@@ -18279,6 +18285,34 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
         QRect(wfRect.x(), wfRect.y(),
               std::min(wfContentW, waterfallTimeScaleRect(wfRect).left() - wfRect.left()),
               wfRect.height()), logicalSize);
+    // ANAN fork build 1046 (operator, 12.12: "when the panadapter is resized
+    // the level scale strip widens too and then comes back; can it simply not
+    // scale?"). The resize preview stretches the last committed frame to the
+    // new size until the settle commit (build 460), the chrome overlay with
+    // it -- the dBm strip (and the waterfall's time strip under it) on the
+    // right widened and narrowed back. In the preview the chrome is drawn as
+    // two quads: the part left of the strip stretched over what is left of
+    // the new width, the strip at its own width on the right edge. Vertical:
+    // stretched as before (the height's commit too comes at the settle).
+    m_ovSplitReady = false;
+    if (resizePreview && m_ovSplitVbo && w > DBM_STRIP_W * 2) {
+        const QSize outPx = renderTarget()->pixelSize();
+        const float stripPx = static_cast<float>(DBM_STRIP_W * devicePixelRatioF());
+        if (outPx.width() > stripPx * 2.0f) {
+            const float fo = stripPx / static_cast<float>(outPx.width());       // of the output
+            const float fs = static_cast<float>(DBM_STRIP_W) / static_cast<float>(w);   // of the texture
+            const float xs = 1.0f - 2.0f * fo;
+            const float us = 1.0f - fs;
+            const float v[] = {
+                -1.0f, -1.0f, 0.0f, 1.0f,   xs, -1.0f, us, 1.0f,
+                -1.0f,  1.0f, 0.0f, 0.0f,   xs,  1.0f, us, 0.0f,
+                   xs, -1.0f,   us, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f,
+                   xs,  1.0f,   us, 0.0f, 1.0f,  1.0f, 1.0f, 0.0f,
+            };
+            batch->updateDynamicBuffer(m_ovSplitVbo, 0, sizeof(v), v);
+            m_ovSplitReady = true;
+        }
+    }
     cb->resourceUpdate(batch);
 
     // Begin render pass
@@ -18470,9 +18504,16 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
         cb->setViewport({0, 0,
             static_cast<float>(outputSize.width()),
             static_cast<float>(outputSize.height())});
-        const QRhiCommandBuffer::VertexInput vbuf(m_ovVbo, 0);
-        cb->setVertexInput(0, 1, &vbuf);
-        cb->draw(4);
+        if (m_ovSplitReady) {   // build 1046: the resize preview, strip unscaled
+            const QRhiCommandBuffer::VertexInput vbuf(m_ovSplitVbo, 0);
+            cb->setVertexInput(0, 1, &vbuf);
+            cb->draw(4, 1, 0, 0);
+            cb->draw(4, 1, 4, 0);
+        } else {
+            const QRhiCommandBuffer::VertexInput vbuf(m_ovVbo, 0);
+            cb->setVertexInput(0, 1, &vbuf);
+            cb->draw(4);
+        }
     }
 
     drawWaterfallTimeMarkersGpu(cb);
@@ -18548,6 +18589,8 @@ void SpectrumWidget::releaseResources()
     delete m_ovPreviewSrb;      m_ovPreviewSrb = nullptr;
     delete m_ovPreviewUbo;      m_ovPreviewUbo = nullptr;
     delete m_ovVbo;          m_ovVbo = nullptr;
+    delete m_ovSplitVbo;     m_ovSplitVbo = nullptr;   // build 1046
+    m_ovSplitReady = false;
     delete m_ovGpuTex;       m_ovGpuTex = nullptr;
     delete m_ovSampler;      m_ovSampler = nullptr;
 
