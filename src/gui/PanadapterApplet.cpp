@@ -685,7 +685,12 @@ void PanadapterApplet::setMultiPanMode(bool multi)
     // docked panadapter pops out from its corner too, as from its menu.
     if (m_popOutBtn) m_popOutBtn->setVisible(true);
     if (m_popOutMinBtn) m_popOutMinBtn->setVisible(!m_isFloating);   // build 977: docked only
-    if (m_maxBtn) m_maxBtn->setVisible(multi);
+    // ANAN fork build 1045 (operator, 12.12: "the square does nothing; it was
+    // to go, the arrow in its place"): maximizeRequested() is connected to
+    // nothing, so the button is never shown; the arrow and the cross are
+    // left, centred over the dBm strip (build 968).
+    if (m_maxBtn) m_maxBtn->setVisible(false);
+    Q_UNUSED(multi);
     // Build 977 (operator, 04.12): the close cross on the right of the top
     // row always (closing the last or the base receiver's panadapter is
     // still refused by MainWindow).
