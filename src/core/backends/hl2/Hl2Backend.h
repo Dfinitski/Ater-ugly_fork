@@ -1018,6 +1018,10 @@ private:
         bool valid{false};
     };
     MicronFrame m_micronSm;                    // smoothed (FFT AVG)
+    // Build 1043: the smoothed spectrum as it was at key-down, put back
+    // kMicronOverGuardMs after the over so it goes on from there.
+    MicronFrame m_micronSmPreOver;
+    qint64 m_micronOverEndMs{0};               // first frame after the over
     MicronFrame m_micronCache[6];              // newest frame of each rate
     float m_micronNoiseDb{-200.0f};
     std::uint32_t m_micronNoiseRand{0x9E3779B9u};   // build 988: the waterfall's synthetic noise (xorshift)

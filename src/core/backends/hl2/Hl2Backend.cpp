@@ -4706,6 +4706,8 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         m_micronAccN = 0;
         m_micronAccSpanHz = 0.0;
         m_micronSm = MicronFrame();
+        m_micronSmPreOver = MicronFrame();   // build 1043
+        m_micronOverEndMs = 0;
         for (MicronFrame& c : m_micronCache)
             c = MicronFrame();
         m_micronNoiseDb = -200.0f;
@@ -8035,6 +8037,39 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
     for (int j = 0; j < kBins; ++j)
         m_micronAcc[static_cast<std::size_t>(j)] += std::pow(10.0, 0.1 * static_cast<double>(f.db[static_cast<std::size_t>(j)]));
     ++m_micronAccN;
+
+    // ANAN fork build 1043 (operator, 11.12, build 1042: "now the noise line
+    // hangs very long"). The smoothed spectrum took the over's frames in
+    // (the receiver hears little while transmitting) and came back from them
+    // only at the FFT AVG's pace -- seconds -- and the floor and the noise
+    // line with it, which 1042 then held all that time. Now it is kept as it
+    // was at key-down and put back kMicronOverGuardMs after the over (the
+    // receiver still hears the transmitter 178-285 ms after the unkey); the
+    // frames after that go on averaging from there, moved to new
+    // frequencies as below if the view moved meanwhile. The trace during the
+    // over and its tail is as before.
+    {
+        constexpr qint64 kMicronOverGuardMs = 350;   // as kAnanUnkeyGuardMs
+        if (m_keyed || m_radioPtt) {
+            if (!m_micronSmPreOver.valid && m_micronSm.valid)
+                m_micronSmPreOver = m_micronSm;
+            m_micronOverEndMs = 0;
+        } else if (m_micronSmPreOver.valid) {
+            if (m_micronOverEndMs == 0)
+                m_micronOverEndMs = now;
+            if (now - m_micronOverEndMs >= kMicronOverGuardMs) {
+                m_micronSm = m_micronSmPreOver;
+                // One frame interval back, so this frame is averaged in as a
+                // frame, not taken whole for the time the over lasted.
+                m_micronSm.timeMs = now - 1000 / std::max(1, r.panFps);
+                m_micronSmPreOver = MicronFrame();
+                m_micronOverEndMs = 0;
+                qCInfo(lcHl2).noquote()
+                    << QStringLiteral("Micron: the smoothed band scope from before the over put back, %1 ms after it")
+                           .arg(kMicronOverGuardMs);
+            }
+        }
+    }
 
     // The smoothed spectrum (FFT AVG, as Hl2Spectrum: tau from the setting,
     // alpha = 1 - exp(-dt / tau), power or with the weighted average dB), in
