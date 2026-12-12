@@ -2188,6 +2188,14 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
                 wf = SpectrumCoverage();
         }
         const std::vector<float> dbm = resample(bins);
+        // ANAN fork build 1044: while transmitting the step only marks the
+        // over for the hold after it (1042 never saw the over here: this
+        // call was skipped while transmitting) and, in DUP, gives the line
+        // the over's own value.
+        if (ids->ddcIndex < 2 && txOnAir && bins.size() == n) {
+            const auto [tlo, thi] = producer->unsettledBins();
+            ananNoiseLineStep(ids->ddcIndex, bins, rate, first, keep, tlo, thi, nullptr);
+        }
         // Build 298: the floor from the spectrum as drawn (after the FFT
         // average), as MicronSDR takes it from its smoothed spectrum.
         if (ids->ddcIndex < 2 && !txOnAir && bins.size() == n) {
@@ -4708,6 +4716,7 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         m_micronSm = MicronFrame();
         m_micronSmPreOver = MicronFrame();   // build 1043
         m_micronOverEndMs = 0;
+        m_micronSmOver = MicronFrame();      // build 1044
         for (MicronFrame& c : m_micronCache)
             c = MicronFrame();
         m_micronNoiseDb = -200.0f;
@@ -7878,8 +7887,11 @@ bool Hl2Backend::noiseLineHeldAfterOver(int rx, double nowDb)
     const bool newLevel = age >= kNoiseLineGuardMs && t - h.stableSinceMs >= kNoiseLineNewLevelMs;
     if (!back && !newLevel && age < kNoiseLineCapMs) {
         // Held, not stale: the line stays drawn (it hides 3 s after its last
-        // value) at the value from before the over.
-        anan::AnanUiState::instance().shownFloorAtMs[rx] = t;
+        // value) at the value from before the over -- build 1044: put back
+        // at once if the over (DUP) showed its own.
+        auto& ui = anan::AnanUiState::instance();
+        ui.shownFloorDbm[rx] = held + ananDisplayCalDb() - ananXvtrRxGainDb(rx);
+        ui.shownFloorAtMs[rx] = t;
         return true;
     }
     qCInfo(lcHl2).noquote()
@@ -7896,6 +7908,27 @@ bool Hl2Backend::noiseLineHeldAfterOver(int rx, double nowDb)
                                     : QStringLiteral("released at the cap"));
     h = NoiseLineHold{};
     return false;
+}
+
+// ANAN fork build 1044 (operator, 11.12, DUP: the receive and the transmit
+// states remembered and put in at the change). In DUP the receivers go on
+// through the over and hear it; the noise line shows what they hear then --
+// its own value, smoothed as the receive one and kept from over to over, so
+// the next over starts the line where the last one left it (with the
+// spectrum's average, Hl2Spectrum::markOverStart). Display only: Auto AGC,
+// the AGC gate and the AUTO attenuator stay on the receive value (the AGC is
+// held through the over); after the over the receive value is back at once
+// and held (noiseLineHeldAfterOver).
+void Hl2Backend::ananNoiseLineOverValue(int rx, double nowDb)
+{
+    if (rx < 0 || rx > 3 || !std::isfinite(nowDb))
+        return;
+    double& v = m_ananShownFloorTx[rx];
+    v = m_ananShownFloorTxOk[rx] ? 0.8 * v + 0.2 * nowDb : nowDb;
+    m_ananShownFloorTxOk[rx] = true;
+    auto& ui = anan::AnanUiState::instance();
+    ui.shownFloorDbm[rx] = v + ananDisplayCalDb() - ananXvtrRxGainDb(rx);
+    ui.shownFloorAtMs[rx] = QDateTime::currentMSecsSinceEpoch();
 }
 
 // Build 981: the ANAN's noise line (ananNoiseLineStep, from "the noise floor
@@ -8051,12 +8084,22 @@ void Hl2Backend::onMicronScopeFrame(const QList<float>& db, double centerHz, dou
     {
         constexpr qint64 kMicronOverGuardMs = 350;   // as kAnanUnkeyGuardMs
         if (m_keyed || m_radioPtt) {
-            if (!m_micronSmPreOver.valid && m_micronSm.valid)
+            if (!m_micronSmPreOver.valid && m_micronSm.valid) {
                 m_micronSmPreOver = m_micronSm;
+                // Build 1044: the over goes on from the smoothed band scope
+                // the last over ended with (moved to this frame's
+                // frequencies below if the view moved).
+                if (m_micronSmOver.valid) {
+                    m_micronSm = m_micronSmOver;
+                    m_micronSm.timeMs = now - 1000 / std::max(1, r.panFps);
+                }
+            }
             m_micronOverEndMs = 0;
         } else if (m_micronSmPreOver.valid) {
-            if (m_micronOverEndMs == 0)
+            if (m_micronOverEndMs == 0) {
                 m_micronOverEndMs = now;
+                m_micronSmOver = m_micronSm;   // build 1044: as the over left it
+            }
             if (now - m_micronOverEndMs >= kMicronOverGuardMs) {
                 m_micronSm = m_micronSmPreOver;
                 // One frame interval back, so this frame is averaged in as a
@@ -14268,11 +14311,13 @@ void Hl2Backend::ananNoiseLineStep(int rx, const std::vector<float>& rawDbfs, do
     // with the automatic"): the floor is measured for RX3 / RX4 as well and
     // feeds their Auto AGC. The AUTO attenuator and the own-noise capture
     // stay with RX1 / RX2 (the two ADCs' attenuators).
-    if (rx >= 0 && rx <= 3 && (m_keyed || m_radioPtt)) {
+    const bool overNow = m_keyed || m_radioPtt;
+    if (rx >= 0 && rx <= 3 && overNow) {
         m_noiseLineHold[rx].active = true;   // build 1042
         m_noiseLineHold[rx].sinceMs = 0;
     }
-    if (rx < 0 || rx > 3 || rawDbfs.size() < 64 || rateHz <= 0.0 || m_keyed || m_radioPtt)
+    // Build 1044: in DUP the over's frames give the line its over value.
+    if (rx < 0 || rx > 3 || rawDbfs.size() < 64 || rateHz <= 0.0 || (overNow && !m_ananDuplex))
         return;
     const std::size_t n = rawDbfs.size();
     // ANAN fork build 297 (operator, 11.11: "the median cannot be the noise
@@ -14377,6 +14422,10 @@ void Hl2Backend::ananNoiseLineStep(int rx, const std::vector<float>& rawDbfs, do
     // Kept WITHOUT the meter's calibration (AUTO ATT works on differences);
     // published with it, on the ruler the trace is drawn on.
     const double now = 10.0 * std::log10(meanPerBin) + m_dbRef.offsetDb() + ananRbwTo500HzDb(rateHz, n);
+    if (overNow) {   // build 1044: DUP, the over's own value
+        ananNoiseLineOverValue(rx, now);
+        return;
+    }
     if (noiseLineHeldAfterOver(rx, now))   // build 1042
         return;
     // In dB, after the mean was taken in power: smoothing only.

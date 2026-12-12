@@ -664,6 +664,11 @@ private:
     };
     NoiseLineHold m_noiseLineHold[4];
     bool noiseLineHeldAfterOver(int rx, double nowDb);
+    // Build 1044: in DUP the noise line has a value of its own while
+    // transmitting (the receivers hear the over), kept from over to over.
+    double m_ananShownFloorTx[4] = {0.0, 0.0, 0.0, 0.0};
+    bool m_ananShownFloorTxOk[4] = {false, false, false, false};
+    void ananNoiseLineOverValue(int rx, double nowDb);
     // Own-noise capture (Setup > Receive): all receivers that own their
     // attenuator at ATT 31 dB for a moment (ananOwnNoiseCaptureStep).
     struct OwnNoiseCapture {
@@ -1022,6 +1027,7 @@ private:
     // kMicronOverGuardMs after the over so it goes on from there.
     MicronFrame m_micronSmPreOver;
     qint64 m_micronOverEndMs{0};               // first frame after the over
+    MicronFrame m_micronSmOver;                // build 1044: as the last over left it
     MicronFrame m_micronCache[6];              // newest frame of each rate
     float m_micronNoiseDb{-200.0f};
     std::uint32_t m_micronNoiseRand{0x9E3779B9u};   // build 988: the waterfall's synthetic noise (xorshift)

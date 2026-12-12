@@ -138,6 +138,8 @@ void Hl2Spectrum::setLogAverage(bool on) noexcept
 void Hl2Spectrum::shiftBins(int k) noexcept
 {
     clearSnapshots();   // another axis
+    if (k != 0)
+        m_overAvg.valid = false;   // build 1044: on the old axis
     if (k == 0 || !m_haveAverage)
         return;
     const int n = m_fftSize;
@@ -241,6 +243,7 @@ void Hl2Spectrum::dropAverage() noexcept
     m_avgPower.assign(static_cast<std::size_t>(m_fftSize), 0.0);
     m_haveAverage = false;
     clearSnapshots();
+    m_overAvg.valid = false;   // build 1044
 }
 
 void Hl2Spectrum::clearSnapshots() noexcept
@@ -264,6 +267,16 @@ void Hl2Spectrum::markOverStart() noexcept
     }
     if (best)
         m_preOver = *best;
+    // Build 1044 (operator, 11.12: remember the receive and the transmit
+    // states and put them in at the change -- the smooth build-up only once,
+    // while learning). The over goes on from the average the last over ended
+    // with.
+    m_overStartSample = m_clockSamples;
+    if (m_overAvg.valid && m_overAvg.log == m_logAverage
+        && m_overAvg.power.size() == m_avgPower.size()) {
+        m_avgPower = m_overAvg.power;
+        m_haveAverage = true;
+    }
 }
 
 void Hl2Spectrum::restorePreOver() noexcept
@@ -271,6 +284,24 @@ void Hl2Spectrum::restorePreOver() noexcept
     if (!m_overActive)
         return;
     m_overActive = false;
+    // Build 1044: the over's own average, for the next over -- the newest
+    // snapshot taken inside it, at least 150 ms after it began (the radio
+    // keys before the host hears of it) and 100 ms before now (not the
+    // unkey's tail). None (a short over): the one kept stays.
+    {
+        const double rate = m_sampleRateHz > 0.0 ? m_sampleRateHz : 192000.0;
+        const std::uint64_t from = m_overStartSample + static_cast<std::uint64_t>(rate * 0.15);
+        const std::uint64_t lag = static_cast<std::uint64_t>(rate * 0.1);
+        const AvgSnapshot* best = nullptr;
+        for (const auto& s : m_snaps) {
+            if (!s.valid || s.atSample < from || s.atSample + lag > m_clockSamples)
+                continue;
+            if (!best || s.atSample > best->atSample)
+                best = &s;
+        }
+        if (best && best->power.size() == m_avgPower.size())
+            m_overAvg = *best;
+    }
     accClear();   // the partial window may still hold the over
     if (m_preOver.valid && m_preOver.log == m_logAverage
         && m_preOver.power.size() == m_avgPower.size()) {

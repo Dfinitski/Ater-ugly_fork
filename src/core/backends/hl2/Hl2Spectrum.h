@@ -204,6 +204,12 @@ private:
     int m_snapNext = 0;
     AvgSnapshot m_preOver;
     bool m_overActive = false;
+    // ANAN fork build 1044: the average as the last over left it (taken in
+    // restorePreOver()), put in at the next markOverStart(): the over's
+    // spectrum shows at once instead of building up from the receive one.
+    // Dropped with the average and when the axis moves.
+    AvgSnapshot m_overAvg;
+    std::uint64_t m_overStartSample = 0;
     void clearSnapshots() noexcept;
     std::vector<float> m_rawBins;   // see rawBins()
     // Opaque FFTW handles (kept as void* so fftw3.h stays out of the header).
