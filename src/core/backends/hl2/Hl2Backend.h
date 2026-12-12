@@ -649,6 +649,21 @@ private:
     // same floor.
     double m_ananShownFloor[4] = {0.0, 0.0, 0.0, 0.0};   // build 491: RX3 / RX4 too
     bool m_ananShownFloorOk[4] = {false, false, false, false};
+    // ANAN fork build 1042: the noise line (and what follows it: Auto AGC,
+    // the AGC gate) stays where it was through the over and after it until
+    // the floor measured is back near it -- see noiseLineHeldAfterOver().
+    struct NoiseLineHold {
+        bool active = false;          // an over was seen
+        qint64 sinceMs = 0;           // first value after the over
+        qint64 inBandSinceMs = 0;     // back within kNoiseLineBackDb since
+        qint64 stableSinceMs = 0;     // a level of its own since
+        double stableRefDb = 0.0;
+        double minDb = 0.0;           // the lowest value seen while held
+        double maxDb = 0.0;
+        int values = 0;
+    };
+    NoiseLineHold m_noiseLineHold[4];
+    bool noiseLineHeldAfterOver(int rx, double nowDb);
     // Own-noise capture (Setup > Receive): all receivers that own their
     // attenuator at ATT 31 dB for a moment (ananOwnNoiseCaptureStep).
     struct OwnNoiseCapture {

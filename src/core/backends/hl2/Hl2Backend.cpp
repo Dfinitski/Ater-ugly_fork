@@ -7817,6 +7817,85 @@ void Hl2Backend::micronPublishFloor(double f0, double f1)
     micronNoiseLineStep(static_cast<double>(floorDbm));   // build 981
 }
 
+// ANAN fork build 1042 (operator, 11.12: "the noise line in 500 Hz must stand
+// still and wait for the unfreeze; instead it drops and then comes back").
+// After an over the receive data still carries it for a while (the
+// receivers hear the transmitter 178-285 ms after the unkey, the spectrum's
+// average and the band scope's smoothing hold the over's frames longer), and
+// the line followed that at once: down, then back. Now the line -- and with
+// it Auto AGC and the AGC gate, which follow it -- keeps the value it had
+// before the over until the floor measured after it is back within
+// kNoiseLineBackDb of that value for kNoiseLineBackMs, at least
+// kNoiseLineGuardMs after the first value after the over. A floor that
+// really changed meanwhile (an antenna, a band) is taken once it has held a
+// level of its own for kNoiseLineNewLevelMs; kNoiseLineCapMs at most.
+bool Hl2Backend::noiseLineHeldAfterOver(int rx, double nowDb)
+{
+    constexpr qint64 kNoiseLineGuardMs = 350;      // as kAnanUnkeyGuardMs
+    constexpr double kNoiseLineBackDb = 3.0;
+    constexpr qint64 kNoiseLineBackMs = 150;
+    constexpr double kNoiseLineStableDb = 1.5;
+    constexpr qint64 kNoiseLineNewLevelMs = 1000;
+    constexpr qint64 kNoiseLineCapMs = 3000;
+    if (rx < 0 || rx > 3)
+        return false;
+    NoiseLineHold& h = m_noiseLineHold[rx];
+    if (!h.active)
+        return false;
+    if (!m_ananShownFloorOk[rx]) {   // nothing to hold yet
+        h = NoiseLineHold{};
+        return false;
+    }
+    const qint64 t = QDateTime::currentMSecsSinceEpoch();
+    if (h.sinceMs == 0) {
+        h.sinceMs = t;
+        h.inBandSinceMs = 0;
+        h.stableSinceMs = t;
+        h.stableRefDb = nowDb;
+        h.minDb = nowDb;
+        h.maxDb = nowDb;
+        h.values = 0;
+    }
+    ++h.values;
+    h.minDb = std::min(h.minDb, nowDb);
+    h.maxDb = std::max(h.maxDb, nowDb);
+    const double held = m_ananShownFloor[rx];
+    if (std::abs(nowDb - held) <= kNoiseLineBackDb) {
+        if (h.inBandSinceMs == 0)
+            h.inBandSinceMs = t;
+    } else {
+        h.inBandSinceMs = 0;
+    }
+    if (std::abs(nowDb - h.stableRefDb) > kNoiseLineStableDb) {
+        h.stableRefDb = nowDb;
+        h.stableSinceMs = t;
+    }
+    const qint64 age = t - h.sinceMs;
+    const bool back = age >= kNoiseLineGuardMs && h.inBandSinceMs > 0
+                      && t - h.inBandSinceMs >= kNoiseLineBackMs;
+    const bool newLevel = age >= kNoiseLineGuardMs && t - h.stableSinceMs >= kNoiseLineNewLevelMs;
+    if (!back && !newLevel && age < kNoiseLineCapMs) {
+        // Held, not stale: the line stays drawn (it hides 3 s after its last
+        // value) at the value from before the over.
+        anan::AnanUiState::instance().shownFloorAtMs[rx] = t;
+        return true;
+    }
+    qCInfo(lcHl2).noquote()
+        << QStringLiteral("ANAN noise line RX%1: held %2 ms after the over (%3 values, %4 .. %5 dB "
+                          "against the line), %6")
+               .arg(rx + 1)
+               .arg(age)
+               .arg(h.values)
+               .arg(h.minDb - held, 0, 'f', 1)
+               .arg(h.maxDb - held, 0, 'f', 1)
+               .arg(back ? QStringLiteral("the floor back at the line")
+                         : newLevel ? QStringLiteral("a new floor level, %1 dB")
+                                          .arg(nowDb - held, 0, 'f', 1)
+                                    : QStringLiteral("released at the cap"));
+    h = NoiseLineHold{};
+    return false;
+}
+
 // Build 981: the ANAN's noise line (ananNoiseLineStep, from "the noise floor
 // is kept WITHOUT the meter's calibration" on) for the Micron's receiver, on
 // the band scope floor -- the same quantity: the 20th percentile of the
@@ -7828,12 +7907,18 @@ void Hl2Backend::micronPublishFloor(double f0, double f1)
 void Hl2Backend::micronNoiseLineStep(double floorDispDbm)
 {
     constexpr int rx = 0;
+    if (m_keyed || m_radioPtt) {
+        m_noiseLineHold[rx].active = true;   // build 1042
+        m_noiseLineHold[rx].sinceMs = 0;
+    }
     if (!m_micron.load(std::memory_order_relaxed) || m_rx.empty() || m_keyed || m_radioPtt
         || !std::isfinite(floorDispDbm))
         return;
     const double calDb = ananDisplayCalDb();
     const double xvtrDb = ananXvtrRxGainDb(rx);
     const double now = floorDispDbm - calDb + xvtrDb;
+    if (noiseLineHeldAfterOver(rx, now))   // build 1042
+        return;
     m_ananShownFloor[rx] = m_ananShownFloorOk[rx] ? 0.8 * m_ananShownFloor[rx] + 0.2 * now : now;
     m_ananShownFloorOk[rx] = true;
     auto& ui = anan::AnanUiState::instance();
@@ -14148,6 +14233,10 @@ void Hl2Backend::ananNoiseLineStep(int rx, const std::vector<float>& rawDbfs, do
     // with the automatic"): the floor is measured for RX3 / RX4 as well and
     // feeds their Auto AGC. The AUTO attenuator and the own-noise capture
     // stay with RX1 / RX2 (the two ADCs' attenuators).
+    if (rx >= 0 && rx <= 3 && (m_keyed || m_radioPtt)) {
+        m_noiseLineHold[rx].active = true;   // build 1042
+        m_noiseLineHold[rx].sinceMs = 0;
+    }
     if (rx < 0 || rx > 3 || rawDbfs.size() < 64 || rateHz <= 0.0 || m_keyed || m_radioPtt)
         return;
     const std::size_t n = rawDbfs.size();
@@ -14253,6 +14342,8 @@ void Hl2Backend::ananNoiseLineStep(int rx, const std::vector<float>& rawDbfs, do
     // Kept WITHOUT the meter's calibration (AUTO ATT works on differences);
     // published with it, on the ruler the trace is drawn on.
     const double now = 10.0 * std::log10(meanPerBin) + m_dbRef.offsetDb() + ananRbwTo500HzDb(rateHz, n);
+    if (noiseLineHeldAfterOver(rx, now))   // build 1042
+        return;
     // In dB, after the mean was taken in power: smoothing only.
     m_ananShownFloor[rx] = m_ananShownFloorOk[rx] ? 0.8 * m_ananShownFloor[rx] + 0.2 * now : now;
     m_ananShownFloorOk[rx] = true;
