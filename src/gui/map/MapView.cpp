@@ -423,6 +423,17 @@ void MapView::configureViewportInput(QWidget* viewport)
     }
     viewport->setMouseTracking(true);
     viewport->installEventFilter(this);
+    // ANAN fork build 1054 (operator, 13.12: "the left button glues the map
+    // to the pointer until the right button is pressed"). QGVMapQGView starts
+    // its map drag on the press but, with no scene item under the pointer,
+    // QGraphicsView::mousePressEvent leaves the press IGNORED (as QGVMap does
+    // after it), so it travels up to the AetherMap window. That window (no
+    // frame, translucent) starts its own manual window move there and grabs
+    // the mouse (FramelessMoveHelper on Windows), so the release goes to the
+    // window and never reaches the view: the view stays in MovingMap and,
+    // with mouse tracking on, pans with every later move until a right press
+    // changes its state. Mouse events on the map stop at the viewport.
+    viewport->setAttribute(Qt::WA_NoMousePropagation, true);
 }
 
 void MapView::fallBackToRasterViewport()
