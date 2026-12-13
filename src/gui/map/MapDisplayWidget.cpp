@@ -24,9 +24,17 @@ namespace {
 // flat PSK map on QGraphicsView's raster viewport in that configuration.
 // Discovered while opening Tools → PSK Reporter on a GPU-spectrum build
 // (PR #5595). Not a performance claim — compatibility only.
+//
+// ANAN fork build 1052 (operator's log 13.12: the app menu dead after
+// AetherMap). On Windows the panadapter is a Direct3D 11 QRhiWidget; the
+// first QOpenGLWidget viewport made Qt re-create the MAIN window's native
+// window (the spectrum's QRhi released and initialized again the moment the
+// map opened), and Windows destroyed every window the old one owned with it.
+// The flat map therefore stays on the raster viewport there too: no OpenGL
+// in the process while the globe is off.
 MapView::ViewportMode flatMapViewportMode()
 {
-#if defined(Q_OS_MACOS) && defined(AETHER_GPU_SPECTRUM)
+#if (defined(Q_OS_MACOS) && defined(AETHER_GPU_SPECTRUM)) || defined(Q_OS_WIN)
     return MapView::ViewportMode::Raster;
 #else
     return MapView::ViewportMode::OpenGlIfAvailable;

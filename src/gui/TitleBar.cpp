@@ -1231,7 +1231,7 @@ static int reviveDeadTopLevelWindows()
 
 #ifdef Q_OS_WIN
 // Build 1051: defined after StickyMenuTree (below), which it closes.
-static void afterMainWindowRecreated(QObject* stickyTree);
+static void afterMainWindowRecreated(QObject* stickyTree, QWidget* mainWindow);
 #endif
 
 bool TitleBar::eventFilter(QObject* obj, QEvent* ev)
@@ -1241,7 +1241,7 @@ bool TitleBar::eventFilter(QObject* obj, QEvent* ev)
     // reviveDeadTopLevelWindows). After the event: the owned windows are gone
     // by then. A sticky tree open across it is closed first.
     if (obj == window() && ev->type() == QEvent::WinIdChange) {
-        QTimer::singleShot(0, this, [this]() { afterMainWindowRecreated(m_stickyAppMenu); });
+        QTimer::singleShot(0, this, [this]() { afterMainWindowRecreated(m_stickyAppMenu, window()); });
     }
 #endif
     if (obj == window() && ev->type() == QEvent::WindowStateChange) {
@@ -1607,8 +1607,22 @@ private:
 
 #ifdef Q_OS_WIN
 // Build 1051: see the WinIdChange branch of TitleBar::eventFilter().
-static void afterMainWindowRecreated(QObject* stickyTree)
+static void afterMainWindowRecreated(QObject* stickyTree, QWidget* mainWindow)
 {
+    // Build 1052: which kind of native surface the main window has now. Also
+    // logged at its first creation; a second line in a session is a
+    // re-creation (and its surface type says why).
+    if (QWindow* handle = mainWindow ? mainWindow->windowHandle() : nullptr) {
+        const char* kind = "other";
+        switch (handle->surfaceType()) {
+        case QSurface::RasterSurface:    kind = "raster"; break;
+        case QSurface::OpenGLSurface:    kind = "OpenGL"; break;
+        case QSurface::Direct3DSurface:  kind = "Direct3D"; break;
+        case QSurface::VulkanSurface:    kind = "Vulkan"; break;
+        default: break;
+        }
+        qCWarning(lcGui) << "TitleBar: main window native window created, surface" << kind;
+    }
     auto* tree = static_cast<StickyMenuTree*>(stickyTree);
     if (tree && tree->isOpen())
         tree->close();
