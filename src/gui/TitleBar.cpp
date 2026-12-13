@@ -1175,7 +1175,9 @@ void TitleBar::setAppletPanelControlsVisible(bool visible)
     if (m_dockLeftLbl)  m_dockLeftLbl->setVisible(visible);
     if (m_dockRightLbl) m_dockRightLbl->setVisible(visible);
     if (m_dockBothLbl)  m_dockBothLbl->setVisible(visible && m_dualAllowed);
-    if (m_popOutLbl)    m_popOutLbl->setVisible(visible && !(m_dualAllowed && m_dualActive));
+    // Build 1047: the pop-out stays in two-panel mode too -- clicking it
+    // leaves two-panel mode and floats the panel.
+    if (m_popOutLbl)    m_popOutLbl->setVisible(visible);
     // The trio is BRACKETED by separators; with the icons gone the two
     // dividers sit adjacent and one dangles (8600 field report).  The
     // trailing one belongs to the cluster and hides with it.
@@ -1280,9 +1282,10 @@ void TitleBar::setAppletDualState(bool allowed, bool active)
     m_dualActive = active;
     if (m_dockBothLbl)
         m_dockBothLbl->setVisible(m_panelControlsVisible && allowed);
-    // No pop-out in two-panel mode (the panels are always docked).
+    // Build 1047: the pop-out stays in two-panel mode; clicking it leaves
+    // two-panel mode and floats the panel at its last float geometry.
     if (m_popOutLbl)
-        m_popOutLbl->setVisible(m_panelControlsVisible && !(allowed && active));
+        m_popOutLbl->setVisible(m_panelControlsVisible);
     setAppletDockState(m_appletPanelVisible, m_appletPanelDockedLeft);
 }
 

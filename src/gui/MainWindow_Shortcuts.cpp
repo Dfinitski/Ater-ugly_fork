@@ -841,7 +841,7 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
     }
 
     // Applet-panel floating window — save geometry on move/resize, and
-    // dock back on close so the menu action stays in sync.
+    // hide the panel on close (build 1047).
     if (obj == m_appletPanelFloatWindow) {
         if (event->type() == QEvent::Move || event->type() == QEvent::Resize) {
             AppSettings::instance().setValue(
@@ -858,10 +858,17 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
                     m_appletPanelFloatWindow->saveGeometry().toBase64());
                 // Fall through — let Qt close the window normally.
             } else {
-                // User clicked the X on the floating window — dock the
-                // panel back and persist AppletPanelFloating=False.
+                // Build 1047: the X closes the panel -- it goes back to its
+                // wall HIDDEN (AppletPanelFloating=False, AppletPanelVisible=
+                // False), so the title-bar side icons and the pop-out go
+                // unlit exactly as for a hidden panel.  The float geometry
+                // was saved on move/resize, so the next pop-out reopens it
+                // where it was.
                 QTimer::singleShot(0, this, [this]() {
-                    toggleAppletPanelFloating(false);
+                    const bool dockedLeft = AppSettings::instance()
+                        .value("AppletPanelDockedLeft", "False").toString() == "True";
+                    applyAppletPanelState(/*floating=*/false, dockedLeft,
+                                          /*visible=*/false);
                 });
             }
         }
