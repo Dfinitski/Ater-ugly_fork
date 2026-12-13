@@ -6499,7 +6499,14 @@ void VfoWidget::updateFreqLabel()
 {
     if (!m_slice) return;
     if (m_slice->isLockedFeedbackActive()) {
-        m_freqLabel->setText(QStringLiteral("LOCKED"));
+        // ANAN fork build 1053 (operator, 13.12: "when tuning is locked the
+        // flag shows Locked instead of the frequency, and the letters k and e
+        // are broken"). The label's font is the seven-segment DSEG7, which has
+        // no proper K / E. The word is drawn in the 14-segment DSEG14 (bundled
+        // and registered with it in main.cpp), which has every letter -- same
+        // segment look, size and weight from the label's style sheet.
+        m_freqLabel->setText(QStringLiteral(
+            "<span style=\"font-family:'DSEG14 Modern';\">LOCKED</span>"));
         // Announce immediately — lock state is user-triggered and infrequent.
         // Suppress repeats while the 500 ms lock-feedback gate is active.
         if (QAccessible::isActive() &&
@@ -6535,9 +6542,12 @@ void VfoWidget::updateCollapsedFrequencyLabel()
 {
     if (!m_collapsed || !m_collapsedFreqLabel || !m_freqLabel) { return; }
     const bool parked = m_slice && !m_slice->inCapture();
+    // Build 1053: the big label's LOCKED is rich text; this one gets the word.
+    const QString base = (m_slice && m_slice->isLockedFeedbackActive())
+        ? QStringLiteral("LOCKED") : m_freqLabel->text();
     const QString text = parked
-        ? m_freqLabel->text() + tr("  OUT OF CAPTURE")
-        : m_freqLabel->text();
+        ? base + tr("  OUT OF CAPTURE")
+        : base;
     if (m_collapsedFreqLabel->text() != text) {
         m_collapsedFreqLabel->setText(text);
         m_collapsedFreqLabel->adjustSize();
