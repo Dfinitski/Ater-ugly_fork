@@ -3,6 +3,7 @@
 #include "FramelessMoveHelper.h"
 
 #include "core/AppSettings.h"
+#include "core/LogManager.h"
 #include "core/ThemeManager.h"
 
 #include <QConicalGradient>
@@ -132,6 +133,19 @@ void CanonWindow::hideEvent(QHideEvent* event)
         saveGeometryToSettings();
         AppSettings::instance().save();
     }
+    // Build 1048: a hidden window must not keep the mouse. A grab left by a
+    // move or resize cut short (FramelessMoveHelper, FramelessResizer) would
+    // send every later click in the application to this hidden window.
+    if (QWidget* grabber = QWidget::mouseGrabber()) {
+        if (grabber == this || isAncestorOf(grabber)) {
+            qCWarning(lcGui).noquote() << "CanonWindow:" << windowTitle()
+                                       << "hidden while holding the mouse grab -- released";
+            grabber->releaseMouse();
+        }
+    }
+    FramelessMoveHelper::finish(this, nullptr);
+    if (QWindow* handle = windowHandle())
+        handle->setMouseGrabEnabled(false);
     QDialog::hideEvent(event);
 }
 

@@ -14,6 +14,7 @@
 #include "WindowCaptionButtons.h"
 #include "core/NetworkDiagnostics.h"
 #include "core/AppSettings.h"
+#include "core/LogManager.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -1547,6 +1548,17 @@ private:
     QHash<QMenu*, Qt::WindowFlags> m_flags;
 };
 
+// Build 1048: one line naming a widget for the app-menu diagnostics.
+static QString describeMenuWidget(const QWidget* w)
+{
+    if (!w)
+        return QStringLiteral("none");
+    return QStringLiteral("%1 \"%2\"%3")
+        .arg(QString::fromLatin1(w->metaObject()->className()),
+             w->objectName(),
+             w->isVisible() ? QString() : QStringLiteral(" (hidden)"));
+}
+
 void TitleBar::setMenuBar(QMenuBar* mb)
 {
     if (!mb) return;
@@ -1608,10 +1620,48 @@ void TitleBar::setMenuBar(QMenuBar* mb)
             return;
         const QPoint at = m_appMenuBtn->mapToGlobal(QPoint(0, m_appMenuBtn->height()));
         if (auto* sticky = static_cast<StickyMenuTree*>(m_stickyAppMenu)) {
-            if (sticky->isOpen())
+            // Build 1048 (field report: after AetherMap the menu button does
+            // nothing until a restart). The state at the press goes to the log
+            // (warning level: aether.gui logs warnings only by default).
+            qCWarning(lcGui).noquote()
+                << "TitleBar: app menu press -- tree open" << sticky->isOpen()
+                << "| menu visible" << m_appMenu->isVisible()
+                << "| mouse grabber" << describeMenuWidget(QWidget::mouseGrabber())
+                << "| popup" << describeMenuWidget(QApplication::activePopupWidget())
+                << "| active window" << describeMenuWidget(QApplication::activeWindow());
+            // A tree that counts as open with no menu on screen: this press
+            // would only "close" it. Reset it and open the menu now.
+            if (sticky->isOpen() && !m_appMenu->isVisible()) {
+                qCWarning(lcGui) << "TitleBar: app menu tree was open with no menu on screen -- reset";
                 sticky->close();
-            else
-                sticky->open(at);
+            }
+            if (sticky->isOpen()) {
+                sticky->close();
+                return;
+            }
+            sticky->open(at);
+            // The tree is shown as tool windows. If the menu did not come up
+            // on screen, fall back to the plain popup menu, so the button
+            // never stays dead.
+            QTimer::singleShot(250, this, [this, at]() {
+                auto* tree = static_cast<StickyMenuTree*>(m_stickyAppMenu);
+                if (!tree || !tree->isOpen() || !m_appMenu)
+                    return;
+                QWindow* handle = m_appMenu->windowHandle();
+                const bool shown = m_appMenu->isVisible() && handle && handle->isExposed();
+                if (shown)
+                    return;
+                qCWarning(lcGui).noquote()
+                    << "TitleBar: app menu tree not on screen after opening -- visible"
+                    << m_appMenu->isVisible() << "| exposed" << (handle && handle->isExposed())
+                    << "| geometry" << m_appMenu->geometry()
+                    << "| transient parent"
+                    << ((handle && handle->transientParent())
+                            ? handle->transientParent()->title() : QStringLiteral("none"))
+                    << "-- plain popup instead";
+                tree->close();
+                m_appMenu->popup(at);
+            });
             return;
         }
         m_appMenu->popup(at);
