@@ -84,6 +84,22 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1055
+
+Full notes: [docs/release-notes-build-1055.md](docs/release-notes-build-1055.md).
+
+- **Menu and windows (Windows):** the main menu (☰) no longer stops working after AetherMap;
+  the flat map is drawn without OpenGL and is dragged only while the left button is held; the
+  detached applet panel's × closes it, and the detach button stays in both-sides mode.
+- **Panadapter:** the automatic floor settles right after the noise rises; the 500 Hz noise line
+  stays still after an over until the noise is back; the averaged spectrum is remembered for
+  receive and for transmit; in DUP the receive scale comes back at key-up; the level scale strip
+  no longer stretches while resizing; the dead "□" button is gone from the header.
+- **VFO flag:** LOCKED is drawn with all its letters.
+- **Transmit:** MOX is the main button -- releasing TUNE during a MOX over keeps the over on,
+  releasing MOX also turns TUNE off.
+- **FreeDV Reporter:** the station's mode is sent on connect and on every mode change.
+
 ## Build 1039
 
 Full notes: [docs/release-notes-build-1039.md](docs/release-notes-build-1039.md).
@@ -105,17 +121,7 @@ Full notes: [docs/release-notes-build-1039.md](docs/release-notes-build-1039.md)
 - **Transmit:** the TUNE carrier is on the dial frequency again; PureSignal can be switched off
   and on while transmitting.
 
-## Build 994
-
-Full notes: [docs/release-notes-build-994.md](docs/release-notes-build-994.md).
-
-- **Transmit:** the TUNE tone is heard in MON with the computer's microphone too (it was
-  missing in about every other TUNE).
-- **Sound:** two new settings in Settings -> Radio Setup -> Audio for breaks right after going back to
-  receive: RX Pre-roll (after a transmission, receive audio is held until this much is queued;
-  default Off) and Card Buffer (Windows: the shared-output sound card buffer; default 30 ms).
-
-Earlier notes: [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
