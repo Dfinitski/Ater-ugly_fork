@@ -1185,8 +1185,65 @@ void TitleBar::setAppletPanelControlsVisible(bool visible)
     if (m_dockSep)      m_dockSep->setVisible(visible);
 }
 
+#ifdef Q_OS_WIN
+// Build 1051: the one user32 call the dead-window check needs (see
+// reviveDeadTopLevelWindows), declared like GetAsyncKeyState below.
+extern "C" __declspec(dllimport) int __stdcall IsWindow(void* hWnd);
+#endif
+
+// Build 1051 (operator's log 13.12, build 1048: after AetherMap the menu
+// button opens nothing). Opening AetherMap made Qt re-create the main
+// window's native window (the spectrum's QRhi released and initialized again
+// at the same moment). Windows destroys every window OWNED by the old one
+// with it -- the app menu, shown before as an owned tool / popup window
+// ("External WM_DESTROY received for ... titleBarAppMenuWindow"). Qt keeps
+// the QWindow with no native window behind it, so every later show of that
+// menu is invisible ("exposed false, geometry 0x0") until a restart.
+// A hidden top-level whose native window is gone has its QWindow destroyed
+// here, so the next show creates a fresh one. Returns how many.
+static int reviveDeadTopLevelWindows()
+{
+    int revived = 0;
+#ifdef Q_OS_WIN
+    const QWidgetList tops = QApplication::topLevelWidgets();
+    for (QWidget* w : tops) {
+        QWindow* handle = w ? w->windowHandle() : nullptr;
+        if (!handle || !handle->handle())
+            continue;   // never created: nothing to revive
+        const WId id = handle->winId();
+        if (id != 0 && IsWindow(reinterpret_cast<void*>(id)))
+            continue;   // alive
+        const QString name = QStringLiteral("%1 \"%2\"")
+            .arg(QString::fromLatin1(w->metaObject()->className()), w->objectName());
+        if (w->isVisible()) {
+            qCWarning(lcGui).noquote() << "TitleBar: visible window" << name
+                                       << "has lost its native window (left as it is)";
+            continue;
+        }
+        qCWarning(lcGui).noquote() << "TitleBar: native window of" << name
+                                   << "was destroyed with its owner -- made afresh on the next show";
+        handle->destroy();
+        ++revived;
+    }
+#endif
+    return revived;
+}
+
+#ifdef Q_OS_WIN
+// Build 1051: defined after StickyMenuTree (below), which it closes.
+static void afterMainWindowRecreated(QObject* stickyTree);
+#endif
+
 bool TitleBar::eventFilter(QObject* obj, QEvent* ev)
 {
+#ifdef Q_OS_WIN
+    // Build 1051: the main window's native window was re-created (see
+    // reviveDeadTopLevelWindows). After the event: the owned windows are gone
+    // by then. A sticky tree open across it is closed first.
+    if (obj == window() && ev->type() == QEvent::WinIdChange) {
+        QTimer::singleShot(0, this, [this]() { afterMainWindowRecreated(m_stickyAppMenu); });
+    }
+#endif
     if (obj == window() && ev->type() == QEvent::WindowStateChange) {
         updateMaximizeIcon();
         updateChromeLayout();
@@ -1548,6 +1605,20 @@ private:
     QHash<QMenu*, Qt::WindowFlags> m_flags;
 };
 
+#ifdef Q_OS_WIN
+// Build 1051: see the WinIdChange branch of TitleBar::eventFilter().
+static void afterMainWindowRecreated(QObject* stickyTree)
+{
+    auto* tree = static_cast<StickyMenuTree*>(stickyTree);
+    if (tree && tree->isOpen())
+        tree->close();
+    const int revived = reviveDeadTopLevelWindows();
+    if (revived > 0)
+        qCWarning(lcGui) << "TitleBar: main window re-created --" << revived
+                         << "owned window(s) made ready again";
+}
+#endif
+
 // Build 1048: one line naming a widget for the app-menu diagnostics.
 static QString describeMenuWidget(const QWidget* w)
 {
@@ -1629,6 +1700,10 @@ void TitleBar::setMenuBar(QMenuBar* mb)
                 << "| mouse grabber" << describeMenuWidget(QWidget::mouseGrabber())
                 << "| popup" << describeMenuWidget(QApplication::activePopupWidget())
                 << "| active window" << describeMenuWidget(QApplication::activeWindow());
+            // Build 1051: backstop for the WinIdChange path in eventFilter() --
+            // a menu window destroyed with its owner is made ready again.
+            if (!sticky->isOpen())
+                (void)reviveDeadTopLevelWindows();
             // A tree that counts as open with no menu on screen: this press
             // would only "close" it. Reset it and open the menu now.
             if (sticky->isOpen() && !m_appMenu->isVisible()) {
