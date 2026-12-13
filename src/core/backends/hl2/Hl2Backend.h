@@ -2047,6 +2047,10 @@ private:
     bool m_publishedTransmit = false;
     bool m_tuning = false;
     TxCoordinator::Operation m_tuneOperation;   // the TUNE carrier's admission
+    // Build 1049: the key is held by MOX / PTT (setKeying), not only by the
+    // TUNE carrier (setTune keys through applyKeying). A TUNE released while
+    // MOX holds the key ends the carrier, not the transmission.
+    bool m_moxKeyHeld = false;
     bool m_cwAutoKeyed = false;
     QTimer* m_cwHangTimer = nullptr;
     // ANAN fork build 762: once a minute, per receiver, the panadapter's

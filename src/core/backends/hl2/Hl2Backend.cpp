@@ -8751,6 +8751,11 @@ void Hl2Backend::dropPanAverage(const Receiver& r)
 void Hl2Backend::setKeying(bool key, const AetherSDR::TxCoordinator::Operation& operation, const AetherSDR::TxCoordinator::Completion& completion)
 {
     applyKeying(key, operation, completion, false);
+    // Build 1049: MOX / PTT holds the key only if the key really went down
+    // (a refused key -- band plan, FTX, transmit gate -- holds nothing). The
+    // unkey clears the hold in applyKeying().
+    if (key)
+        m_moxKeyHeld = m_keyed;
 }
 
 void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation,
@@ -9115,6 +9120,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         wasTuning = m_tuning;
         m_tuning = false;
         m_tuneOperation = {};
+        m_moxKeyHeld = false;   // build 1049: every unkey ends the MOX hold too
         // Cleared on EVERY unkey, not only a tuning one, and unconditionally
         // rather than behind `wasTuning`: this is the single point every unkey
         // path converges on (the comment above enumerates them), and a tune
@@ -11236,9 +11242,34 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
         if (m_metis)
             QMetaObject::invokeMethod(m_metis, "setTunerStart", Qt::QueuedConnection,
                                       Q_ARG(bool, true));
-        setKeying(true, operation, completion);
+        applyKeying(true, operation, completion, false);   // build 1049: not a MOX hold
+    } else if (m_moxKeyHeld && m_keyed) {
+        // Build 1049 (operator, 12.12: "if MOX is on, the transmission must
+        // stay until MOX is released, even if TUNE was pressed and released
+        // meanwhile"). MOX still holds the key: the TUNE carrier ends, the
+        // transmission goes on as the MOX over (mic audio) -- no unkey. The
+        // tune state the unkey would clear is cleared here, and the
+        // operator's RF drive comes back at once (still keyed: no RF tail).
+        m_tuning = false;
+        m_tuneOperation = {};
+        applyAtuTuneRequest(false);
+        setTxTestTone(0.0, 0.0, operation);
+        if (m_tuneTwoToneActive)
+            ananTuneTwoTone(false);   // build 975
+        ananPushCwKeyer();   // build 668: the FPGA keyer back (CW) after the carrier
+        if (m_metis)
+            QMetaObject::invokeMethod(m_metis, "setTunerStart", Qt::QueuedConnection,
+                                      Q_ARG(bool, false));
+        if (m_rfDriveOwed) {
+            m_rfDriveOwed = false;
+            applyDrive(m_rfPowerPercent);
+        }
+        applyTuneMemoryFor(m_currentPowerKey);
+        qInfo() << "Hl2Backend: TUNE released under MOX -- the carrier ends, the MOX transmission stays";
+        if (m_metis)
+            QMetaObject::invokeMethod(m_metis, [completion] { completion.finish(); }, Qt::QueuedConnection);
     } else {
-        setKeying(false, operation, completion);   // clears m_tuning and restores the operator's RF power
+        applyKeying(false, operation, completion, false);   // clears m_tuning and restores the operator's RF power
         setTxTestTone(0.0, 0.0, operation);
         if (m_tuneTwoToneActive)
             ananTuneTwoTone(false);   // build 975

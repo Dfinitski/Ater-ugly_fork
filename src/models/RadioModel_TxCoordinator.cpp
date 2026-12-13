@@ -535,7 +535,9 @@ bool RadioModel::dispatchTuneIntent(bool on, const TxCoordinator::Request* reque
         m_backend->setTune(on, m_transmitModel.tunePower(), on ? operation : cleanup,
                            trackTxQueue(operation, finished));
         if (commandEpoch == m_tuneCommandEpoch) {
-            publishCommandedBackendTransmitEdge(on);
+            // Build 1049: a TUNE released while MOX holds the key leaves the
+            // radio transmitting (the backend keeps the MOX over).
+            publishCommandedBackendTransmitEdge(on || m_txRequested);
         }
     }
     if (!on && !releaseQueued) {
