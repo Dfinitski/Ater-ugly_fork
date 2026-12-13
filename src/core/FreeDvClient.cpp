@@ -233,6 +233,15 @@ void FreeDvClient::handleSocketIO(const QString& payload)
         emit rawLineReceived("Connected to qso.freedv.org");
         if (m_reportingEnabled && !m_myCallsign.isEmpty()) {
             sendInitialFreqChange();
+            // Build 1055 (operator, 13.12: "it looks like we do not send the
+            // modulation to FreeDV Reporter"). The station's mode on the
+            // reporter comes from tx_report only, and we sent one only at a
+            // key-down / key-up -- a station that had not transmitted showed
+            // no mode. Sent on every connect, as freedv-gui does.
+            sendEvent("tx_report", QJsonObject{
+                {"mode",         m_reportMode},
+                {"transmitting", m_txReported}
+            });
             if (!m_myMessage.isEmpty())
                 sendEvent("message_update", QJsonObject{{"message", m_myMessage}});
         }
@@ -544,6 +553,7 @@ void FreeDvClient::disableReporting()
     m_snrTimer->stop();
     m_radeSynced = false;
     m_lastSnr    = -99.0f;
+    m_txReported = false;   // build 1055
 
     qCDebug(lcDxCluster) << "FreeDvClient: reporting disabled";
     emit reportingStateChanged(false);
@@ -581,6 +591,7 @@ void FreeDvClient::reportFreqChange(double freqMhz)
 
 void FreeDvClient::reportTxState(bool transmitting)
 {
+    m_txReported = transmitting;   // build 1055: repeated with a mode change / reconnect
     if (!m_reportingEnabled || !m_connected.load()) return;
     sendEvent("tx_report", QJsonObject{
         {"mode",         m_reportMode},
@@ -590,8 +601,18 @@ void FreeDvClient::reportTxState(bool transmitting)
 
 void FreeDvClient::setReportMode(const QString& mode)
 {
-    if (!mode.isEmpty())
-        m_reportMode = mode;
+    if (mode.isEmpty() || mode == m_reportMode)
+        return;
+    m_reportMode = mode;
+    // Build 1055: a mode change goes to the reporter at once (tx_report with
+    // the current transmitting state), as freedv-gui does on a mode switch.
+    if (m_reportingEnabled && m_connected.load() && !m_myCallsign.isEmpty()) {
+        qCDebug(lcDxCluster) << "FreeDvClient: mode" << mode << "reported";
+        sendEvent("tx_report", QJsonObject{
+            {"mode",         m_reportMode},
+            {"transmitting", m_txReported}
+        });
+    }
 }
 
 void FreeDvClient::updateRxSnr(float snrDb)

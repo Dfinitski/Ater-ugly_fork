@@ -139,6 +139,7 @@ private:
     QString m_mySoftwareVersion;
     QString m_myMessage;
     QString m_reportMode{QStringLiteral("RADEV1")};   // build 401
+    bool    m_txReported{false};   // build 1055: the last transmitting state sent
     double  m_myFreqMhz{0.0};
     float   m_lastSnr{-99.0f};
     bool    m_radeSynced{false};
