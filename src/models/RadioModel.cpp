@@ -2468,6 +2468,16 @@ RadioModel::RadioModel(QObject* parent)
 
     connect(&m_transmitModel, &TransmitModel::moxCommandIssued, this,
             [this](bool on) {
+        // Build 1050 (operator, 12.12: "when MOX is released, TUNE must go
+        // off -- that button is the main one"). Only a MOX that really held
+        // the key (m_txRequested): a redundant MOX-off (TCI, CAT, a PTT
+        // release with MOX never down) leaves a TUNE alone. TUNE is stopped
+        // first, while MOX still holds the key (build 1049: the carrier
+        // ends, no unkey), then the MOX-off unkeys.
+        if (!on && m_txRequested && m_transmitModel.isTuning()) {
+            qCInfo(lcTransmit) << "RadioModel: MOX released -- TUNE goes off with it";
+            m_transmitModel.stopTune();
+        }
         setTransmit(on, m_transmitModel.activePttSource());
     });
     connect(&m_transmitModel, &TransmitModel::tuneCommandIssued, this,
