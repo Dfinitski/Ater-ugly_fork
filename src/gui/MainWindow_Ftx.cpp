@@ -342,7 +342,17 @@ void MainWindow::activateFtx(int sliceId)
             if (!m_ftPanel || !m_ftPanel->waterfall())
                 return;
             const TransmitModel& model = m_radioModel.transmitModel();
-            const bool hold = model.isTransmitting() || model.isMox() || model.isTuning();
+            // ANAN fork build 1060 (operator, 14.12, a user's log on build
+            // 1055: "in FTX mode TUNE stops the waterfall and it does not run
+            // again on release"). isMox() is the backend's reported state
+            // (TransmitModel::applyChanges), set QUIETLY -- no signal reaches
+            // this hold. At the TUNE release tuneChanged(false) came while
+            // isMox() still held the key-down's true, so the hold stayed on,
+            // and the later mox=false brought no re-check. The radio's
+            // published transmit edge (RadioModel::radioTransmittingChanged)
+            // stands for it now: it has a signal and drops with the unkey.
+            const bool hold = model.isTransmitting() || model.isTuning()
+                || m_radioModel.isRadioTransmitting();
             m_ftPanel->waterfall()->setPaused(hold);
             if (m_js8Panel && m_js8Panel->waterfall())
                 m_js8Panel->waterfall()->setPaused(hold);   // build 409
@@ -350,6 +360,7 @@ void MainWindow::activateFtx(int sliceId)
         connect(&m_radioModel.transmitModel(), &TransmitModel::transmittingChanged, this, [wfHold](bool) { wfHold(); });
         connect(&m_radioModel.transmitModel(), &TransmitModel::moxChanged, this, [wfHold](bool) { wfHold(); });
         connect(&m_radioModel.transmitModel(), &TransmitModel::tuneChanged, this, [wfHold](bool) { wfHold(); });
+        connect(&m_radioModel, &RadioModel::radioTransmittingChanged, this, [wfHold](bool) { wfHold(); });   // build 1060
         // The forward power while the mode transmits: the QSO's power in the
         // log (MicronSDR: notePower from its power meter).
         connect(&m_radioModel.meterModel(), &MeterModel::txMetersChanged, this, [this](float fwdW, float, bool) {
