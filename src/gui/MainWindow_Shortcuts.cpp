@@ -847,6 +847,22 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
             AppSettings::instance().setValue(
                 "AppletPanelFloatGeometry",
                 m_appletPanelFloatWindow->saveGeometry().toBase64());
+        } else if ((event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)
+                   && m_appletPanel) {
+            // ANAN fork build 1059 (operator, 13.12: "resizing the detached
+            // panel's window horizontally makes no sense -- lock it"). The
+            // panel has a fixed width of its own (AppletPanel::
+            // fitWidthToApplets: the widest open applet), so the window is
+            // held at exactly that width and follows it when it changes;
+            // only the height stays free. FramelessResizer drops the left /
+            // right edges of a window whose width is fixed.
+            const int panelW = m_appletPanel->maximumWidth() < QWIDGETSIZE_MAX
+                ? m_appletPanel->maximumWidth() : m_appletPanel->width();
+            const QMargins m = m_appletPanelFloatWindow->contentsMargins();
+            const int winW = panelW + m.left() + m.right();
+            if (panelW > 0 && (m_appletPanelFloatWindow->minimumWidth() != winW
+                               || m_appletPanelFloatWindow->maximumWidth() != winW))
+                m_appletPanelFloatWindow->setFixedWidth(winW);
         } else if (event->type() == QEvent::Close) {
             // Distinguish user-initiated close from app shutdown.
             // During shutdown, leave AppletPanelFloating=True so the
