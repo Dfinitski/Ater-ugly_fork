@@ -14306,6 +14306,13 @@ void MainWindow::floatAppletPanel()
     const bool frameless = framelessWindowEnabled();
     Qt::WindowFlags flags = Qt::Window;
     if (frameless) flags |= Qt::FramelessWindowHint;
+    // Build 1058 (operator, 13.12: "once hidden by its button I can no longer
+    // bring it back -- that is fine, but then the minimize and maximize
+    // buttons are useless; only the x stays"). Owned since 1057, the window
+    // has no taskbar button: minimized, it could not be restored. The system
+    // frame gets a title and the close button only.
+    else
+        flags |= Qt::CustomizeWindowHint | Qt::WindowTitleHint | Qt::WindowCloseButtonHint;
 
     // ANAN fork build 1057 (operator, 13.12: "can the detached panel be
     // given priority over the main window, so it does not go to the
@@ -14332,6 +14339,7 @@ void MainWindow::floatAppletPanel()
         auto* titleBar = new FramelessWindowTitleBar(
             QStringLiteral("AetherSDR — Applet Panel"),
             m_appletPanelFloatWindow);
+        titleBar->setCloseOnly(true);   // build 1058: only the x
         layout->addWidget(titleBar);
     }
 

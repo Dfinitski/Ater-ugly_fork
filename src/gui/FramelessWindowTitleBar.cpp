@@ -77,6 +77,7 @@ FramelessWindowTitleBar::FramelessWindowTitleBar(const QString& title, QWidget* 
             w->showMinimized();
     });
     row->addWidget(minButton);
+    m_minButton = minButton;   // build 1058
 
     auto* maxButton = new QPushButton(QString::fromUtf8("\xe2\x96\xa1"), this);
     maxButton->setFixedSize(btn, btn);
@@ -96,6 +97,7 @@ FramelessWindowTitleBar::FramelessWindowTitleBar(const QString& title, QWidget* 
         }
     });
     row->addWidget(maxButton);
+    m_maxButton = maxButton;   // build 1058
 
     auto* closeButton = new QPushButton(QString::fromUtf8("\xc3\x97"), this);
     closeButton->setFixedSize(btn, btn);
@@ -110,6 +112,15 @@ FramelessWindowTitleBar::FramelessWindowTitleBar(const QString& title, QWidget* 
             w->close();
     });
     row->addWidget(closeButton);
+}
+
+void FramelessWindowTitleBar::setCloseOnly(bool on)
+{
+    m_closeOnly = on;
+    if (m_minButton)
+        m_minButton->setVisible(!on);
+    if (m_maxButton)
+        m_maxButton->setVisible(!on);
 }
 
 void FramelessWindowTitleBar::setTitleText(const QString& title)
@@ -145,6 +156,10 @@ void FramelessWindowTitleBar::mouseReleaseEvent(QMouseEvent* event)
 void FramelessWindowTitleBar::mouseDoubleClickEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
+        if (m_closeOnly) {   // build 1058: no maximize for a close-only window
+            event->accept();
+            return;
+        }
         FramelessMoveHelper::toggleMaximized(this);
         event->accept();
         return;
