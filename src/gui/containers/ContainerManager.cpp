@@ -6,6 +6,7 @@
 #include <QBoxLayout>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QDebug>
 #include <QEvent>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -333,7 +334,34 @@ void ContainerManager::floatContainer(const QString& id)
     // lifetime.
     QWidget* parentWindow = nullptr;
     if (auto* pw = qobject_cast<QWidget*>(parent())) parentWindow = pw->window();
+    // ANAN fork build 1056 (operator, 13.12, a user's crash: "detached the
+    // panel, pulled its only applet (RX Controls) out of it, closed the panel
+    // with x -- it closed together with the floating applet; opened the panel
+    // again -- empty, the applet's button lit with no applet on screen; a
+    // click on that button and the program crashes"). With the panel
+    // detached, pw->window() is the panel's own window, so the floating
+    // applet became its child -- and dockAppletPanel() deletes that window,
+    // the floating applet and its container with it, while this map kept the
+    // dead pointer. The main window owns the floating applets now.
+    if (m_floatingOwner)
+        parentWindow = m_floatingOwner->window();
     auto* win = new FloatingContainerWindow(parentWindow);
+    // Build 1056: should a floating window still go with an owner, the map
+    // must not keep it (the button would reach a deleted window). Only the
+    // entry that still holds THIS window is dropped: a re-float under the
+    // same id may already have put a new one there.
+    {
+        QObject* const self = win;
+        const QString winId = id;
+        connect(win, &QObject::destroyed, this, [this, self, winId]() {
+            auto it = m_floatingWindows.find(winId);
+            if (it != m_floatingWindows.end() && static_cast<QObject*>(it.value()) == self) {
+                m_floatingWindows.erase(it);
+                qWarning() << "ContainerManager: floating window of" << winId
+                           << "destroyed with its owner -- forgotten";
+            }
+        });
+    }
     win->setGeometryKey(geometryKeyFor(id));
     // Build 262: FloatingContainerWindow sizes the width to the content on
     // opening (several passes); the panel width is its floor.

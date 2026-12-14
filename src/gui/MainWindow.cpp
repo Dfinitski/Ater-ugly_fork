@@ -6989,6 +6989,10 @@ void MainWindow::buildUI()
     // Right — applet panel (includes S-Meter)
     m_appletPanel = new AppletPanel(splitter);
     splitter->addWidget(m_appletPanel);
+    // Build 1056: floating applets belong to the main window, not to the
+    // detached applet panel's window (deleted when the panel docks / closes).
+    if (ContainerManager* cm = m_appletPanel->containerManager())
+        cm->setFloatingOwner(this);
     // Build 405: microphone profiles of the Mic applet -- the AetherTX chain
     // through the engine, and the group of modes from the transmitting
     // receiver (polled: its mode, the receiver that transmits and FDV on it

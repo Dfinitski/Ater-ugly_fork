@@ -103,6 +103,12 @@ public:
     // float that queued the eviction would reparent a widget the canvas
     // still owns.
     void setCanvasEvictor(std::function<void(const QString&)> evictor);
+    // ANAN fork build 1056: the window that owns the floating applet
+    // windows (the main window). Without it the owner was the panel's own
+    // window -- the detached panel's window when the panel was detached, and
+    // that window is deleted when the panel docks or its x closes it,
+    // taking every applet floated from it along.
+    void setFloatingOwner(QWidget* owner) { m_floatingOwner = owner; }
     // ANAN-100D port: drag-to-float / drag-to-dock. `overDock(pos)` says the
     // point is on the dock (the panel), `hover(pos, active)` shows/hides the
     // drop marker while a floating window is dragged, `drop(c, pos)` docks c
@@ -171,6 +177,7 @@ private:
 
     QMap<QString, QPointer<ContainerWidget>> m_containers;
     QMap<QString, FloatingContainerWindow*> m_floatingWindows;
+    QPointer<QWidget>                       m_floatingOwner;   // build 1056
     QMap<QString, ContentFactory>           m_factories;
     std::function<void(const QString&)>     m_canvasEvictor;
     std::function<bool(const QPoint&)> m_overDock;
