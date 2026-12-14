@@ -5208,7 +5208,9 @@ void MainWindow::handOffFloatingApplets()
         const auto owner = static_cast<LONG_PTR>(m_minimizedAppletOwner->winId());
         const QWidgetList tops = QApplication::topLevelWidgets();
         for (QWidget* w : tops) {
-            if (!w || !w->isVisible() || !w->inherits("AetherSDR::FloatingContainerWindow")
+            // Build 1057: the detached applet panel too (owned since 1057).
+            if (!w || !w->isVisible()
+                || !(w->inherits("AetherSDR::FloatingContainerWindow") || w == m_appletPanelFloatWindow)
                 || !w->windowHandle())
                 continue;
             const HWND h = reinterpret_cast<HWND>(w->winId());
@@ -14305,7 +14307,15 @@ void MainWindow::floatAppletPanel()
     Qt::WindowFlags flags = Qt::Window;
     if (frameless) flags |= Qt::FramelessWindowHint;
 
-    m_appletPanelFloatWindow = new QWidget(nullptr, flags);
+    // ANAN fork build 1057 (operator, 13.12: "can the detached panel be
+    // given priority over the main window, so it does not go to the
+    // background when the focus changes?"). Owned by the main window (a
+    // Qt::Window with a parent): Windows keeps an owned window above its
+    // owner -- as the floating applets -- but not above other programs.
+    // An owned window has no taskbar button of its own and hides with the
+    // minimized owner, unless "Show Applets when minimized" hands it over
+    // (handOffFloatingApplets).
+    m_appletPanelFloatWindow = new QWidget(this, flags);
     m_appletPanelFloatWindow->setWindowTitle("AetherSDR — Applet Panel");
     m_appletPanelFloatWindow->setAttribute(Qt::WA_DeleteOnClose, false);
     m_appletPanelFloatWindow->setAttribute(Qt::WA_QuitOnClose, false);
