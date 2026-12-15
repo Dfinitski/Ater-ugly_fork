@@ -2113,6 +2113,16 @@ void AppletPanel::setPooDooActiveSide(PooDooSide side)
     auto applyVisibility = [this](const QStringList& ids, bool visible) {
         for (const auto& id : ids) {
             if (auto* c = m_containerMgr->container(id)) {
+                // ANAN fork build 1067: a popped-out tile shows or hides its
+                // window, not its content -- hiding the container inside it
+                // left an empty dark window on screen (as setAppletVisible,
+                // #4508).
+                if (c->isFloating()) {
+                    if (QWidget* w = c->window())
+                        w->setVisible(visible);
+                    c->setContainerVisible(c->isPresentationManaged() ? visible : true);
+                    continue;
+                }
                 // Force the underlying QWidget visibility too — insertChildWidget
                 // calls show() directly which can leave m_visible=true while the
                 // user's saved tab says hide.  setContainerVisible() short-circuits
@@ -2692,6 +2702,9 @@ void AppletPanel::setRxDspChainOrder(
         if (id.isEmpty()) continue;
         auto* child = m_containerMgr->container(id);
         if (!child) continue;
+        // ANAN fork build 1067: a popped-out stage stays in its window (see
+        // setTxDspChainOrder).
+        if (child->isFloating() || child->isOnCanvas()) continue;
         parent->removeChildWidget(child);
         parent->insertChildWidget(-1, child);
     }
@@ -2731,6 +2744,17 @@ void AppletPanel::setTxDspChainOrder(
         if (id.isEmpty()) continue;
         auto* child = m_containerMgr->container(id);
         if (!child) continue;
+        // ANAN fork build 1067 (operator, 15.12, a user's video: "pulled an
+        // applet out, stopped the radio and closed the program as it was;
+        // opened it again -- the detached applet is just dark grey with no
+        // content, while the applet itself is back in the panel; x on it and
+        // the dark ghost window goes"; AGC-G, AGC-C, RX EQ, Dynamic Tube,
+        // RX Poodoo). The chain order was applied to every stage, a floating
+        // one too: pulled out of its floating window into the panel behind
+        // ContainerManager's back -- the window left empty on screen, the
+        // container still marked floating. A popped-out (or canvas) stage
+        // stays where it is; it docks back through ContainerManager.
+        if (child->isFloating() || child->isOnCanvas()) continue;
         parent->removeChildWidget(child);
         parent->insertChildWidget(-1, child);
     }
