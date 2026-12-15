@@ -191,15 +191,21 @@ private:
 // ── WASAPI exclusive through PortAudio ──────────────────────────────────────
 class PaExclusiveRxSink final : public RxSink {
 public:
-    // The ring the drain fills: two drain periods (10 ms timer) of cushion.
-    static constexpr int kRingMs = 20;
+    // The ring the drain fills: at least two drain periods (10 ms timer).
+    // ANAN fork build 1061 (operator, 14.12: "continuous crackles on the sound
+    // card; larger buffers in the audio settings do not help", log 19:11:16:
+    // a USB headset, exclusive at 44.1 kHz, "ring 20 ms" after every change of
+    // the buffer). The ring was fixed at 20 ms -- the Device Buffer setting
+    // reached only the shared output. It is the setting now, 20 ms at least.
+    static constexpr int kMinRingMs = 20;
 
     // Opens (does not start) the stream; false with a reason when the card or
     // the format cannot be had exclusively.
     static std::unique_ptr<PaExclusiveRxSink> open(const QAudioDevice& dev, int rate,
-                                                   QString* why)
+                                                   int ringMs, QString* why)
     {
         std::unique_ptr<PaExclusiveRxSink> s(new PaExclusiveRxSink);
+        s->m_ringMs = std::max(kMinRingMs, ringMs);   // build 1061
         if (!s->openStream(dev, rate, why))
             return {};
         return s;
@@ -493,7 +499,7 @@ private:
         for (const Attempt& at : attempts) {
             op.suggestedLatency = at.lat;
             m_rate = at.rate;
-            m_capFrames = static_cast<std::size_t>(at.rate) * kRingMs / 1000;
+            m_capFrames = static_cast<std::size_t>(at.rate) * static_cast<std::size_t>(m_ringMs) / 1000;
             m_ring.assign(2 * m_capFrames, 0.0f);
             PaError e = paNoError;
             // Build 606: "in use" right after our own shared output closed
@@ -530,7 +536,7 @@ private:
                          .arg(QString::fromUtf8(info->name))
                          .arg(m_rate)
                          .arg(si ? si->outputLatency * 1000.0 : -1.0, 0, 'f', 1)
-                         .arg(kRingMs);
+                         .arg(m_ringMs);
         if (!m_refused.isEmpty())
             m_describe += QStringLiteral(" (refused before: %1)").arg(m_refused);
         return true;
@@ -538,6 +544,7 @@ private:
 
     PaStream* m_stream = nullptr;
     int m_rate = 0;
+    int m_ringMs = kMinRingMs;   // build 1061
     std::size_t m_capFrames = 0;
     std::vector<float> m_ring;
     std::atomic<std::size_t> m_write{0};

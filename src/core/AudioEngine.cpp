@@ -4418,7 +4418,8 @@ bool AudioEngine::openRxSinkDevice(int producerRate)
     // the shared QAudioSink below when the card refuses.
     if (m_rxExclusive.load()) {
         QString why;
-        auto ex = PaExclusiveRxSink::open(dev, 48000, &why);
+        // Build 1061: the ring is the Device Buffer setting here too.
+        auto ex = PaExclusiveRxSink::open(dev, 48000, m_rxDeviceBufferMs.load(), &why);
         if (ex) {
             ex->setVolume(m_muted.load() ? 0.0f : m_rxVolume.load());
             QIODevice* io = ex->start();
@@ -8446,6 +8447,23 @@ void AudioEngine::updatePcRateMatch(qsizetype levelFrames)
     m_pcMatchRatio = 1.0 + std::clamp(want, -0.004, 0.01);
     m_pcLevelMinFrames = -1;
     m_pcLevelWinStartMs = now;
+    // Build 1061: the exclusive output's dropouts (its callback found the
+    // ring empty while audio was flowing) -- at most every 5 s, when new.
+    if (m_audioSink && m_audioSink->exclusive()) {
+        const unsigned dry = m_audioSink->underruns();
+        if (dry != m_exclusiveDryLogged && now - m_exclusiveDryLogMs >= 5000) {
+            qWarning().nospace() << "AudioEngine: exclusive output ran dry "
+                                 << (dry - m_exclusiveDryLogged) << " time(s) since the last report ("
+                                 << dry << " in all; ring "
+                                 << (m_audioSink->bufferSize() / static_cast<qsizetype>(2 * sizeof(float))
+                                     * 1000 / outRate)
+                                 << " ms)";
+            m_exclusiveDryLogged = dry;
+            m_exclusiveDryLogMs = now;
+        }
+    } else {
+        m_exclusiveDryLogged = 0;
+    }
     if (now - m_pcMatchLogMs >= 30000 || std::abs(excessMs) > 20.0) {
         if (now - m_pcMatchLogMs >= 5000) {
             m_pcMatchLogMs = now;

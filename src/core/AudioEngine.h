@@ -1398,6 +1398,8 @@ private:
     qsizetype m_pcLevelMinFrames{-1};
     qint64 m_pcLevelWinStartMs{0};
     qint64 m_pcMatchLogMs{0};
+    unsigned m_exclusiveDryLogged{0};   // build 1061
+    qint64   m_exclusiveDryLogMs{0};    // build 1061
     qsizetype m_pcExcessFrames{0};   // build 1033: excess silence the drain may drop at once
     bool m_rxChainWasBypassedForTx{false};   // build 1034: the main source's chain, last block
     // ANAN fork build 1036: the over on the main source. Its level
