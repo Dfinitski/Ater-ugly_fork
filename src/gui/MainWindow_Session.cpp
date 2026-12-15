@@ -1345,6 +1345,15 @@ void MainWindow::wireRadioModel()
     // ── Wire up radio model ────────────────────────────────────────────────
     connect(&m_radioModel, &RadioModel::connectionStateChanged, this, [this](bool connected) {
         holdConnectedRadio(connected);   // build 1068
+        // Build 1070: the family of the radio in use, for the next start's
+        // layout (RadioModel::preselectBackendFamily).
+        if (connected && !m_radioModel.family().isEmpty()) {
+            auto& s = AppSettings::instance();
+            if (s.value("LastConnectedRadioFamily").toString() != m_radioModel.family()) {
+                s.setValue("LastConnectedRadioFamily", m_radioModel.family());
+                s.save();
+            }
+        }
         if (!connected) {
             m_pendingDisplayWrites.flush();
         }

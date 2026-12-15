@@ -10886,6 +10886,19 @@ void RadioModel::rebuildBackendForFamily(const QString& family)
     emit backendRebuilt();
 }
 
+void RadioModel::preselectBackendFamily(const QString& family)
+{
+    const QString want = family.trimmed().toLower();
+    if (want.isEmpty() || isConnected() || m_connectAttemptActive
+        || (m_backend && want == m_family))
+        return;
+    qCInfo(lcProtocol) << "RadioModel: start-up backend family" << m_family << "->" << want
+                       << "(the radio used last)";
+    rebuildBackendForFamily(want);
+    if (m_backend)
+        publishCapabilities(false);
+}
+
 bool RadioModel::rebuildBackendForTest(const QString& family)
 {
     rebuildBackendForFamily(family);

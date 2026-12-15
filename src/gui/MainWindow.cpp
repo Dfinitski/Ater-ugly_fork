@@ -3383,6 +3383,21 @@ MainWindow::MainWindow(QWidget* parent)
     });
     clockTimer->start(1000);
 
+    // ANAN fork build 1070 (operator, 15.12: "at start the screen should get
+    // the layout of the device used last at once; now the Flex one loads and
+    // it confuses people"). The backend -- and with it the capabilities the
+    // screen is laid out by -- was the Flex one until a radio connected. The
+    // family used last is set up now; a settings store from before this
+    // build that has ANAN state in it counts as ANAN.
+    {
+        auto& s = AppSettings::instance();
+        QString family = s.value("LastConnectedRadioFamily").toString();
+        if (family.isEmpty() && s.contains("AnanRxModeFilters"))
+            family = QStringLiteral("anan");
+        if (!family.isEmpty())
+            m_radioModel.preselectBackendFamily(family);
+    }
+
     // Start discovery — show amber indicator while waiting for connection
     if (m_titleBar) m_titleBar->setDiscovering(true);
     m_discovery.startListening();

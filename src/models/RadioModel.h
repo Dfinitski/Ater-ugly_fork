@@ -1505,6 +1505,11 @@ public:
     bool sendCommand(const QString& cmd);
     // Backend family currently in use ("anan", "flex").
     QString family() const { return m_family; }
+    // ANAN fork build 1070: at program start, before any radio is found, the
+    // backend of the family used last -- so the screen starts in that radio's
+    // layout (it was always the Flex one until a connect). Not while a radio
+    // is connected or being connected; same family = nothing.
+    void preselectBackendFamily(const QString& family);
     // Flush any pending operating-state capture immediately (RFC #4603 PR 3).
     // PUBLIC because MainWindow::closeEvent() must call it explicitly: quit
     // tears down without pumping the event loop, so the queued
