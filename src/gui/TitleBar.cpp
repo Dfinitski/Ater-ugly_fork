@@ -1,4 +1,5 @@
 #include "TitleBar.h"
+#include "core/ForkDataDir.h"
 #include "ButtonStyles.h"
 #include "AudioButtonIcon.h"
 #include "RoundedMenu.h"
@@ -380,6 +381,26 @@ TitleBar::TitleBar(QWidget* parent)
     markDragHandle(m_experimentalRadioLabel);
     m_experimentalRadioLabel->hide();
     m_hbox->addWidget(m_experimentalRadioLabel);
+
+    // ANAN fork build 1064 (operator, 14.12: two copies, each with its own
+    // transceiver): the settings profile this copy runs on (--profile NAME),
+    // so the two windows are told apart at a glance. Only for a profile.
+    if (const QString profile = AetherSDR::settingsProfileName(); !profile.isEmpty()) {
+        auto* profileLabel = new QLabel(profile);
+        profileLabel->setObjectName(QStringLiteral("settingsProfileBadge"));
+        profileLabel->setFixedHeight(20);
+        profileLabel->setAlignment(Qt::AlignCenter);
+        AetherSDR::ThemeManager::instance().applyStyleSheet(
+            profileLabel,
+            "QLabel { color: {{color.accent.success}}; border: 1px solid "
+            "{{color.accent.success}}; border-radius: 3px; background: transparent; "
+            "font-size: 11px; font-weight: bold; padding: 0px 5px; }");
+        profileLabel->setToolTip(QStringLiteral("Settings profile: %1")
+                                     .arg(QDir::toNativeSeparators(AetherSDR::settingsProfileDir())));
+        profileLabel->setAccessibleName(QStringLiteral("Settings profile ") + profile);
+        markDragHandle(profileLabel);
+        m_hbox->addWidget(profileLabel);
+    }
 
     // multiFLEX rides alongside the tabs: it describes the same radio session
     // the active tab names.

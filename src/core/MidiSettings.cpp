@@ -475,12 +475,18 @@ MidiSettings& MidiSettings::instance()
 
 QString MidiSettings::settingsFilePath() const
 {
+    // ANAN fork build 1064: a --profile copy keeps its own.
+    if (const QString profile = AetherSDR::settingsProfileDir(); !profile.isEmpty())
+        return profile + "/midi.settings";
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
            + AetherSDR::forkDataDir() + "/midi.settings";
 }
 
 QString MidiSettings::profileDir()
 {
+    // ANAN fork build 1064: a --profile copy keeps its own.
+    if (const QString profile = AetherSDR::settingsProfileDir(); !profile.isEmpty())
+        return profile + "/midi";
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
            + AetherSDR::forkDataDir() + "/midi";
 }

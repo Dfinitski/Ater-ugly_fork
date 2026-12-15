@@ -264,6 +264,55 @@ static bool g_qpaPlatformUserSet = false;
 // QApplication removes it from argv.
 static std::optional<QString> g_qpaPlatformArgument;
 
+// ANAN fork build 1064: what main() made of a --profile argument, for the log
+// (the log is not open yet when it is read).
+static QString g_profileStartupNote;
+
+// ANAN fork build 1064 (operator, 14.12: two copies of the program, each with
+// its own transceiver). "--profile NAME" (or "--profile=NAME") gives this copy
+// its own settings directory, <GenericConfigLocation>/AetherSDR_ugly_fork_NAME
+// -- settings database, logs, PureSignal corrections, memory channels, MIDI
+// (core/ForkDataDir.h) -- by setting AETHER_SETTINGS_DIR before anything opens
+// a store. NAME: 1..32 letters, digits, '-' or '_'. The argument stays in the
+// command line, so a restart of the program keeps it.
+static void applyProfileArgument(int argc, char* argv[])
+{
+    for (int i = 1; i < argc; ++i) {
+        QString name;
+        if (qstrcmp(argv[i], "--profile") == 0) {
+            if (i + 1 >= argc) {
+                g_profileStartupNote = QStringLiteral("--profile without a name: ignored");
+                return;
+            }
+            name = QString::fromLocal8Bit(argv[i + 1]);
+        } else if (qstrncmp(argv[i], "--profile=", 10) == 0) {
+            name = QString::fromLocal8Bit(argv[i] + 10);
+        } else {
+            continue;
+        }
+        bool valid = !name.isEmpty() && name.size() <= 32;
+        for (const QChar c : name) {
+            if (!(c.isLetterOrNumber() && c.unicode() < 128) && c != QLatin1Char('-')
+                && c != QLatin1Char('_'))
+                valid = false;
+        }
+        if (!valid) {
+            g_profileStartupNote = QStringLiteral("--profile \"%1\" ignored: up to 32 letters, "
+                                                  "digits, '-' or '_'").arg(name);
+            return;
+        }
+        const QString base =
+            QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
+        if (base.isEmpty()) {
+            g_profileStartupNote = QStringLiteral("--profile ignored: no configuration location");
+            return;
+        }
+        const QString dir = base + AetherSDR::forkDataDir() + QLatin1Char('_') + name;
+        qputenv("AETHER_SETTINGS_DIR", QDir::toNativeSeparators(dir).toLocal8Bit());
+        return;
+    }
+}
+
 static const char* displayPresenceName(AetherSDR::DisplayPresence p)
 {
     switch (p) {
@@ -279,6 +328,8 @@ int main(int argc, char* argv[])
     // ANAN fork, build 449: the fork keeps its data in its own directory
     // (AetherSDR_ugly_fork); the first start copies the user's settings from
     // the original program's directory. Before anything opens the store.
+    // Build 1064: a --profile first (an explicit profile copies nothing).
+    applyProfileArgument(argc, argv);
     AetherSDR::SettingsPaths::copyFromUpstreamOnce();
     // Build 691: a Restore Settings staged by the last run goes in place
     // before anything opens a settings store.
@@ -876,6 +927,14 @@ int main(int argc, char* argv[])
     // not the task list: it would hold exactly these two. So every run takes
     // a lock file and says whether another one has it. A stale lock (its
     // owner is gone) is taken over silently by QLockFile.
+    // Build 1064: the settings profile of this copy (--profile NAME).
+    if (!g_profileStartupNote.isEmpty())
+        qWarning().noquote() << "Settings profile:" << g_profileStartupNote;
+    if (const QString profile = AetherSDR::settingsProfileName(); !profile.isEmpty())
+        qInfo().noquote() << "Settings profile:" << profile << "("
+                          << QDir::toNativeSeparators(AetherSDR::settingsProfileDir()) << ")";
+    else
+        qInfo() << "Settings profile: default";
     QLockFile instanceLock(logDir + QStringLiteral("/running.lock"));
     instanceLock.setStaleLockTime(0);   // by the owner's life only, not by age
     if (instanceLock.tryLock(0)) {

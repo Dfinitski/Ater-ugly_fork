@@ -2,6 +2,7 @@
 #include "core/dsp/WdspTxaGuard.h"
 
 #include "core/AppSettings.h"
+#include "core/ForkDataDir.h"
 #include "core/dsp/WdspPureSignal.h"
 #include "core/backends/anan/AnanTwoTone.h"
 #include "core/backends/anan/P2Transport.h"
@@ -1395,6 +1396,10 @@ bool AnanPureSignal::restoreCorrection(const QString& file)
 // The WDSP 2.10 engine only (the classic one has no patch 32).
 QString AnanPureSignal::correctionFolder()
 {
+    // Build 1064: a --profile copy keeps its own (they are one transceiver's).
+    const QString profile = AetherSDR::settingsProfileDir();
+    if (!profile.isEmpty())
+        return profile + QStringLiteral("/PureSignal");
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
            + QStringLiteral("/PureSignal");
 }

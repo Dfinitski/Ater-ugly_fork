@@ -208,6 +208,10 @@ QString LocalMemoryStore::defaultFilePath()
     // platform (~/.config on Linux/macOS, %LOCALAPPDATA% on Windows) with no
     // org/app suffix, so appending "/AetherSDR" cannot produce the triple-nested
     // path ConfigLocation gives on Windows and macOS.
+    // ANAN fork build 1064: a --profile copy keeps its own.
+    const QString profile = AetherSDR::settingsProfileDir();
+    if (!profile.isEmpty())
+        return profile + QStringLiteral("/memories.json");
     const QString base =
         QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation);
     if (base.isEmpty())

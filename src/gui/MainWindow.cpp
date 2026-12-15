@@ -2006,6 +2006,9 @@ MainWindow::MainWindow(QWidget* parent)
     theme::setContainer(statusBar(), QStringLiteral("statusbar"));
 
     setWindowTitle(QString("AetherSDR v%1").arg(QCoreApplication::applicationVersion()));
+    // ANAN fork build 1064: which copy this is (--profile NAME), in the task bar.
+    if (const QString profile = AetherSDR::settingsProfileName(); !profile.isEmpty())
+        setWindowTitle(windowTitle() + QStringLiteral(" [") + profile + QStringLiteral("]"));
     setWindowIcon(QIcon(":/icon.png"));
     setMinimumSize(1024, 400);
     resize(1400, 800);
