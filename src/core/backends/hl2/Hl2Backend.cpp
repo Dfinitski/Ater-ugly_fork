@@ -6334,6 +6334,14 @@ int ananFilterTapsForLevel(int level)
     static const int kTaps[4] = {1024, 2048, 4096, 8192};
     return kTaps[std::clamp(level, 0, 3)];
 }
+// Build 1069: the third row is the transmit voice filter (at the 192 kHz DSP
+// rate: 5.3 / 10.7 / 21.3 / 42.7 ms linear-phase delay; the last is the fixed
+// length, Hl2TxDsp::kTxFilterTaps).
+int ananTxFilterTapsForLevel(int level)
+{
+    static const int kTaps[4] = {2048, 4096, 8192, 16384};
+    return kTaps[std::clamp(level, 0, 3)];
+}
 } // namespace
 
 void Hl2Backend::applyOperatorFilterTaps(const char* why)
@@ -6348,14 +6356,24 @@ void Hl2Backend::applyOperatorFilterTaps(const char* why)
     const int cwTaps = cwAuto ? 0
         : ananFilterTapsForLevel(s.value(QStringLiteral("AnanRxFilterCwLevel"), QStringLiteral("1")).toInt());
     Hl2RxDsp::setOperatorFilterTaps(voiceTaps, cwTaps);
-    qCInfo(lcHl2).noquote() << QStringLiteral("ANAN RX filter length (%1): voice %2, CW %3; digital modes fixed")
+    // Build 1069: the transmit voice filter (the page's third row).
+    const bool txAuto = s.value(QStringLiteral("AnanTxFilterVoiceAuto"), QStringLiteral("True"))
+                            .toString() == QLatin1String("True");
+    const int txTaps = txAuto ? 0
+        : ananTxFilterTapsForLevel(s.value(QStringLiteral("AnanTxFilterVoiceLevel"), QStringLiteral("3")).toInt());
+    Hl2TxDsp::setOperatorVoiceFilterTaps(txTaps);
+    qCInfo(lcHl2).noquote() << QStringLiteral("ANAN RX filter length (%1): voice %2, CW %3; digital modes fixed; "
+                                              "TX voice %4")
                                    .arg(QString::fromLatin1(why))
                                    .arg(voiceTaps > 0 ? QStringLiteral("%1 taps").arg(voiceTaps) : QStringLiteral("auto"))
-                                   .arg(cwTaps > 0 ? QStringLiteral("%1 taps").arg(cwTaps) : QStringLiteral("auto"));
+                                   .arg(cwTaps > 0 ? QStringLiteral("%1 taps").arg(cwTaps) : QStringLiteral("auto"))
+                                   .arg(txTaps > 0 ? QStringLiteral("%1 taps").arg(txTaps) : QStringLiteral("auto"));
     for (Receiver& r : m_rx) {
         if (r.dsp)
             QMetaObject::invokeMethod(r.dsp, "refreshFilterTaps", Qt::QueuedConnection);
     }
+    if (m_txDsp)
+        QMetaObject::invokeMethod(m_txDsp, "refreshFilterTaps", Qt::QueuedConnection);
 }
 
 ReceiveDispatch Hl2Backend::requestRadioSetup(const RadioSetupRequest& request,
@@ -6368,19 +6386,19 @@ ReceiveDispatch Hl2Backend::requestRadioSetup(const RadioSetupRequest& request,
     if ((current && !current()) || !request.valid())
         return ReceiveDispatch::Unsupported;
     auto& s = AppSettings::instance();
+    // Build 1069: the third row ("Digital" on a Flex) is the transmit voice
+    // filter here; the digital modes stay as they are.
     if (request.field == Field::SharpnessLevel) {
         const SharpnessLevel v = std::get<SharpnessLevel>(request.value);
-        if (v.mode == SharpnessMode::Digital)
-            return ReceiveDispatch::Unsupported;   // the digital modes stay as they are
         s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceLevel")
-                                                  : QStringLiteral("AnanRxFilterCwLevel"),
+                   : v.mode == SharpnessMode::Cw  ? QStringLiteral("AnanRxFilterCwLevel")
+                                                  : QStringLiteral("AnanTxFilterVoiceLevel"),
                    QString::number(std::clamp(v.level, 0, 3)));
     } else {
         const SharpnessAuto v = std::get<SharpnessAuto>(request.value);
-        if (v.mode == SharpnessMode::Digital)
-            return ReceiveDispatch::Unsupported;
         s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceAuto")
-                                                  : QStringLiteral("AnanRxFilterCwAuto"),
+                   : v.mode == SharpnessMode::Cw  ? QStringLiteral("AnanRxFilterCwAuto")
+                                                  : QStringLiteral("AnanTxFilterVoiceAuto"),
                    v.enabled ? QStringLiteral("True") : QStringLiteral("False"));
     }
     s.save();

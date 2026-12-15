@@ -109,7 +109,8 @@ bool Hl2TxDsp::buildModulator(std::string* error)
     // longer filter out of the signal (and the MON): linear phase would add
     // 16384 / 2 / 192 kHz = 43 ms. The magnitude -- the suppression -- is the
     // same either way.
-    c.filterTaps = kTxFilterTaps;
+    // Build 1069: the voice modes' length from Radio Setup -> Filters.
+    c.filterTaps = filterTapsFor(m_config.mode, c.dspBlockSize);
     // Build 418 (operator, 15.11: RADE heard at 22 dB SNR where the native
     // program gives 30). Minimum phase is right for speech and wrong for the
     // OFDM modems: its group delay grows towards the band edges, and over
@@ -707,6 +708,54 @@ bool Hl2TxDsp::configure(const Config& config, std::string* error)
     return true;
 }
 
+int Hl2TxDsp::filterTapsFor(WdspChannel::Mode mode, std::size_t dspBlockSize) noexcept
+{
+#if AETHER_HL2_TX_TXA
+    int taps = kTxFilterTaps;
+    switch (mode) {
+    case WdspChannel::Mode::Lsb: case WdspChannel::Mode::Usb: case WdspChannel::Mode::Dsb:
+    case WdspChannel::Mode::Am: case WdspChannel::Mode::Sam: case WdspChannel::Mode::Fm:
+        if (const int chosen = s_operatorVoiceTaps.load(std::memory_order_relaxed); chosen > 0)
+            taps = chosen;
+        break;
+    case WdspChannel::Mode::Cwl: case WdspChannel::Mode::Cwu: case WdspChannel::Mode::Digu:
+    case WdspChannel::Mode::Spec: case WdspChannel::Mode::Digl: case WdspChannel::Mode::Drm:
+    case WdspChannel::Mode::Wbfm:
+        break;
+    }
+    // At least the DSP block (fircore's partition rule).
+    while (taps > 0 && static_cast<std::size_t>(taps) < dspBlockSize)
+        taps *= 2;
+    return taps;
+#else
+    static_cast<void>(mode);
+    static_cast<void>(dspBlockSize);
+    return 0;
+#endif
+}
+
+void Hl2TxDsp::refreshFilterTaps()
+{
+    applyFilterTaps();
+}
+
+void Hl2TxDsp::applyFilterTaps()
+{
+#if AETHER_HL2_TX_TXA
+    if (!m_channel)
+        return;
+    const int current = m_channel->config().filterTaps;
+    const int wanted = filterTapsFor(m_config.mode, m_channel->config().dspBlockSize);
+    if (wanted == current)
+        return;
+    if (m_channel->setTxFilterTaps(wanted))
+        qCInfo(lcTxMod) << "HL2 TXA modulator: transmit filter" << current << "->" << wanted << "taps";
+    else
+        qCWarning(lcTxMod) << "HL2 TXA modulator: transmit filter length" << current << "->"
+                           << wanted << "taps refused; it stays at" << current;
+#endif
+}
+
 void Hl2TxDsp::setMode(WdspChannel::Mode mode)
 {
     m_config.mode = mode;
@@ -714,6 +763,7 @@ void Hl2TxDsp::setMode(WdspChannel::Mode mode)
     // sideband rides on the sign of the passband, so a mode change has to
     // re-push the passband too. applyModeAndFilter() does both.
     applyModeAndFilter();
+    applyFilterTaps();   // build 1069: voice <-> digital moves the length
     if (m_ttOn)
         applyTwoTone();   // the tones follow the sideband
 }

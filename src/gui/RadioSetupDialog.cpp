@@ -6218,14 +6218,20 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             rows[0].autoOn = s.value("AnanRxFilterVoiceAuto", "True").toString() == "True";
             rows[1].level = std::clamp(s.value("AnanRxFilterCwLevel", "1").toInt(), 0, 3);
             rows[1].autoOn = s.value("AnanRxFilterCwAuto", "True").toString() == "True";
-            rows[2].level = 1;
-            rows[2].autoOn = true;
+            // Build 1069: the third row is the transmit voice filter.
+            rows[2].label = "Voice TX:";
+            rows[2].level = std::clamp(s.value("AnanTxFilterVoiceLevel", "3").toInt(), 0, 3);
+            rows[2].autoOn = s.value("AnanTxFilterVoiceAuto", "True").toString() == "True";
         }
         const QString ananFixedTip = QStringLiteral(
             "Digital modes (DIGU / DIGL: FTX, WSJT-X, FreeDV, RADE) and DRM keep the fixed receive filter.");
         const QString ananLevelTip = QStringLiteral(
             "Receive filter length: 1024 / 2048 / 4096 / 8192 taps (11 / 21 / 43 / 85 ms) "
             "from Low Latency to Sharp. Auto: 2048, 4096 with a notch.");
+        const QString ananTxTip = QStringLiteral(
+            "Transmit filter length for voice (SSB, AM, FM): 2048 / 4096 / 8192 / 16384 taps "
+            "(5 / 11 / 21 / 43 ms) from Low Latency to Sharp. Auto: 16384. "
+            "Digital modes (FTX, FreeDV, RADE) keep the fixed transmit filter.");
 
         for (int i = 0; i < 3; ++i) {
             auto& r = rows[i];
@@ -6247,12 +6253,10 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             setButtonRole(autoBtn, ButtonRole::Select);
             grid->addWidget(autoBtn, row, 3);
             if (ananFilters) {   // build 1065
-                if (r.mode == SharpnessMode::Digital) {
-                    slider->setEnabled(false);
-                    autoBtn->setEnabled(false);
-                    lbl->setToolTip(ananFixedTip);
-                    slider->setToolTip(ananFixedTip);
-                    autoBtn->setToolTip(ananFixedTip);
+                if (r.mode == SharpnessMode::Digital) {   // build 1069: Voice TX
+                    lbl->setToolTip(ananTxTip);
+                    slider->setToolTip(ananTxTip);
+                    autoBtn->setToolTip(ananTxTip);
                 } else {
                     slider->setToolTip(ananLevelTip);
                     autoBtn->setToolTip(ananLevelTip);

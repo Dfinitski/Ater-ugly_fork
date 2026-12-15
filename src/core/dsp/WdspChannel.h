@@ -382,6 +382,10 @@ public:
     // ANAN fork build 418: the transmit bandpass's phase (TXASetMP: bp0..bp2,
     // FM emphasis). Transmit channels only; same magnitude either way.
     bool setTxMinimumPhase(bool on) noexcept;
+    // ANAN fork build 1069: the transmit bandpass length (TXASetNC: bandpass,
+    // FM emphasis / FM, CFIR). Transmit channels only; same partition rule as
+    // setFilterTaps().
+    bool setTxFilterTaps(int taps) noexcept;
     // ANAN-100D port: TXA leveler (transmit channels only).
     bool setTxLeveler(bool on, double topDb) noexcept;
     bool setWbfmDeemphasis(WbfmReceive::Deemphasis deemphasis) noexcept;

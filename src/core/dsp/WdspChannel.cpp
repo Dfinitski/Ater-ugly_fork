@@ -925,6 +925,36 @@ bool WdspChannel::setTxMinimumPhase(bool on) noexcept
     return true;
 }
 
+bool WdspChannel::setTxFilterTaps(int taps) noexcept
+{
+    // Build 1069: setFilterTaps()'s transmit twin, the same stop / re-plan /
+    // restart (TXASetNC's own SetChannelState(0, 1) then finds it stopped).
+    if (m_config.direction != Direction::Transmit ||
+        !filterTapsArePartitionable(taps, m_config.dspBlockSize)) {
+        return false;
+    }
+    if (taps == m_config.filterTaps) {
+        return true;
+    }
+    if (!beginControlOperation()) {
+        return false;
+    }
+    const bool wasRunning = m_running.load(std::memory_order_relaxed);
+    if (wasRunning) {
+        SetChannelState(m_channelId, 0, 0);
+    }
+    {
+        const ControlSetupLock setupLock;
+        TXASetNC(m_channelId, taps);
+    }
+    if (wasRunning) {
+        SetChannelState(m_channelId, 1, 0);
+    }
+    m_config.filterTaps = taps;
+    endControlOperation();
+    return true;
+}
+
 bool WdspChannel::setTxLeveler(bool on, double topDb) noexcept
 {
     if (m_config.direction != Direction::Transmit || !std::isfinite(topDb)

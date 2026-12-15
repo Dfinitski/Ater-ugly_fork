@@ -105,6 +105,18 @@ public:
     // ANAN fork build 418: linear-phase transmit filter (FreeDV, FTX, DIGU /
     // DIGL) instead of minimum phase. Kept across channel rebuilds.
     Q_INVOKABLE void setLinearPhase(bool on);
+    // ANAN fork build 1069 (operator, 15.12: Radio Setup -> Filters, "instead
+    // of the unused digital row, the same setting for the transmit voice
+    // filter; SSB, and AM / FM the same"). The transmit bandpass length for
+    // the voice modes (LSB, USB, DSB, AM, SAM, FM); 0 = the fixed length
+    // (kTxFilterTaps). DIGU / DIGL (FTX, FreeDV, RADE) and the rest keep it.
+    // Process-wide (one transmitter per program), read at every build.
+    static void setOperatorVoiceFilterTaps(int taps) noexcept
+    {
+        s_operatorVoiceTaps.store(taps, std::memory_order_relaxed);
+    }
+    // Re-applies the length after setOperatorVoiceFilterTaps().
+    Q_INVOKABLE void refreshFilterTaps();
     // ANAN fork build 970: collect the transmit signal BEFORE the PureSignal
     // correction (the TXA siphon, WDSP patch 33) with every exchanged block,
     // for the TX panadapter. Set once before the thread starts (AnanTxEngine).
@@ -259,6 +271,11 @@ private:
     std::vector<std::complex<float>> m_preIq;
     std::vector<float> m_preScratch;
     void readPreCorrection();
+    // Build 1069: the transmit bandpass length for a mode (see
+    // setOperatorVoiceFilterTaps), and pushing it to the open channel.
+    inline static std::atomic<int> s_operatorVoiceTaps{0};
+    [[nodiscard]] static int filterTapsFor(WdspChannel::Mode mode, std::size_t dspBlockSize) noexcept;
+    void applyFilterTaps();
 
 #if AETHER_HL2_TX_TXA
     std::unique_ptr<WdspChannel> m_channel;
