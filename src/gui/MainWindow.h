@@ -19,6 +19,8 @@
 #include "models/AntennaGeniusModel.h"
 #include "models/SliceLinkPolicy.h"
 #include "core/AppSettings.h"
+#include <QLockFile>   // build 1068: the radio held by this copy
+#include <memory>
 #include "core/FirmwareCurrency.h"
 #include "models/VoiceKeyerSource.h"
 #include "core/AetherDspModePolicy.h"
@@ -1158,6 +1160,15 @@ private:
     void setLinkState(LinkState state, const QString& detail = {});
     void connectRadioNow(const QString& serial = {});
     void maybeAutoConnectAnan(const RadioInfo& info);
+    // ANAN fork build 1068: two copies of the program (--profile) on one
+    // computer. A copy holds a lock file for the radio it is connected to
+    // (one place for every profile); another copy neither auto-connects to
+    // it, nor takes it over, nor connects to it by hand.
+    [[nodiscard]] bool radioHeldByOtherCopy(const QString& serial) const;
+    bool refuseRadioHeldByOtherCopy(const RadioInfo& info, bool byOperator);
+    void holdConnectedRadio(bool connected);
+    std::unique_ptr<QLockFile> m_radioLock;
+    QString m_radioLockSerial;
     // Build 269: quick-memory buttons store and restore the panadapter view.
     void captureBandStackView(SliceModel* slice, BandStackEntry& entry);
     void restoreBandStackView(SliceModel* slice, const BandStackEntry& e);

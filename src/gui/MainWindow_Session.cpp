@@ -22,6 +22,10 @@
 #include "SpectrumOverlayMenu.h"
 #include "RfGainPresentation.h"
 #include "RfGainRestore.h"
+#include "core/ForkDataDir.h"   // build 1068: the radio lock's directory
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
 #include "core/backends/ConnectionSharingPolicy.h"  // in-use share gate (#4448), shared with ConnectionPanel
 #include "core/CwSidetoneGenerator.h"
 #include "core/CwTrace.h"
@@ -438,6 +442,8 @@ void MainWindow::wireDiscovery()
 
     connect(m_connPanel, &ConnectionPanel::connectRequested,
             this, [this](const RadioInfo& info){
+        if (refuseRadioHeldByOtherCopy(info, true))   // build 1068
+            return;
         QList<quint32> disconnectHandles;
         if (!confirmClientSlotAvailability(info, &disconnectHandles)) {
             m_connPanel->setStatusText("Connection canceled");
@@ -818,6 +824,8 @@ void MainWindow::maybeAutoConnectToDiscoveredRadio(const RadioInfo& info)
         return;
     }
 
+    if (refuseRadioHeldByOtherCopy(info, false))   // build 1068
+        return;
     QList<quint32> disconnectHandles;
     if (!confirmClientSlotAvailability(info, &disconnectHandles)) {
         m_userDisconnected = true;
@@ -966,6 +974,18 @@ void MainWindow::maybeAutoConnectAnan(const RadioInfo& info)
             qInfo().noquote() << "Autostart Radio: starting the radio used last" << info.serial;
             m_waitForUserStart = false;
         }
+    }
+    // Build 1068: held by another copy of the program -- not this one's,
+    // whatever the busy logic below would say (and not on the operator's
+    // click either: the other window has it).
+    // Not offered ("found -- click to start") either; said once when the
+    // operator asked for it (a click on its tab or the status).
+    if (radioHeldByOtherCopy(info.serial)) {
+        if (m_takeoverRequested) {
+            m_takeoverRequested = false;
+            refuseRadioHeldByOtherCopy(info, true);
+        }
+        return;
     }
     if (m_waitForUserStart) {
         const QString label = radioLinkLabel(info);
@@ -1237,10 +1257,94 @@ void MainWindow::maybeShowOwnNoiseHint()
     box->activateWindow();
 }
 
+// ANAN fork build 1068 (operator, 15.12: "a user running two copies says
+// they compete for the same radio; the copy with TRX2 must not connect to the
+// radio already in use in the first window; its own memory of radios, and the
+// radio picked by hand"). The settings (the radio used last, and so on) are
+// the profile's already (build 1064); what two copies share is the radio.
+// The lock lives in the program's ordinary directory, not the profile's, so
+// every copy sees it; QLockFile drops a lock whose process is gone.
+namespace {
+QString radioLockPath(const QString& serial)
+{
+    QString safe;
+    for (const QChar c : serial.trimmed())
+        safe += c.isLetterOrNumber() ? c : QLatin1Char('-');
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+           + AetherSDR::forkDataDir() + QStringLiteral("/radio-locks/") + safe
+           + QStringLiteral(".lock");
+}
+} // namespace
+
+bool MainWindow::radioHeldByOtherCopy(const QString& serial) const
+{
+    if (serial.isEmpty())
+        return false;
+    if (m_radioLock && m_radioLockSerial == serial.trimmed())
+        return false;   // ours
+    QLockFile probe(radioLockPath(serial));
+    probe.setStaleLockTime(0);   // by the owner's life only
+    if (probe.tryLock(0)) {
+        probe.unlock();
+        return false;
+    }
+    qint64 pid = 0;
+    QString host;
+    QString app;
+    if (probe.getLockInfo(&pid, &host, &app) && pid == QCoreApplication::applicationPid())
+        return false;
+    return probe.error() == QLockFile::LockFailedError;
+}
+
+bool MainWindow::refuseRadioHeldByOtherCopy(const RadioInfo& info, bool byOperator)
+{
+    if (!radioHeldByOtherCopy(info.serial))
+        return false;
+    const QString text = tr("%1 is in use by another copy of AetherSDR on this computer")
+                             .arg(radioLinkLabel(info));
+    setLinkState(LinkState::Failed, text);
+    if (m_connPanel)
+        m_connPanel->setStatusText(text);
+    if (byOperator) {
+        qWarning().noquote() << "Connect refused:" << info.serial
+                             << "is held by another copy of the program";
+        setPanadapterConnectionAnimation(false);
+    }
+    return true;
+}
+
+void MainWindow::holdConnectedRadio(bool connected)
+{
+    if (!connected) {
+        if (m_radioLock)
+            qInfo().noquote() << "Radio lock released:" << m_radioLockSerial;
+        m_radioLock.reset();
+        m_radioLockSerial.clear();
+        return;
+    }
+    const QString serial = m_radioModel.serial().trimmed();
+    if (serial.isEmpty() || (m_radioLock && m_radioLockSerial == serial))
+        return;
+    m_radioLock.reset();
+    const QString path = radioLockPath(serial);
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    auto lock = std::make_unique<QLockFile>(path);
+    lock->setStaleLockTime(0);
+    if (lock->tryLock(0)) {
+        m_radioLock = std::move(lock);
+        m_radioLockSerial = serial;
+        qInfo().noquote() << "Radio lock taken:" << serial;
+    } else {
+        qWarning().noquote() << "Radio lock for" << serial
+                             << "is held by another copy of the program";
+    }
+}
+
 void MainWindow::wireRadioModel()
 {
     // ── Wire up radio model ────────────────────────────────────────────────
     connect(&m_radioModel, &RadioModel::connectionStateChanged, this, [this](bool connected) {
+        holdConnectedRadio(connected);   // build 1068
         if (!connected) {
             m_pendingDisplayWrites.flush();
         }

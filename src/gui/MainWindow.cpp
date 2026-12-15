@@ -1947,6 +1947,8 @@ void MainWindow::showForcedDisconnectDialog(bool wasWan,
                 return;
             }
 
+            if (refuseRadioHeldByOtherCopy(radioInfo, true))   // build 1068
+                return;
             QList<quint32> disconnectHandles;
             if (!confirmClientSlotAvailability(radioInfo, &disconnectHandles)) {
                 m_userDisconnected = true;
@@ -3413,6 +3415,8 @@ MainWindow::MainWindow(QWidget* parent)
         const QString lastSerial = AppSettings::instance()
             .value("LastConnectedRadioSerial").toString();
         if (!lastSerial.isEmpty() && info.serial == lastSerial) {
+            if (radioHeldByOtherCopy(info.serial))   // build 1068
+                return;
             QList<quint32> disconnectHandles;
             if (!confirmClientSlotAvailability(info, &disconnectHandles)) {
                 m_userDisconnected = true;
