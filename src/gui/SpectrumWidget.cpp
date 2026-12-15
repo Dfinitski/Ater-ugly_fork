@@ -11296,6 +11296,21 @@ double SpectrumWidget::xToMhz(int x) const
 
 void SpectrumWidget::updateTrackedCursorState(const QPoint& localPos, bool insideWidget)
 {
+    // ANAN fork build 1063: a panel of this widget's own (a VFO flag, the
+    // overlay menu) or another window may be what the cursor is on -- hover
+    // moves pass through to this widget from a child without mouse
+    // tracking; the readout is not drawn under them (as the frame poll).
+    // Cleared once; the moves after that leave the child's own tooltip be.
+    // The message overlay covers the panorama and passes the mouse through
+    // outside its cards: it counts as the panorama.
+    QWidget* const underCursor = insideWidget ? QApplication::widgetAt(QCursor::pos()) : nullptr;
+    if (insideWidget && underCursor != this
+        && !(underCursor && underCursor == static_cast<QWidget*>(m_panadapterMessageOverlay))
+        && !anyDragActive() && QWidget::mouseGrabber() != this) {
+        if (m_cursorPos.x() < 0 && m_hoveredTnfId < 0 && !m_tuneGuideVisible)
+            return;
+        insideWidget = false;
+    }
     const QPoint oldCursorPos = m_cursorPos;
     const int oldHoveredTnfId = m_hoveredTnfId;
     const bool oldTuneGuideVisible = m_tuneGuideVisible;
@@ -16792,7 +16807,19 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
     // detect when the mouse is inside the widget but events aren't flowing.
     {
         QPoint localPos = mapFromGlobal(QCursor::pos());
-        if (rect().contains(localPos)) {
+        // ANAN fork build 1063 (operator, 14.12: "the mouse is on the settings
+        // window, and under it, on the panorama, the marker's text is still
+        // drawn"). Inside the rectangle is not enough: a window lying over
+        // the panorama, or one of its own panels (overlay menu, a VFO flag),
+        // may be what is under the cursor -- the poll then kept the readout
+        // following the mouse underneath. Only this widget itself counts
+        // (a drag in progress keeps tracking wherever it goes; the message
+        // overlay passes the mouse through and counts as this widget).
+        QWidget* const underCursor = QApplication::widgetAt(QCursor::pos());
+        const bool cursorOverThis = underCursor == this
+            || (underCursor && underCursor == static_cast<QWidget*>(m_panadapterMessageOverlay))
+            || anyDragActive() || QWidget::mouseGrabber() == this;
+        if (rect().contains(localPos) && cursorOverThis) {
             updateTrackedCursorState(localPos, true);
             if (!anyDragActive()) {
                 Qt::CursorShape cursorShape = Qt::ArrowCursor;
