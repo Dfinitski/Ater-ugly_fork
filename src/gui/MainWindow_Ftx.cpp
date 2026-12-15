@@ -338,7 +338,9 @@ void MainWindow::activateFtx(int sliceId)
         });
         // Build 395 (operator, 14.11: "stop the waterfall while
         // transmitting"): any transmission -- the mode's own, TUNE.
-        auto wfHold = [this] {
+        // Build 1066: the hold's last state, for a log line at each change.
+        auto wfHoldLogged = std::make_shared<int>(-1);
+        auto wfHold = [this, wfHoldLogged] {
             if (!m_ftPanel || !m_ftPanel->waterfall())
                 return;
             const TransmitModel& model = m_radioModel.transmitModel();
@@ -353,6 +355,13 @@ void MainWindow::activateFtx(int sliceId)
             // stands for it now: it has a signal and drops with the unkey.
             const bool hold = model.isTransmitting() || model.isTuning()
                 || m_radioModel.isRadioTransmitting();
+            if (*wfHoldLogged != (hold ? 1 : 0)) {
+                *wfHoldLogged = hold ? 1 : 0;
+                qInfo().nospace() << "FTX waterfall: " << (hold ? "held" : "running")
+                                  << " (transmitting " << model.isTransmitting()
+                                  << ", tune " << model.isTuning()
+                                  << ", radio TX " << m_radioModel.isRadioTransmitting() << ")";
+            }
             m_ftPanel->waterfall()->setPaused(hold);
             if (m_js8Panel && m_js8Panel->waterfall())
                 m_js8Panel->waterfall()->setPaused(hold);   // build 409

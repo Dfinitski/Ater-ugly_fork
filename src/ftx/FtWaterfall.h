@@ -63,6 +63,7 @@ private:
     FtUnit *unit;
     QTimer *timer;
     bool runWanted = false, paused = false;   // AetherSDR, 395
+    bool specHeld = false;                    // AetherSDR, 1066: this one holds the unit's spectrum
     bool single = false;                      // AetherSDR, 409
     void applyRun();
     QImage img;                         // the waterfall (without the scale)

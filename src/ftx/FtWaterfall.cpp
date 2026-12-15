@@ -83,7 +83,13 @@ void FtWaterfall::setPaused(bool on)
 void FtWaterfall::applyRun()
 {
     const bool on = runWanted && !paused;
-    unit->setSpectrumOn(on);
+    // AetherSDR, build 1066: held / released by this waterfall only -- the
+    // other one (FTX / JS8) may still be running on the same unit
+    if(on != specHeld)
+    {
+        unit->holdSpectrum(on);
+        specHeld = on;
+    }
     if(on)
     {
         unit->takeSpectrum();           // the old ones out

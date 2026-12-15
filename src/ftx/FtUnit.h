@@ -165,7 +165,19 @@ public:
     static const int SPEC_FFT = 2048;
     static const int SPEC_BINS = SPEC_FFT / 2;
     static double specHz() { return 12000.0 / SPEC_FFT; }
-    void setSpectrumOn(bool on) { specOn.store(on); }
+    // AetherSDR, build 1066: the FTX and the JS8 waterfall take the same
+    // lines -- the spectrum runs while either of them holds it (a count), not
+    // as the last call said: the hidden JS8 one, resumed after a transmission,
+    // switched it off under the FTX one ("the waterfall still stops"). GUI
+    // thread; each waterfall holds it at most once (FtWaterfall::applyRun).
+    void holdSpectrum(bool hold)
+    {
+        int n = specUsers.load() + (hold ? 1 : -1);
+        if(n < 0)
+            n = 0;
+        specUsers.store(n);
+        specOn.store(n > 0);
+    }
     QVector<SpecLine> takeSpectrum();       // the lines since the last call (GUI thread)
 
 signals:
@@ -231,6 +243,7 @@ private:
     std::atomic<int> gainDbNow;
 
     std::atomic<bool> specOn { false };
+    std::atomic<int> specUsers { 0 };   // AetherSDR, build 1066: the waterfalls holding it
     QMutex specMtx;
     QVector<SpecLine> specQ;
     void specLine(const QVector<float> &db, qint64 tMs);
