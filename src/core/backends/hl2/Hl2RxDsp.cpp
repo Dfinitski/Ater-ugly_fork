@@ -167,8 +167,8 @@ Hl2RxDsp::RebuildResult Hl2RxDsp::buildChannel(
     // The length follows mode and passband (rxFilterTapsFor). A static build
     // does not know the notch set, so it opens for none; installChannel()
     // settles the length before it replays any notch.
-    wc.filterTaps = tapsForBlock(
-        rxFilterTapsFor(config.mode, config.filterLowHz, config.filterHighHz, 0),
+    wc.filterTaps = tapsForBlock(   // build 1065: the operator's length, if set
+        effectiveFilterTaps(config.mode, config.filterLowHz, config.filterHighHz, 0),
         wc.dspBlockSize);
     // Opened in the phase its mode wants (rxMinimumPhaseFor). installChannel()
     // re-applies the phase for the mode in force at the swap, and that is what
@@ -531,6 +531,15 @@ void Hl2RxDsp::setLinearPhaseWanted(bool on)
         applyMinimumPhaseForMode();   // installChannel() re-applies it after a rebuild
 }
 
+void Hl2RxDsp::refreshFilterTaps()
+{
+    // Build 1065: Radio Setup -> Filters moved; the SPLIT receiver too.
+    if (m_sub)
+        m_sub->refreshFilterTaps();
+    if (m_channel && canPushToChannel())
+        applyFilterTaps(static_cast<int>(m_notches.size()));
+}
+
 void Hl2RxDsp::setDrmEngine(std::shared_ptr<aether_drm::DrmEngine> engine)
 {
     m_drm = std::move(engine);
@@ -644,9 +653,9 @@ bool Hl2RxDsp::applyFilterTaps(int notchCount, int hysteresisFromTaps)
     // first notch or the last one gone. Unchanged costs nothing.
     const int current = m_channel->config().filterTaps;
     const int basis = hysteresisFromTaps > 0 ? hysteresisFromTaps : current;
-    const int wanted = tapsForBlock(rxFilterTapsFor(m_config.mode, m_config.filterLowHz,
-                                                    m_config.filterHighHz, notchCount,
-                                                    basis),
+    const int wanted = tapsForBlock(effectiveFilterTaps(m_config.mode, m_config.filterLowHz,   // build 1065
+                                                        m_config.filterHighHz, notchCount,
+                                                        basis),
                                     m_channel->config().dspBlockSize);
     if (wanted == current)
         return true;

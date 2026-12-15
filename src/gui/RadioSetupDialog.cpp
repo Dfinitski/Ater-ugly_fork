@@ -6206,6 +6206,26 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             {"CW:", SharpnessMode::Cw, m_model->filterSharpnessCw(), m_model->filterSharpnessCwAuto()},
             {"Digital:", SharpnessMode::Digital, m_model->filterSharpnessDigital(), m_model->filterSharpnessDigitalAuto()},
         };
+        // ANAN fork build 1065: on the openHPSDR backend the page sets the
+        // receive filter's length (Hl2Backend::requestRadioSetup) -- Voice and
+        // CW from the saved settings; the digital modes (DIGU / DIGL: FTX,
+        // WSJT-X, FreeDV, RADE) and DRM keep the fixed filter, so their row
+        // and the low-latency box are shown but not offered.
+        const bool ananFilters = declaresHl2Extension();
+        if (ananFilters) {
+            auto& s = AppSettings::instance();
+            rows[0].level = std::clamp(s.value("AnanRxFilterVoiceLevel", "1").toInt(), 0, 3);
+            rows[0].autoOn = s.value("AnanRxFilterVoiceAuto", "True").toString() == "True";
+            rows[1].level = std::clamp(s.value("AnanRxFilterCwLevel", "1").toInt(), 0, 3);
+            rows[1].autoOn = s.value("AnanRxFilterCwAuto", "True").toString() == "True";
+            rows[2].level = 1;
+            rows[2].autoOn = true;
+        }
+        const QString ananFixedTip = QStringLiteral(
+            "Digital modes (DIGU / DIGL: FTX, WSJT-X, FreeDV, RADE) and DRM keep the fixed receive filter.");
+        const QString ananLevelTip = QStringLiteral(
+            "Receive filter length: 1024 / 2048 / 4096 / 8192 taps (11 / 21 / 43 / 85 ms) "
+            "from Low Latency to Sharp. Auto: 2048, 4096 with a notch.");
 
         for (int i = 0; i < 3; ++i) {
             auto& r = rows[i];
@@ -6226,6 +6246,18 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             autoBtn->setChecked(r.autoOn);
             setButtonRole(autoBtn, ButtonRole::Select);
             grid->addWidget(autoBtn, row, 3);
+            if (ananFilters) {   // build 1065
+                if (r.mode == SharpnessMode::Digital) {
+                    slider->setEnabled(false);
+                    autoBtn->setEnabled(false);
+                    lbl->setToolTip(ananFixedTip);
+                    slider->setToolTip(ananFixedTip);
+                    autoBtn->setToolTip(ananFixedTip);
+                } else {
+                    slider->setToolTip(ananLevelTip);
+                    autoBtn->setToolTip(ananLevelTip);
+                }
+            }
 
             const SharpnessMode mode = r.mode;
             connect(slider, &QSlider::valueChanged, this, [this, mode](int v) {
@@ -6241,6 +6273,11 @@ QWidget* RadioSetupDialog::buildFiltersTab()
         // rather than a box of its own with no title.
         auto* chk = new QCheckBox("Use Low Latency Filters for Digital Modes");
         chk->setChecked(m_model->lowLatencyDigital());
+        if (ananFilters) {   // build 1065: the digital modes keep the fixed filter
+            chk->setChecked(false);
+            chk->setEnabled(false);
+            chk->setToolTip(ananFixedTip);
+        }
         connect(chk, &QCheckBox::toggled, this, [this](bool on) {
             m_model->requestRadioSetup({SetupField::LowLatencyDigital, on});
         });

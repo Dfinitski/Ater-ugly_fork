@@ -169,6 +169,13 @@ public:
     // Build 317: transverters kept on the host (anan/AnanXvtr.h).
     ReceiveDispatch requestTransverter(const TransverterRequest& request,
                                        const RadioSetupCompletion& completion = {}) override;
+    // ANAN fork build 1065: Radio Setup -> Filters (Voice and CW rows; the
+    // digital modes keep the fixed filter). Everything else goes to the base.
+    ReceiveDispatch requestRadioSetup(const RadioSetupRequest& request,
+                                      const RadioSetupCompletion& completion = {},
+                                      const RadioControlFence& current = {}) override;
+    // Build 1065: the saved Filters page (AnanRxFilter* keys) to the receivers.
+    void applyOperatorFilterTaps(const char* why);
     ReceiveDispatch requestTransmitControl(const TransmitControlRequest& request,
         TunePowerContext context = TunePowerContext::Deferred) override;
     ReceiveDispatch requestSliceAudio(int sliceId, const SliceAudioRequest& request) override;

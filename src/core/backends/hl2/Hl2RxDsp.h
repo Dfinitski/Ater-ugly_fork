@@ -138,6 +138,49 @@ public:
         return notchCount > 0 ? kRxFilterTaps : kRxShortFilterTaps;
     }
 
+    // ANAN fork build 1065 (operator, 14.12: "Radio Setup -> Filters: make it
+    // control the filters, but leave FreeDV and the rest as they are"; the
+    // digital modes all stay as they are). The page's Voice and CW rows set the
+    // receive filter's length for their modes: 1024 / 2048 / 4096 / 8192 taps
+    // from Low Latency to Sharp (10.7 / 21.3 / 42.7 / 85.3 ms at 48 kHz, the
+    // skirt halving with each step); Auto (0 here) is rxFilterTapsFor() as
+    // before. Voice is LSB, USB, DSB, AM, SAM and FM; CW is CWL and CWU. DIGU
+    // and DIGL (FTX, WSJT-X, FreeDV, RADE), DRM and the rest keep
+    // rxFilterTapsFor(). A notch still gets at least kRxFilterTaps, whose
+    // length is the notch floor the UI is told. Process-wide: one radio per
+    // program, the same setting for every receiver (the SPLIT one too).
+    static void setOperatorFilterTaps(int voiceTaps, int cwTaps) noexcept
+    {
+        s_operatorVoiceTaps.store(voiceTaps, std::memory_order_relaxed);
+        s_operatorCwTaps.store(cwTaps, std::memory_order_relaxed);
+    }
+    [[nodiscard]] static int operatorFilterTapsFor(WdspChannel::Mode mode) noexcept
+    {
+        switch (mode) {
+        case WdspChannel::Mode::Lsb: case WdspChannel::Mode::Usb: case WdspChannel::Mode::Dsb:
+        case WdspChannel::Mode::Am: case WdspChannel::Mode::Sam: case WdspChannel::Mode::Fm:
+            return s_operatorVoiceTaps.load(std::memory_order_relaxed);
+        case WdspChannel::Mode::Cwl: case WdspChannel::Mode::Cwu:
+            return s_operatorCwTaps.load(std::memory_order_relaxed);
+        case WdspChannel::Mode::Digu: case WdspChannel::Mode::Digl: case WdspChannel::Mode::Spec:
+        case WdspChannel::Mode::Drm: case WdspChannel::Mode::Wbfm:
+            return 0;
+        }
+        return 0;
+    }
+    // The length a receiver runs: the operator's for its mode, else the policy.
+    [[nodiscard]] static int effectiveFilterTaps(WdspChannel::Mode mode, double lowHz, double highHz,
+                                                 int notchCount, int currentTaps = 0) noexcept
+    {
+        const int chosen = operatorFilterTapsFor(mode);
+        if (chosen <= 0)
+            return rxFilterTapsFor(mode, lowHz, highHz, notchCount, currentTaps);
+        return notchCount > 0 ? std::max(chosen, kRxFilterTaps) : chosen;
+    }
+    // Re-applies the length after setOperatorFilterTaps() (this receiver and
+    // its SPLIT clone).
+    Q_INVOKABLE void refreshFilterTaps();
+
     struct Config {
         int inputSampleRateHz = 48000;   // HL2 IQ sample rate
         // Demodulated-audio rate. 24 kHz because that is AudioEngine's native
@@ -741,6 +784,9 @@ private:
     // from, for a fresh channel replacing one; 0 means the length in force.
     // Returns whether the wanted length is in force afterwards.
     bool applyFilterTaps(int notchCount, int hysteresisFromTaps = 0);
+    // Build 1065: the Radio Setup -> Filters lengths (0 = the policy).
+    inline static std::atomic<int> s_operatorVoiceTaps{0};
+    inline static std::atomic<int> s_operatorCwTaps{0};
     // One attempt to put the squelch request on the channel; marks it pending
     // on refusal. Caller has checked canPushToChannel().
     void pushSquelchToChannel();

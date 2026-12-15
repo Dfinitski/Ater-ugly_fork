@@ -784,6 +784,8 @@ Hl2Backend::Hl2Backend(QObject* parent)
 {
     m_tuningMinHz = kAnanTuningMinHz;
     m_tuningMaxHz = kAnanTuningMaxHz;
+    // Build 1065: Radio Setup -> Filters, before any receive channel is built.
+    applyOperatorFilterTaps("start");
     // ANAN-100D port: level references (see Hl2DbReference). The ADC
     // (LTC2208, no preamp) clips near +10 dBm; P2Transport maps the HL2
     // gain g to attenuation 20 - g, so dBm = dBFS + 10 + 20 - g, i.e. a
@@ -4325,7 +4327,13 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
     c.hasClientNetworkConfig = false;
     c.hasFlexControlIntegration = false;
     c.hasAudioCompression = false;
-    c.hasSharpFilters = false;
+    // ANAN fork build 1065: Radio Setup -> Filters sets the receive filter's
+    // length (Voice and CW; requestRadioSetup()).
+    c.hasSharpFilters = true;
+    RadioSetupControl setup;
+    setup.fields.insert(RadioSetupField::SharpnessLevel);
+    setup.fields.insert(RadioSetupField::SharpnessAuto);
+    c.radioSetupControl = setup;
     c.usesVita49Transport = false;
     c.hasNetworkConfigurationReadback = false;
     c.hasPrivateIpConnectionPolicy = false;
@@ -6308,6 +6316,75 @@ ReceiveDispatch Hl2Backend::requestTransverter(const TransverterRequest& request
             setTxFrequency(t->sliceFreqHz);
         applyBandFilter("transverter");
     }
+    if (completion)
+        completion({RadioSetupReply::Kind::Accepted, 0, QString()});
+    return ReceiveDispatch::Dispatched;
+}
+
+// ANAN fork build 1065 (operator, 14.12: "Radio Setup -> Filters -- see that
+// everything there is connected and make it control, but for FreeDV and the
+// rest leave it as it is"; the digital modes all stay as they are). Slider
+// position 0..3 (Low Latency .. Sharp) -> 1024 / 2048 / 4096 / 8192 taps;
+// Auto -> the fixed policy (Hl2RxDsp::rxFilterTapsFor: 2048, 4096 with a
+// notch). Saved in the settings (AnanRxFilterVoiceLevel / ...Auto, the same
+// for Cw); the Digital row is not offered (RadioSetupDialog).
+namespace {
+int ananFilterTapsForLevel(int level)
+{
+    static const int kTaps[4] = {1024, 2048, 4096, 8192};
+    return kTaps[std::clamp(level, 0, 3)];
+}
+} // namespace
+
+void Hl2Backend::applyOperatorFilterTaps(const char* why)
+{
+    auto& s = AppSettings::instance();
+    const bool voiceAuto = s.value(QStringLiteral("AnanRxFilterVoiceAuto"), QStringLiteral("True"))
+                               .toString() == QLatin1String("True");
+    const bool cwAuto = s.value(QStringLiteral("AnanRxFilterCwAuto"), QStringLiteral("True"))
+                            .toString() == QLatin1String("True");
+    const int voiceTaps = voiceAuto ? 0
+        : ananFilterTapsForLevel(s.value(QStringLiteral("AnanRxFilterVoiceLevel"), QStringLiteral("1")).toInt());
+    const int cwTaps = cwAuto ? 0
+        : ananFilterTapsForLevel(s.value(QStringLiteral("AnanRxFilterCwLevel"), QStringLiteral("1")).toInt());
+    Hl2RxDsp::setOperatorFilterTaps(voiceTaps, cwTaps);
+    qCInfo(lcHl2).noquote() << QStringLiteral("ANAN RX filter length (%1): voice %2, CW %3; digital modes fixed")
+                                   .arg(QString::fromLatin1(why))
+                                   .arg(voiceTaps > 0 ? QStringLiteral("%1 taps").arg(voiceTaps) : QStringLiteral("auto"))
+                                   .arg(cwTaps > 0 ? QStringLiteral("%1 taps").arg(cwTaps) : QStringLiteral("auto"));
+    for (Receiver& r : m_rx) {
+        if (r.dsp)
+            QMetaObject::invokeMethod(r.dsp, "refreshFilterTaps", Qt::QueuedConnection);
+    }
+}
+
+ReceiveDispatch Hl2Backend::requestRadioSetup(const RadioSetupRequest& request,
+                                              const RadioSetupCompletion& completion,
+                                              const RadioControlFence& current)
+{
+    using Field = RadioSetupRequest::Field;
+    if (request.field != Field::SharpnessLevel && request.field != Field::SharpnessAuto)
+        return IRadioBackend::requestRadioSetup(request, completion, current);
+    if ((current && !current()) || !request.valid())
+        return ReceiveDispatch::Unsupported;
+    auto& s = AppSettings::instance();
+    if (request.field == Field::SharpnessLevel) {
+        const SharpnessLevel v = std::get<SharpnessLevel>(request.value);
+        if (v.mode == SharpnessMode::Digital)
+            return ReceiveDispatch::Unsupported;   // the digital modes stay as they are
+        s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceLevel")
+                                                  : QStringLiteral("AnanRxFilterCwLevel"),
+                   QString::number(std::clamp(v.level, 0, 3)));
+    } else {
+        const SharpnessAuto v = std::get<SharpnessAuto>(request.value);
+        if (v.mode == SharpnessMode::Digital)
+            return ReceiveDispatch::Unsupported;
+        s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceAuto")
+                                                  : QStringLiteral("AnanRxFilterCwAuto"),
+                   v.enabled ? QStringLiteral("True") : QStringLiteral("False"));
+    }
+    s.save();
+    applyOperatorFilterTaps("Radio Setup -> Filters");
     if (completion)
         completion({RadioSetupReply::Kind::Accepted, 0, QString()});
     return ReceiveDispatch::Dispatched;
