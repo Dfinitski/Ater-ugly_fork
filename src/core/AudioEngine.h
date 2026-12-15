@@ -1401,6 +1401,7 @@ private:
     unsigned m_exclusiveDryLogged{0};   // build 1061
     qint64   m_exclusiveDryLogMs{0};    // build 1061
     qsizetype m_pcExcessFrames{0};   // build 1033: excess silence the drain may drop at once
+    quint64 m_pcPrefillGeneration{0};   // build 1062: the sink the start-up silence was queued for
     bool m_rxChainWasBypassedForTx{false};   // build 1034: the main source's chain, last block
     // ANAN fork build 1036: the over on the main source. Its level
     // automatics stay as they were before the over; what the processing held

@@ -2671,7 +2671,32 @@ void AudioEngine::drainRxAudio(qsizetype freeBytes)
             // already-processed RX output directly.
             if (ananRadioClocked()) {
                 // ANAN fork build 1031: the card's queue follows the radio.
-                updatePcRateMatch(m_rxOutputBuffer.size() / frameBytes);
+                // Build 1062: what the sound device itself still holds counts
+                // too -- the queue here AND the device's buffer.
+                const qsizetype deviceQueuedFrames = m_audioSink
+                    ? std::max<qsizetype>(0, m_audioSink->bufferSize() - freeBytes) / frameBytes
+                    : 0;
+                if (m_pcPrefillGeneration != m_rxSinkGeneration) {
+                    // Build 1062: a device just (re)opened starts empty -- it
+                    // gets the target at once, as silence, instead of running
+                    // on an almost empty buffer until the rate match fills it.
+                    m_pcPrefillGeneration = m_rxSinkGeneration;
+                    const qsizetype wantFrames =
+                        static_cast<qsizetype>(pcOutputTargetMs()) * sampleRate / 1000;
+                    const qsizetype haveFrames =
+                        m_rxOutputBuffer.size() / frameBytes + deviceQueuedFrames;
+                    m_pcExcessFrames = 0;
+                    m_pcLevelMinFrames = -1;
+                    m_pcLevelWinStartMs = 0;
+                    if (wantFrames > haveFrames) {
+                        m_rxOutputBuffer.prepend(QByteArray((wantFrames - haveFrames) * frameBytes, '\0'));
+                        qInfo().nospace() << "AudioEngine: sound device opened, "
+                                          << (wantFrames - haveFrames) * 1000 / sampleRate
+                                          << " ms of silence queued ahead (target "
+                                          << pcOutputTargetMs() << " ms)";
+                    }
+                }
+                updatePcRateMatch(m_rxOutputBuffer.size() / frameBytes + deviceQueuedFrames);
                 // Build 1033: an excess over the target goes at once where
                 // the queue starts with silence (an over's zeros): no rate
                 // change needed for it.
@@ -8406,13 +8431,22 @@ int AudioEngine::rxResumeCushionMs() const
 // ANAN fork build 1031: what the PC card's queue needs on top of the card's
 // own buffer to bridge the receive blocks: their longest gap + 10 ms (one
 // drain tick) less the card's buffer (full at every tick), + 5 ms; 3..60 ms.
+// ANAN fork build 1062 (operator, 14.12: "continuous crackles on the sound
+// card; larger buffers do not help", then "even with exclusive mode off the
+// crackle came back after a while"; log 19:22:52, 1061: the exclusive ring
+// 30/50/80 ms and still "ran dry" 8..17 times in 5 s, the queue's low mark
+// 5.3 ms -- one receive block -- against a target of 3 ms). The card's
+// buffer was NOT full at every tick: nothing ever filled it. Only the queue
+// here was measured, the device's buffer took whatever little was left when
+// it opened, and a card a touch faster than the radio drained it to nothing
+// unseen (the rate match even sped up, the queue looking 2 ms too long).
+// The level held now is the queue AND what the device still holds; the
+// target is that sum's low mark: the receive blocks' longest gap + 15 ms,
+// and never below the Device Buffer setting (Radio Setup -> Audio) -- the
+// setting is the reserve against dropouts again, the larger the safer.
 int AudioEngine::pcOutputTargetMs() const
 {
-    const int outRate = std::max(1, m_rxOutputRate.load());
-    const int ringMs = m_audioSink
-        ? static_cast<int>(m_audioSink->bufferSize() / static_cast<qsizetype>(2 * sizeof(float)) * 1000 / outRate)
-        : 0;
-    return std::clamp(rxResumeCushionMs() - ringMs + 5, 3, 60);
+    return std::clamp(std::max(rxResumeCushionMs() + 5, m_rxDeviceBufferMs.load()), 10, 500);
 }
 
 // ANAN fork build 1031 (operator, 09.12: "a shorter reaction time is always
@@ -8451,6 +8485,10 @@ void AudioEngine::updatePcRateMatch(qsizetype levelFrames)
     // ring empty while audio was flowing) -- at most every 5 s, when new.
     if (m_audioSink && m_audioSink->exclusive()) {
         const unsigned dry = m_audioSink->underruns();
+        // Build 1062: a reopened output counts from 0 again (1061 logged
+        // "ran dry 4294967277 time(s)" after a reopen).
+        if (dry < m_exclusiveDryLogged)
+            m_exclusiveDryLogged = 0;
         if (dry != m_exclusiveDryLogged && now - m_exclusiveDryLogMs >= 5000) {
             qWarning().nospace() << "AudioEngine: exclusive output ran dry "
                                  << (dry - m_exclusiveDryLogged) << " time(s) since the last report ("
@@ -8467,7 +8505,7 @@ void AudioEngine::updatePcRateMatch(qsizetype levelFrames)
     if (now - m_pcMatchLogMs >= 30000 || std::abs(excessMs) > 20.0) {
         if (now - m_pcMatchLogMs >= 5000) {
             m_pcMatchLogMs = now;
-            qInfo().nospace() << "AudioEngine: PC queue low mark " << QString::number(minMs, 'f', 1)
+            qInfo().nospace() << "AudioEngine: PC queue + device low mark " << QString::number(minMs, 'f', 1)
                               << " ms, target " << targetMs << " ms -> rate x"
                               << QString::number(m_pcMatchRatio, 'f', 5);
         }
