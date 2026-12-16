@@ -1,0 +1,41 @@
+AetherSDR - ANAN fork (Ater-ugly_fork)
+macOS on Apple silicon (M1 ... M5), macOS 14.4 or newer
+
+INSTALL - either way:
+
+  1. Drag AetherSDR to Applications (the arrow in this window).
+  2. Or double-click "Install AetherSDR". It copies the app to Applications
+     (an older copy is replaced, your settings are kept), lets macOS open it
+     and starts it. It asks for your password only if Applications is not
+     writable for you.
+
+FIRST START
+
+The app is not notarized by Apple, so macOS stops it (or Install AetherSDR)
+the first time. This is needed only once.
+
+  macOS 15 Sequoia and newer:
+    1. Open the app. macOS says it cannot verify it: click Done.
+    2. Open System Settings -> Privacy & Security, scroll down to Security:
+       next to "AetherSDR was blocked ..." click Open Anyway, enter your
+       password, then click Open.
+
+  macOS 14 Sonoma:
+    Right-click (Control-click) the app -> Open -> Open.
+
+IF macOS SAYS THE APP "IS DAMAGED", OR THERE IS NO "OPEN ANYWAY" BUTTON
+
+Open Terminal (Applications -> Utilities -> Terminal) and paste one line:
+
+    xattr -dr com.apple.quarantine /Applications/AetherSDR.app
+
+or run the installer from Terminal, which needs no permission:
+
+    bash "/Volumes/AetherSDR ANAN/Install AetherSDR.command"
+
+AFTER THAT
+
+Allow the microphone when macOS asks (transmit audio).
+FT8 / FT4 / WSPR / JS8 and FreeDV modules and FDK-AAC (DRM audio) are inside.
+Logs: Tools -> Open Logs.
+Source: https://github.com/Dfinitski/Ater-ugly_fork (GPL v3).

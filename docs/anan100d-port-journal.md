@@ -18264,6 +18264,22 @@ Radio Setup → Radio, группа «PA Protection» (для всех ради�
   - записан в `C:\Users\user\Desktop\AetherSDR-Release`.
 - Тег `build-1076`, релиз на GitHub, установщик, AppImage и dmg — оператор.
 
+### Сборка 1077 — DMG для macOS: фон со стрелкой, установщик, инструкция для macOS 15 (16.12)
+
+Оператор, 16.12: версию для Мака качают больше всего; «можно облагородить установку, типа установщик сделать, но у меня мака нет». Выбран вариант без платной подписи Apple.
+
+**Было.** DMG с `AetherSDR.app`, ссылкой на Applications и `READ ME FIRST.txt` без фона. Инструкция советовала «правый клик → Open» — в macOS 15 Sequoia Apple этот обход убрала (Apple Developer News «Updates to runtime protection in macOS Sequoia»), теперь только System Settings → Privacy & Security → Open Anyway.
+
+**Сделано** (всё собирается на машине GitHub с macOS, программа не менялась):
+- `packaging/macos/dmg/`:
+  - `background.png` / `background@2x.png` (600×460 и 1200×920; рисует `make-background.py`): «Drag AetherSDR to Applications», синяя стрелка от программы к Applications, подсказка про Install AetherSDR, строка про Apple silicon и macOS 14.4+. Фон светлый — подписи значков Finder рисует тёмным;
+  - `Install AetherSDR.command`: копирует программу в /Applications (старую копию заменяет, настройки остаются), снимает карантин загрузки (`xattr -dr com.apple.quarantine`), запускает. Ждёт, пока запущенная программа закрыта. Пароль спрашивает только если /Applications недоступна для записи. Из Терминала (`bash "/Volumes/AetherSDR ANAN/Install AetherSDR.command"`) работает без всяких разрешений Gatekeeper;
+  - `READ ME FIRST.txt`: два способа установки; первый запуск отдельно для macOS 15+ (Done → Privacy & Security → Open Anyway) и macOS 14 (правый клик → Open); «is damaged» — команда `xattr` или запуск установщика из Терминала. Без упоминания Micron.
+- `.github/workflows/macos-app.yml`, шаг Create DMG: фон собирается в TIFF для Retina (`tiffutil -cathidpicheck`), окно 600×488 (460 фона + заголовок), значки: программа (150, 140), Applications (450, 140), Install AetherSDR (180, 350), READ ME FIRST (420, 350); у .command скрыто расширение. Новый шаг «Picture of the DMG window»: DMG открывается как у пользователя, снимок экрана — артефакт `macOS-DMG-window` (шаг не валит сборку).
+- README, раздел Downloads: macOS — оба способа установки, шаги для macOS 15+ и 14, команда для «is damaged».
+
+Проверка: синтаксис скрипта (`bash -n`), YAML, раскладка фона с макетами значков. На Маке не проверено — нужен ручной запуск workflow «macOS app (arm64)» и снимок окна из артефакта.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

@@ -302,33 +302,53 @@ jobs:
           DMG="$GITHUB_WORKSPACE/out/AetherSDR-ANAN-${SAFE_REF}-macOS-arm64.dmg"
           mkdir -p out dmg-stage
           ditto build/AetherSDR.app dmg-stage/AetherSDR.app
-          cat > "dmg-stage/READ ME FIRST.txt" <<'TXT'
-          AetherSDR - ANAN fork (Ater-ugly_fork), macOS on Apple silicon (M1 ... M5), macOS 14.4+
-
-          1. Drag AetherSDR.app to Applications.
-          2. The app is not notarized by Apple (no Developer ID): the first time, right click
-             AetherSDR in Applications -> Open -> Open. If macOS says it "is damaged" or
-             cannot be opened, run once in Terminal:
-                 xattr -dr com.apple.quarantine /Applications/AetherSDR.app
-             or allow it in System Settings -> Privacy & Security -> Open Anyway.
-          3. Allow the microphone when asked (transmit audio).
-
-          FT8 / FT4 / WSPR / JS8 and FreeDV modules (MicronSDR) and FDK-AAC (DRM audio) are inside.
-          Logs: Tools -> Open Logs. Source: https://github.com/Dfinitski/Ater-ugly_fork (GPL v3).
-          TXT
-          sed -i '' 's/^          //' "dmg-stage/READ ME FIRST.txt"
+          # Build 1077: the DMG window has a background with the drag arrow, an
+          # "Install AetherSDR" script (copies the app, removes the quarantine,
+          # starts it) and a READ ME for macOS 14 and for macOS 15+ (no
+          # right-click Open on Sequoia). All in packaging/macos/dmg; the
+          # background is drawn by make-background.py there.
+          ditto "packaging/macos/dmg/READ ME FIRST.txt" "dmg-stage/READ ME FIRST.txt"
+          ditto "packaging/macos/dmg/Install AetherSDR.command" "dmg-stage/Install AetherSDR.command"
+          chmod 755 "dmg-stage/Install AetherSDR.command"
+          tiffutil -cathidpicheck packaging/macos/dmg/background.png \
+            packaging/macos/dmg/background@2x.png -out "$RUNNER_TEMP/dmg-background.tiff"
+          # window-size is the frame: 460 px of background + the title bar
           create-dmg \
             --volname "AetherSDR ANAN" \
             --volicon "build/AetherSDR.icns" \
-            --window-pos 200 120 --window-size 600 400 --icon-size 100 \
-            --icon "AetherSDR.app" 150 120 --hide-extension "AetherSDR.app" \
-            --app-drop-link 450 120 \
-            --icon "READ ME FIRST.txt" 300 290 \
+            --background "$RUNNER_TEMP/dmg-background.tiff" \
+            --window-pos 200 120 --window-size 600 488 --icon-size 100 --text-size 13 \
+            --icon "AetherSDR.app" 150 140 --hide-extension "AetherSDR.app" \
+            --app-drop-link 450 140 \
+            --icon "Install AetherSDR.command" 180 350 --hide-extension "Install AetherSDR.command" \
+            --icon "READ ME FIRST.txt" 420 350 \
             "$DMG" dmg-stage/ || true
           [ -f "$DMG" ] || { echo "::error::create-dmg did not produce $DMG"; exit 1; }
           codesign --force --sign - "$DMG"
           ls -l out
           shasum -a 256 out/*.dmg
+
+      - name: Picture of the DMG window
+        # Build 1077: the DMG is opened as a user would and the screen is
+        # captured, to check the window without a Mac (artifact macOS-DMG-window).
+        continue-on-error: true
+        run: |
+          mkdir -p shot
+          DMG="$(ls out/*.dmg | head -1)"
+          hdiutil attach "$DMG"
+          sleep 3
+          open "/Volumes/AetherSDR ANAN"
+          sleep 6
+          screencapture -x shot/dmg-window.png
+          ls -l "/Volumes/AetherSDR ANAN"
+          hdiutil detach "/Volumes/AetherSDR ANAN" || hdiutil detach -force "/Volumes/AetherSDR ANAN" || true
+
+      - name: Upload the DMG window picture
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: macOS-DMG-window
+          path: shot/dmg-window.png
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

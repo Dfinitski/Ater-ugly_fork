@@ -129,9 +129,17 @@ From the [Releases](https://github.com/Dfinitski/Ater-ugly_fork/releases) page:
 - **Windows 10 / 11 x64:** `AetherSDR-ANAN-buildNNN-win64-portable.zip` (below).
 - **Linux x86_64:** `AetherSDR-ANAN-build-NNN-x86_64.AppImage` — `chmod +x` and run; glibc 2.35 or
   newer (Ubuntu 22.04+, Debian 12+, Fedora 36+).
-- **macOS 14.4+ on Apple silicon:** `AetherSDR-ANAN-build-NNN-macOS-arm64.dmg` — drag AetherSDR
-  to Applications. It is not notarized: the first time, right click it → **Open** → **Open**, or
-  run `xattr -dr com.apple.quarantine /Applications/AetherSDR.app` in Terminal.
+- **macOS 14.4+ on Apple silicon:** `AetherSDR-ANAN-build-NNN-macOS-arm64.dmg` — open it and drag
+  AetherSDR to Applications, or double-click **Install AetherSDR** in the same window (it copies
+  the app, lets macOS open it and starts it). The app is not notarized, so macOS stops it the
+  first time:
+  - macOS 15 Sequoia and newer: click **Done**, then **System Settings → Privacy & Security →
+    Open Anyway** (right-click → Open no longer works there);
+  - macOS 14 Sonoma: right-click the app → **Open** → **Open**;
+  - if macOS says the app "is damaged", run
+    `xattr -dr com.apple.quarantine /Applications/AetherSDR.app` in Terminal.
+
+  The DMG's **READ ME FIRST** has the same steps.
 
 ## Windows portable build
 
