@@ -763,6 +763,7 @@ void MainWindow::wireDiscovery()
 void MainWindow::disconnectFromRadioByUser()
 {
     m_userDisconnected = true;
+    releaseRadioLock();   // build 1078: stopped by the operator -- free for other copies
     if (m_autoConnectRetryTimer)
         m_autoConnectRetryTimer->stop();
     setLinkState(LinkState::UserDisconnected);
@@ -1024,6 +1025,10 @@ void MainWindow::maybeAutoConnectAnan(const RadioInfo& info)
             return;
         }
     }
+    // Build 1078: claimed before connecting -- another copy may have taken it
+    // since the check above.
+    if (!claimRadioLock(info.serial))
+        return;
     qInfo().noquote() << "Auto-connect: ANAN" << info.serial << "at"
                       << info.address.toString()
                       << (info.inUse ? "(busy: taking over our previous session)" : "");
@@ -1298,7 +1303,9 @@ bool MainWindow::radioHeldByOtherCopy(const QString& serial) const
 
 bool MainWindow::refuseRadioHeldByOtherCopy(const RadioInfo& info, bool byOperator)
 {
-    if (!radioHeldByOtherCopy(info.serial))
+    // Build 1078: claims the radio for this copy (the caller connects next);
+    // refused only when another copy holds it.
+    if (claimRadioLock(info.serial))
         return false;
     const QString text = tr("%1 is in use by another copy of AetherSDR on this computer")
                              .arg(radioLinkLabel(info));
@@ -1313,31 +1320,65 @@ bool MainWindow::refuseRadioHeldByOtherCopy(const RadioInfo& info, bool byOperat
     return true;
 }
 
-void MainWindow::holdConnectedRadio(bool connected)
+bool MainWindow::claimRadioLock(const QString& serialIn)
 {
-    if (!connected) {
-        if (m_radioLock)
-            qInfo().noquote() << "Radio lock released:" << m_radioLockSerial;
-        m_radioLock.reset();
-        m_radioLockSerial.clear();
-        return;
-    }
-    const QString serial = m_radioModel.serial().trimmed();
-    if (serial.isEmpty() || (m_radioLock && m_radioLockSerial == serial))
-        return;
-    m_radioLock.reset();
+    const QString serial = serialIn.trimmed();
+    if (serial.isEmpty())
+        return true;   // nothing to key a lock on
+    if (m_radioLock && m_radioLockSerial == serial)
+        return true;   // ours already
     const QString path = radioLockPath(serial);
     QDir().mkpath(QFileInfo(path).absolutePath());
     auto lock = std::make_unique<QLockFile>(path);
-    lock->setStaleLockTime(0);
-    if (lock->tryLock(0)) {
-        m_radioLock = std::move(lock);
-        m_radioLockSerial = serial;
-        qInfo().noquote() << "Radio lock taken:" << serial;
-    } else {
-        qWarning().noquote() << "Radio lock for" << serial
-                             << "is held by another copy of the program";
+    lock->setStaleLockTime(0);   // by the owner's life only
+    if (!lock->tryLock(0))
+        return false;
+    // Turning to another radio: the previous one is free for other copies.
+    releaseRadioLock();
+    m_radioLock = std::move(lock);
+    m_radioLockSerial = serial;
+    qInfo().noquote() << "Radio lock taken:" << serial;
+    return true;
+}
+
+void MainWindow::releaseRadioLock()
+{
+    if (m_radioLock)
+        qInfo().noquote() << "Radio lock released:" << m_radioLockSerial;
+    m_radioLock.reset();
+    m_radioLockSerial.clear();
+}
+
+void MainWindow::holdConnectedRadio(bool connected)
+{
+    if (!connected) {
+        // Build 1078: a lost link is reconnected by this copy -- the radio
+        // stays ours meanwhile, or another copy would take it in the gap and
+        // the two would take it from each other. Let go only when the
+        // operator stopped it (or for a non-ANAN radio, which has no such
+        // reconnect).
+        if (m_userDisconnected || m_radioModel.family() != QLatin1String("anan")) {
+            releaseRadioLock();
+        } else if (m_radioLock) {
+            qInfo().noquote() << "Radio lock kept while the link is lost:" << m_radioLockSerial;
+        }
+        return;
     }
+    const QString serial = m_radioModel.serial().trimmed();
+    if (serial.isEmpty() || claimRadioLock(serial))
+        return;
+    // Another copy has it (it got there between this copy's claim and the
+    // connect, or the connect came by a path without a claim): leave it.
+    qWarning().noquote() << "Radio lock for" << serial
+                         << "is held by another copy of the program -- disconnecting";
+    QTimer::singleShot(0, this, [this]() {
+        disconnectFromRadioByUser();
+        const QString text = tr("%1 is in use by another copy of AetherSDR on this computer")
+                                 .arg(radioLinkLabel(m_radioModel.lastRadioInfo()));
+        setLinkState(LinkState::Failed, text);
+        if (m_connPanel)
+            m_connPanel->setStatusText(text);
+    });
 }
 
 void MainWindow::wireRadioModel()

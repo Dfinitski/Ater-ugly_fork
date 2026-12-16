@@ -1167,6 +1167,13 @@ private:
     [[nodiscard]] bool radioHeldByOtherCopy(const QString& serial) const;
     bool refuseRadioHeldByOtherCopy(const RadioInfo& info, bool byOperator);
     void holdConnectedRadio(bool connected);
+    // Build 1078 (a user's log, three copies on two radios: two copies took
+    // one radio from each other every few seconds). The lock is claimed
+    // BEFORE connecting -- a failed claim means no connect -- and kept while
+    // this copy's link is lost and it reconnects; it is let go when the
+    // operator stops the radio, the copy turns to another radio, or exits.
+    bool claimRadioLock(const QString& serial);
+    void releaseRadioLock();
     std::unique_ptr<QLockFile> m_radioLock;
     QString m_radioLockSerial;
     // Build 269: quick-memory buttons store and restore the panadapter view.
