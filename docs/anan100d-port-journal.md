@@ -18233,6 +18233,11 @@ Radio Setup → Radio, группа «PA Protection» (для всех ради�
 - аплет Mic, под TX Low / TX High: кнопка VOX и порог срабатывания −70..0 dBFS (шкала Level-индикатора; `AnanVoxThresholdDb`, −30); Delay 50..2000 мс шаг 50 — сколько передача держится после голоса (`AnanVoxHangMs`, 300); кнопка Anti и запас 0..40 дБ — микрофон должен быть громче звука приёма на столько (`AnanAntiVoxEnabled`, `AnanAntiVoxDb`, 10). Значения сохраняются; сам VOX при каждом запуске выключен;
 - работа (`MainWindow::voxOnMicLevel`): на уровне микрофонной цепочки (тот же, что показывает Level, ~20 раз в секунду; ПК-микрофон и микрофон радио идут одной цепочкой); голос — пик выше порога (и при Anti — выше уровня приёмного звука + запас, только на приёме). Ключ — точно как PTT микрофона радио: `TxController::capture(Activity::Mox)` → MOX светится, захват микрофона, блокировки, таймер передачи. Только в LSB/USB/DSB/AM/SAM/FM, не для тестового тона, не поверх чужой передачи (MOX, PTT, TUNE, CW). Отпускание — когда голоса нет дольше Delay (проверка каждые 50 мс), сразу при выключении VOX, смене режима/источника, отключении радио. Кнопка VOX на время удержания пишет «VOX TX»; в лог «VOX: key / unkey».
 
+### Сборка 1075 — исправление сборки под MSVC: VOX в Appearance (15.12)
+
+- Сборка 1074 не собиралась под MSVC: `MainWindow_Menus.cpp(1794): error C2027: use of undefined type 'AetherSDR::PhoneCwApplet'`. Новая галка Appearance → Mic Applet → «Show VOX Settings» вызывает `phoneCwApplet()->setVoxSettingsShown()`, а в этом файле класс был известен только по предварительному объявлению из `AppletPanel.h`.
+- Исправление: в `src/gui/MainWindow_Menus.cpp` добавлен `#include "PhoneCwApplet.h"`. Логика не менялась.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

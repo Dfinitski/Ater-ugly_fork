@@ -63,6 +63,7 @@
 #include "core/ForkBuild.h"
 #include "TxBandDialog.h"
 #include "TxApplet.h"
+#include "PhoneCwApplet.h"   // build 1075: Appearance "Show VOX Settings" calls into the Mic applet
 #include <QButtonGroup>   // build 844
 #include "core/backends/anan/AnanUiState.h"   // build 1018
 #include <QComboBox>      // build 844
