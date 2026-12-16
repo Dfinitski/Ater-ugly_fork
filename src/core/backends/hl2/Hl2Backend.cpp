@@ -6347,20 +6347,22 @@ int ananTxFilterTapsForLevel(int level)
 void Hl2Backend::applyOperatorFilterTaps(const char* why)
 {
     auto& s = AppSettings::instance();
+    // Build 1071: no Auto any more (Default sets the slider); an Auto saved
+    // by 1065..1070 is the default position, which runs what Auto ran.
     const bool voiceAuto = s.value(QStringLiteral("AnanRxFilterVoiceAuto"), QStringLiteral("True"))
                                .toString() == QLatin1String("True");
     const bool cwAuto = s.value(QStringLiteral("AnanRxFilterCwAuto"), QStringLiteral("True"))
                             .toString() == QLatin1String("True");
-    const int voiceTaps = voiceAuto ? 0
-        : ananFilterTapsForLevel(s.value(QStringLiteral("AnanRxFilterVoiceLevel"), QStringLiteral("1")).toInt());
-    const int cwTaps = cwAuto ? 0
-        : ananFilterTapsForLevel(s.value(QStringLiteral("AnanRxFilterCwLevel"), QStringLiteral("1")).toInt());
+    const int voiceTaps = ananFilterTapsForLevel(voiceAuto ? 1
+        : s.value(QStringLiteral("AnanRxFilterVoiceLevel"), QStringLiteral("1")).toInt());
+    const int cwTaps = ananFilterTapsForLevel(cwAuto ? 1
+        : s.value(QStringLiteral("AnanRxFilterCwLevel"), QStringLiteral("1")).toInt());
     Hl2RxDsp::setOperatorFilterTaps(voiceTaps, cwTaps);
     // Build 1069: the transmit voice filter (the page's third row).
     const bool txAuto = s.value(QStringLiteral("AnanTxFilterVoiceAuto"), QStringLiteral("True"))
                             .toString() == QLatin1String("True");
-    const int txTaps = txAuto ? 0
-        : ananTxFilterTapsForLevel(s.value(QStringLiteral("AnanTxFilterVoiceLevel"), QStringLiteral("3")).toInt());
+    const int txTaps = ananTxFilterTapsForLevel(txAuto ? 3
+        : s.value(QStringLiteral("AnanTxFilterVoiceLevel"), QStringLiteral("3")).toInt());
     Hl2TxDsp::setOperatorVoiceFilterTaps(txTaps);
     qCInfo(lcHl2).noquote() << QStringLiteral("ANAN RX filter length (%1): voice %2, CW %3; digital modes fixed; "
                                               "TX voice %4")
@@ -6394,6 +6396,12 @@ ReceiveDispatch Hl2Backend::requestRadioSetup(const RadioSetupRequest& request,
                    : v.mode == SharpnessMode::Cw  ? QStringLiteral("AnanRxFilterCwLevel")
                                                   : QStringLiteral("AnanTxFilterVoiceLevel"),
                    QString::number(std::clamp(v.level, 0, 3)));
+        // Build 1071: a position is never Auto (the saved Auto of 1065..1070
+        // goes with the first one set).
+        s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceAuto")
+                   : v.mode == SharpnessMode::Cw  ? QStringLiteral("AnanRxFilterCwAuto")
+                                                  : QStringLiteral("AnanTxFilterVoiceAuto"),
+                   QStringLiteral("False"));
     } else {
         const SharpnessAuto v = std::get<SharpnessAuto>(request.value);
         s.setValue(v.mode == SharpnessMode::Voice ? QStringLiteral("AnanRxFilterVoiceAuto")

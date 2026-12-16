@@ -2104,6 +2104,74 @@ QWidget* RadioSetupDialog::buildRadioTab()
         vbox->addWidget(group);
     }
 
+    // ANAN fork build 1071 (operator, 15.12: "for every ANAN, Red Pitaya,
+    // Hermes Lite and Micron, a PA Protection group: Enable, an SWR threshold
+    // 2..3, a power threshold 1 W .. Max Level"). The settings only, so far:
+    // how the protection acts is still to be decided (the journal).
+    if (declaresHl2Extension()) {
+        auto* group = new QGroupBox(QStringLiteral("PA Protection"));
+        auto* grid = new QGridLayout(group);
+        grid->setSpacing(6);
+        auto& st = AppSettings::instance();
+
+        auto* enable = new QCheckBox(QStringLiteral("Enable"));
+        enable->setChecked(st.value("PaProtectEnabled", "False").toString() == "True");
+        enable->setToolTip(QStringLiteral("PA protection by SWR and forward power."));
+        grid->addWidget(enable, 0, 0, 1, 2);
+
+        auto* swrLbl = new QLabel(QStringLiteral("SWR threshold:"));
+        auto* swr = new QDoubleSpinBox;
+        swr->setRange(2.0, 3.0);
+        swr->setSingleStep(0.1);
+        swr->setDecimals(1);
+        swr->setPrefix(QStringLiteral("1 : "));
+        swr->setKeyboardTracking(false);
+        swr->setFixedWidth(90);
+        swr->setValue(std::clamp(st.value("PaProtectSwr", "2.0").toDouble(), 2.0, 3.0));
+        swr->setAccessibleName(QStringLiteral("PA protection SWR threshold"));
+        grid->addWidget(swrLbl, 1, 0);
+        grid->addWidget(swr, 1, 1);
+
+        const int maxW = (m_model && ananPowerModelKnown(*m_model)) ? ananPowerMaxLevel(*m_model) : 120;
+        auto* pwrLbl = new QLabel(QStringLiteral("Power threshold:"));
+        auto* pwr = new QSpinBox;
+        pwr->setRange(1, std::max(1, maxW));
+        pwr->setSuffix(QStringLiteral(" W"));
+        pwr->setKeyboardTracking(false);
+        pwr->setFixedWidth(90);
+        pwr->setValue(std::clamp(st.value("PaProtectPowerW", QString::number(maxW)).toInt(), 1, std::max(1, maxW)));
+        pwr->setToolTip(QStringLiteral("1 W .. Max Level (%1 W, Radio Setup -> ANAN Hardware).").arg(maxW));
+        pwr->setAccessibleName(QStringLiteral("PA protection power threshold"));
+        grid->addWidget(pwrLbl, 2, 0);
+        grid->addWidget(pwr, 2, 1);
+        grid->setColumnStretch(2, 1);
+
+        swr->setEnabled(enable->isChecked());
+        pwr->setEnabled(enable->isChecked());
+        connect(enable, &QCheckBox::toggled, this, [swr, pwr](bool on) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectEnabled", on ? "True" : "False");
+            s.save();
+            swr->setEnabled(on);
+            pwr->setEnabled(on);
+        });
+        connect(swr, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [](double v) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectSwr", QString::number(v, 'f', 1));
+            s.save();
+        });
+        connect(pwr, qOverload<int>(&QSpinBox::valueChanged), this, [](int v) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectPowerW", QString::number(v));
+            s.save();
+        });
+        for (auto* lbl : group->findChildren<QLabel*>()) {
+            if (!hasTone(lbl))
+                applyLabelStyle(lbl);
+        }
+        vbox->addWidget(group);
+    }
+
     vbox->addStretch(1);
     return page;
 }
@@ -6212,25 +6280,31 @@ QWidget* RadioSetupDialog::buildFiltersTab()
         // WSJT-X, FreeDV, RADE) and DRM keep the fixed filter, so their row
         // and the low-latency box are shown but not offered.
         const bool ananFilters = declaresHl2Extension();
+        // Build 1071 (operator, 15.12: "Auto becomes Default; pressed, it sets
+        // the sliders to 1, 1, 3"): no Auto state any more -- the slider is
+        // always the length; an Auto saved by 1065..1070 reads as the default
+        // position (the same lengths Auto ran).
+        const int ananDefaults[3] = {1, 1, 3};
         if (ananFilters) {
             auto& s = AppSettings::instance();
-            rows[0].level = std::clamp(s.value("AnanRxFilterVoiceLevel", "1").toInt(), 0, 3);
-            rows[0].autoOn = s.value("AnanRxFilterVoiceAuto", "True").toString() == "True";
-            rows[1].level = std::clamp(s.value("AnanRxFilterCwLevel", "1").toInt(), 0, 3);
-            rows[1].autoOn = s.value("AnanRxFilterCwAuto", "True").toString() == "True";
+            const auto level = [&s](const char* levelKey, const char* autoKey, int def) {
+                return s.value(autoKey, "True").toString() == "True"
+                    ? def : std::clamp(s.value(levelKey, QString::number(def)).toInt(), 0, 3);
+            };
+            rows[0].level = level("AnanRxFilterVoiceLevel", "AnanRxFilterVoiceAuto", ananDefaults[0]);
+            rows[1].level = level("AnanRxFilterCwLevel", "AnanRxFilterCwAuto", ananDefaults[1]);
             // Build 1069: the third row is the transmit voice filter.
             rows[2].label = "Voice TX:";
-            rows[2].level = std::clamp(s.value("AnanTxFilterVoiceLevel", "3").toInt(), 0, 3);
-            rows[2].autoOn = s.value("AnanTxFilterVoiceAuto", "True").toString() == "True";
+            rows[2].level = level("AnanTxFilterVoiceLevel", "AnanTxFilterVoiceAuto", ananDefaults[2]);
+            for (auto& r : rows)
+                r.autoOn = false;
         }
-        const QString ananFixedTip = QStringLiteral(
-            "Digital modes (DIGU / DIGL: FTX, WSJT-X, FreeDV, RADE) and DRM keep the fixed receive filter.");
         const QString ananLevelTip = QStringLiteral(
             "Receive filter length: 1024 / 2048 / 4096 / 8192 taps (11 / 21 / 43 / 85 ms) "
-            "from Low Latency to Sharp. Auto: 2048, 4096 with a notch.");
+            "from Low Latency to Sharp; with a notch at least 4096. Default: 2048.");
         const QString ananTxTip = QStringLiteral(
             "Transmit filter length for voice (SSB, AM, FM): 2048 / 4096 / 8192 / 16384 taps "
-            "(5 / 11 / 21 / 43 ms) from Low Latency to Sharp. Auto: 16384. "
+            "(5 / 11 / 21 / 43 ms) from Low Latency to Sharp. Default: 16384. "
             "Digital modes (FTX, FreeDV, RADE) keep the fixed transmit filter.");
 
         for (int i = 0; i < 3; ++i) {
@@ -6247,8 +6321,8 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             slider->setEnabled(!r.autoOn);
             grid->addWidget(slider, row, 1, 1, 2);
 
-            auto* autoBtn = new QPushButton("Auto");
-            autoBtn->setCheckable(true);
+            auto* autoBtn = new QPushButton(ananFilters ? "Default" : "Auto");   // build 1071
+            autoBtn->setCheckable(!ananFilters);
             autoBtn->setChecked(r.autoOn);
             setButtonRole(autoBtn, ButtonRole::Select);
             grid->addWidget(autoBtn, row, 3);
@@ -6267,6 +6341,19 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             connect(slider, &QSlider::valueChanged, this, [this, mode](int v) {
                 m_model->requestRadioSetup({SetupField::SharpnessLevel, SharpnessLevel{mode, v}});
             });
+            if (ananFilters) {
+                // Build 1071: Default puts the slider to its default position
+                // and sends it once (also when it is there already).
+                const int def = ananDefaults[i];
+                connect(autoBtn, &QPushButton::clicked, this, [this, slider, mode, def]() {
+                    {
+                        QSignalBlocker block(slider);
+                        slider->setValue(def);
+                    }
+                    m_model->requestRadioSetup({SetupField::SharpnessLevel, SharpnessLevel{mode, def}});
+                });
+                continue;
+            }
             connect(autoBtn, &QPushButton::toggled, this, [this, slider, mode](bool on) {
                 slider->setEnabled(!on);
                 m_model->requestRadioSetup({SetupField::SharpnessAuto, SharpnessAuto{mode, on}});
@@ -6275,17 +6362,16 @@ QWidget* RadioSetupDialog::buildFiltersTab()
 
         // Low Latency Digital checkbox: a filter option, in its group
         // rather than a box of its own with no title.
-        auto* chk = new QCheckBox("Use Low Latency Filters for Digital Modes");
-        chk->setChecked(m_model->lowLatencyDigital());
-        if (ananFilters) {   // build 1065: the digital modes keep the fixed filter
-            chk->setChecked(false);
-            chk->setEnabled(false);
-            chk->setToolTip(ananFixedTip);
+        // ANAN fork build 1071 (operator, 15.12): not on the openHPSDR
+        // backend (the digital modes keep the fixed filter).
+        if (!ananFilters) {
+            auto* chk = new QCheckBox("Use Low Latency Filters for Digital Modes");
+            chk->setChecked(m_model->lowLatencyDigital());
+            connect(chk, &QCheckBox::toggled, this, [this](bool on) {
+                m_model->requestRadioSetup({SetupField::LowLatencyDigital, on});
+            });
+            grid->addWidget(chk, 4, 0, 1, 4);
         }
-        connect(chk, &QCheckBox::toggled, this, [this](bool on) {
-            m_model->requestRadioSetup({SetupField::LowLatencyDigital, on});
-        });
-        grid->addWidget(chk, 4, 0, 1, 4);
 
         vbox->addWidget(group);
     }

@@ -18189,6 +18189,17 @@ ANAN (усреднение спектра в `Hl2Spectrum`) не менялся:
 - при запуске, до поиска радио, `RadioModel::preselectBackendFamily()` сразу создаёт backend этого семейства и публикует его возможности. Экран с самого начала в раскладке последнего радио — так же, как после «Стоп» радио. Подключение потом backend не пересоздаёт (то же семейство). В лог: «RadioModel: start-up backend family flex -> anan (the radio used last)»;
 - в настройках до этой сборки семейства нет: если в них есть состояние ANAN (`AnanRxModeFilters`), считается ANAN.
 
+### Сборка 1071 — Filters: Default вместо Auto, без галки Low Latency; группа PA Protection (15.12)
+
+Оператор: «в настройках фильтров убери галку Use Low Latency Filters for Digital Modes. Кнопки Auto замени на Default — при нажатии пусть ставят ползунки в позиции 1, 1, 3. На вкладке настроек радио для всех ANAN, Red Pitaya, Hermes Lite и Micron добавь группу PA Protection: галка Enable, поле порога SWR от 2 до 3, поле порога мощности от 1 до Max Level. Как будет работать защита — пока вопрос».
+
+Filters (только backend openHPSDR):
+- галка «Use Low Latency Filters for Digital Modes» не показывается;
+- кнопки «Default» (не переключатели): ставят ползунок Voice в 1 (2048), CW в 1 (2048), Voice TX в 3 (16384) и сразу применяют. Ползунки всегда активны; режима Auto больше нет. Сохранённый в 1065..1070 Auto читается как позиция по умолчанию — это те же длины, что давал Auto (с режектором приём не короче 4096). Любая установка позиции сбрасывает старый Auto.
+
+Radio Setup → Radio, группа «PA Protection» (для всех радио backend openHPSDR):
+- Enable (`PaProtectEnabled`, по умолчанию выкл.), SWR threshold 1:2.0..1:3.0 шаг 0.1 (`PaProtectSwr`, 2.0), Power threshold 1 W..Max Level (`PaProtectPowerW`, по умолчанию Max Level; Max Level — ANAN Hardware → Power Meter Calibration). Пока только настройки: защита в программе не реализована, поведение — по решению оператора.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
