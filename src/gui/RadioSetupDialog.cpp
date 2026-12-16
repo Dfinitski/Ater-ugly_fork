@@ -2106,8 +2106,8 @@ QWidget* RadioSetupDialog::buildRadioTab()
 
     // ANAN fork build 1071 (operator, 15.12: "for every ANAN, Red Pitaya,
     // Hermes Lite and Micron, a PA Protection group: Enable, an SWR threshold
-    // 2..3, a power threshold 1 W .. Max Level"). The settings only, so far:
-    // how the protection acts is still to be decided (the journal).
+    // 2..3, a power threshold 1 W .. Max Level"). Build 1072: what they do --
+    // Hl2Backend::paProtectTick().
     if (declaresHl2Extension()) {
         auto* group = new QGroupBox(QStringLiteral("PA Protection"));
         auto* grid = new QGridLayout(group);
@@ -2116,7 +2116,10 @@ QWidget* RadioSetupDialog::buildRadioTab()
 
         auto* enable = new QCheckBox(QStringLiteral("Enable"));
         enable->setChecked(st.value("PaProtectEnabled", "False").toString() == "True");
-        enable->setToolTip(QStringLiteral("PA protection by SWR and forward power."));
+        enable->setToolTip(QStringLiteral(
+            "With the forward power over the power threshold and the SWR over the SWR "
+            "threshold, the power goes down to the power threshold at once; it comes back "
+            "after 3 s in a row of SWR below the threshold. Not on TUNE."));
         grid->addWidget(enable, 0, 0, 1, 2);
 
         auto* swrLbl = new QLabel(QStringLiteral("SWR threshold:"));
@@ -2139,7 +2142,8 @@ QWidget* RadioSetupDialog::buildRadioTab()
         pwr->setSuffix(QStringLiteral(" W"));
         pwr->setKeyboardTracking(false);
         pwr->setFixedWidth(90);
-        pwr->setValue(std::clamp(st.value("PaProtectPowerW", QString::number(maxW)).toInt(), 1, std::max(1, maxW)));
+        // Build 1072 (operator, 15.12): 10 W by default.
+        pwr->setValue(std::clamp(st.value("PaProtectPowerW", "10").toInt(), 1, std::max(1, maxW)));
         pwr->setToolTip(QStringLiteral("1 W .. Max Level (%1 W, Radio Setup -> ANAN Hardware).").arg(maxW));
         pwr->setAccessibleName(QStringLiteral("PA protection power threshold"));
         grid->addWidget(pwrLbl, 2, 0);

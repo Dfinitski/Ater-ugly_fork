@@ -545,6 +545,10 @@ private:
     // Clamp 0..100, map onto the drive register, honour the transmit gate.
     // Shared by setTxPower() and setTune() so the mapping exists exactly once.
     void applyDrive(int percent);
+    // ANAN fork build 1072: PA protection (Radio Setup -> Radio -> PA
+    // Protection). Called with every coupler reading while keyed.
+    void paProtectTick(std::optional<double> swr, double fwdWatts);
+    void paProtectRelease(const char* why);
     void beginTxTail();
     void cancelTxTail();
     void finishTxTail();
@@ -2053,6 +2057,11 @@ private:
     // What transmitChanged last carried as mox: m_keyed || m_radioPtt.
     bool m_publishedTransmit = false;
     bool m_tuning = false;
+    // Build 1072: PA protection -- while active the drive is held at
+    // m_paProtPercent (slider %, applyDrive), released after 3 s of good SWR.
+    bool m_paProtActive = false;
+    int m_paProtPercent = 100;
+    qint64 m_paProtGoodSinceMs = 0;
     TxCoordinator::Operation m_tuneOperation;   // the TUNE carrier's admission
     // Build 1049: the key is held by MOX / PTT (setKeying), not only by the
     // TUNE carrier (setTune keys through applyKeying). A TUNE released while

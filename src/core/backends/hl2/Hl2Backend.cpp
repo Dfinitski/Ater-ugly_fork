@@ -5544,6 +5544,9 @@ void Hl2Backend::invalidateTxDspConfiguration()
 
 void Hl2Backend::disconnectRadio()
 {
+    // Build 1072: the PA protection's hold ends with the session.
+    m_paProtActive = false;
+    m_paProtGoodSinceMs = 0;
     anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
     // ANAN fork build 1032 (log 21:53, 1031: after "stop" the null RX output
     // came back -- the radio speaker still "wanted" AetherRX -- and 15 s
@@ -11485,7 +11488,10 @@ void Hl2Backend::applyDrive(int percent)
         setTxDriveLevel(0);
         return;
     }
-    const int clamped = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    int clamped = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    // ANAN fork build 1072: PA protection holds the drive down (not TUNE's).
+    if (m_paProtActive && !m_tuning)
+        clamped = std::min(clamped, m_paProtPercent);
     // ANAN-100D port (operator, 29.10: "no power in SSB" -- 40 m at 11 %
     // wrote drive 28/255, about 1 W). The drive byte is an amplitude, so
     // output power goes with its square; a linear percent made the slider
@@ -11547,6 +11553,75 @@ void Hl2Backend::applyDrive(int percent)
     const int drive = static_cast<int>(std::lround(driveF));
     // Build 825: and never above it (the CW key trim could reach past it).
     setTxDriveLevel(std::clamp(drive, 0, fullScale));
+}
+
+// ANAN fork build 1072 (operator, 15.12: "not on TUNE; not below the power
+// threshold; with both the power and the SWR over their thresholds, the power
+// goes down to the threshold at once -- the same as setting the power slider
+// to that point. Recovery: 3 seconds in a row of SWR below the threshold; a
+// bad SWR, or an undefined 0.0, restarts the count"). The sliders are in
+// watts (applyDrive: the PA Power Law makes the watts proportional to the
+// slider), so the slider for the threshold is the slider in force scaled by
+// threshold / measured watts. The operator's slider and the band's drive
+// memory keep their values; applyDrive() caps the drive while it holds.
+void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
+{
+    if (!m_keyed || m_tuning)
+        return;
+    auto& s = AppSettings::instance();
+    const bool enabled = s.value(QStringLiteral("PaProtectEnabled"), QStringLiteral("False"))
+                             .toString() == QLatin1String("True");
+    if (!enabled) {
+        if (m_paProtActive)
+            paProtectRelease("protection switched off");
+        return;
+    }
+    const double swrLimit = std::clamp(s.value(QStringLiteral("PaProtectSwr"), QStringLiteral("2.0"))
+                                           .toDouble(), 2.0, 3.0);
+    const double powerLimit = std::max(1.0, s.value(QStringLiteral("PaProtectPowerW"), QStringLiteral("10"))
+                                                .toDouble());
+    const bool swrKnown = swr && *swr > 0.0;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Once holding, a little margin over the threshold, so the reading's own
+    // scatter at the held power does not step it down again and again.
+    const double tripWatts = m_paProtActive ? powerLimit * 1.1 : powerLimit;
+    if (swrKnown && *swr > swrLimit && fwdWatts > tripWatts) {
+        const int base = m_paProtActive ? std::min(m_paProtPercent, m_rfPowerPercent) : m_rfPowerPercent;
+        const int target = std::clamp(static_cast<int>(std::floor(base * powerLimit / fwdWatts)), 0, base);
+        m_paProtGoodSinceMs = 0;
+        if (target < base || !m_paProtActive) {
+            m_paProtActive = true;
+            m_paProtPercent = target;
+            qCWarning(lcHl2).noquote()
+                << QStringLiteral("PA protection: SWR %1 > %2 at %3 W > %4 W -- power %5 % -> %6 %")
+                       .arg(*swr, 0, 'f', 2).arg(swrLimit, 0, 'f', 1).arg(fwdWatts, 0, 'f', 1)
+                       .arg(powerLimit, 0, 'f', 0).arg(base).arg(target);
+            applyDrive(m_rfPowerPercent);
+        }
+        return;
+    }
+    if (!m_paProtActive)
+        return;
+    if (swrKnown && *swr < swrLimit) {
+        if (m_paProtGoodSinceMs == 0)
+            m_paProtGoodSinceMs = now;
+        else if (now - m_paProtGoodSinceMs >= 3000)
+            paProtectRelease("SWR below the threshold for 3 s");
+    } else {
+        m_paProtGoodSinceMs = 0;   // bad, or undefined (no forward power)
+    }
+}
+
+void Hl2Backend::paProtectRelease(const char* why)
+{
+    if (!m_paProtActive)
+        return;
+    m_paProtActive = false;
+    m_paProtGoodSinceMs = 0;
+    qCWarning(lcHl2).noquote() << QStringLiteral("PA protection released (%1): power %2 %")
+                                      .arg(QString::fromLatin1(why)).arg(m_rfPowerPercent);
+    if (!m_tuning)
+        applyDrive(m_rfPowerPercent);
 }
 
 // Build 840: Radio Setup > PA Level Calibration > CW Key, in % of the drive.
@@ -15495,10 +15570,13 @@ void Hl2Backend::publishTelemetry(const Hl2Telemetry& t)
     // detectorVolts(), #4578), and only meaningful with real forward power:
     // below kMinForwardCountsForSwr (MetisProtocol.h, shared with Radio Health)
     // noise drives the ratio to 255.99:1.
+    std::optional<double> protectSwr;   // build 1072
     if (t.forwardPowerRaw && t.reversePowerRaw
         && *t.forwardPowerRaw >= kMinForwardCountsForSwr) {
-        if (const auto swr = couplerSwr(*t.forwardPowerRaw, *t.reversePowerRaw))
+        if (const auto swr = couplerSwr(*t.forwardPowerRaw, *t.reversePowerRaw)) {
             emit meterUpdate(QStringLiteral("TX:SWR"), *swr);
+            protectSwr = *swr;
+        }
     }
     // Forward/reverse power through directionalWatts()'s uncalibrated reference
     // curve; raw counts are logged too, for future per-unit calibration.
@@ -15547,6 +15625,9 @@ void Hl2Backend::publishTelemetry(const Hl2Telemetry& t)
         }
         emit meterUpdate(QStringLiteral("TX:FWDPWR"), wattsToDbm(m_fwdMeterW));
         m_fwdMetersLive = true;   // build 857
+        // Build 1072: PA protection, on the displayed forward watts (the
+        // calibrated reading Max Level and the power threshold are in).
+        paProtectTick(protectSwr, m_fwdPeakWatts);
     } else if (m_fwdMetersLive && !m_keyed) {
         // ANAN fork build 857 (operator, 27.11: "the TX meter keeps the value
         // and jumps straight to it on the next transmission, even when the
