@@ -11586,16 +11586,46 @@ void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
     // scatter at the held power does not step it down again and again.
     const double tripWatts = m_paProtActive ? powerLimit * 1.1 : powerLimit;
     if (swrKnown && *swr > swrLimit && fwdWatts > tripWatts) {
+        // Build 1073 (operator, 15.12: "I worry about finding the slider's
+        // position right -- the slider law's calibration must count too").
+        // Worked in the drive, through applyDrive()'s own law:
+        //   drive(p) = full * cal * (p / 100)^e * cwTrim,  e = -log2(mid / 100)
+        // (Radio Setup > PA Power Law's mid-scale point); the calibration
+        // states the PA's output goes with drive^(1/e) (that is what makes the
+        // watts follow the slider). So the drive for the threshold is the drive
+        // in force times (threshold / measured)^e, and the slider is that
+        // drive taken back through the law. The drive in force is the real
+        // one: the slider as applyDrive() limits it (a transverter's Max
+        // Power, the hold in force) and the byte's ceiling -- at the top of
+        // the slider the law asks for more than the byte holds, and a
+        // threshold reckoned from the asked-for drive would come out high.
         const int base = m_paProtActive ? std::min(m_paProtPercent, m_rfPowerPercent) : m_rfPowerPercent;
-        const int target = std::clamp(static_cast<int>(std::floor(base * powerLimit / fwdWatts)), 0, base);
+        double effective = static_cast<double>(base);
+        if (const anan::Xvtr* x = ananTxXvtr())
+            effective = std::min(effective, std::clamp(x->maxDrivePct, 0.0, 100.0));
+        const double mid = ananPaMidDrivePercent();
+        const double e = -std::log2(mid / 100.0);
+        const double fullScale = static_cast<double>(ananDriveCeiling());
+        double fullDrive = fullScale * ananPaCalPercent() / 100.0;   // the law at 100 %
+        if (m_ananCwTxSilent.load(std::memory_order_relaxed))
+            fullDrive *= 1.0 + ananCwKeyTrimPercent() / 100.0;
+        int target = 0;
+        if (fullDrive > 0.0 && e > 0.0 && effective > 0.0) {
+            const double driveNow = std::min(fullDrive * std::pow(effective / 100.0, e), fullScale);
+            const double driveWanted = driveNow * std::pow(powerLimit / fwdWatts, e);
+            const double slider = 100.0 * std::pow(driveWanted / fullDrive, 1.0 / e);
+            target = std::clamp(static_cast<int>(std::floor(slider)), 0, base);
+        }
         m_paProtGoodSinceMs = 0;
         if (target < base || !m_paProtActive) {
             m_paProtActive = true;
             m_paProtPercent = target;
             qCWarning(lcHl2).noquote()
-                << QStringLiteral("PA protection: SWR %1 > %2 at %3 W > %4 W -- power %5 % -> %6 %")
+                << QStringLiteral("PA protection: SWR %1 > %2 at %3 W > %4 W -- power %5 % -> %6 % "
+                                  "(power law mid %7 %, exponent %8)")
                        .arg(*swr, 0, 'f', 2).arg(swrLimit, 0, 'f', 1).arg(fwdWatts, 0, 'f', 1)
-                       .arg(powerLimit, 0, 'f', 0).arg(base).arg(target);
+                       .arg(powerLimit, 0, 'f', 0).arg(base).arg(target)
+                       .arg(mid, 0, 'f', 1).arg(e, 0, 'f', 3);
             applyDrive(m_rfPowerPercent);
         }
         return;
