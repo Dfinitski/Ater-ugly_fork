@@ -767,6 +767,116 @@ void PhoneCwApplet::buildPhonePanel()
                                                        + m_model->txFilterMinWidthHz()));
     });
 
+    // ANAN fork build 1074 (operator, 15.12): VOX -- the button, the trigger
+    // level (on the Level gauge's dBFS scale), the hang time after the voice
+    // stops, and anti-VOX (the microphone must beat the receive audio by the
+    // set margin, so the loudspeaker does not key the transmitter). Shown by
+    // View > Appearance > "Show VOX Settings". The values are kept; VOX
+    // itself starts off.
+    {
+        m_voxBox = new QWidget;
+        auto* vb = new QVBoxLayout(m_voxBox);
+        vb->setContentsMargins(0, 0, 0, 0);
+        vb->setSpacing(2);
+        auto& st = AppSettings::instance();
+        auto makeRow = [&](QPushButton* btn, const QString& name, int lo, int hi, int step, int value,
+                           QSlider** slider, QLabel** label) {
+            auto* row = new QHBoxLayout;
+            row->setSpacing(4);
+            if (btn) {
+                btn->setFixedHeight(22);
+                btn->setFixedWidth(48);
+                row->addWidget(btn);
+            } else {
+                auto* lbl = new QLabel(name);
+                lbl->setStyleSheet(kLabelStyle);
+                lbl->setFixedWidth(48);
+                row->addWidget(lbl);
+            }
+            *slider = new GuardedSlider(Qt::Horizontal);
+            (*slider)->setRange(lo, hi);
+            (*slider)->setSingleStep(step);
+            (*slider)->setPageStep(step);
+            (*slider)->setValue(value);
+            applyPrimarySliderStyle(*slider);
+            row->addWidget(*slider, 1);
+            *label = new QLabel;
+            (*label)->setStyleSheet(kLabelStyle);
+            (*label)->setFixedWidth(46);
+            (*label)->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            row->addWidget(*label);
+            vb->addLayout(row);
+        };
+        m_voxBtn = new QPushButton(QStringLiteral("VOX"));
+        m_voxBtn->setCheckable(true);
+        m_voxBtn->setObjectName(QStringLiteral("micVoxButton"));
+        m_voxBtn->setAccessibleName(QStringLiteral("VOX voice-operated transmit"));
+        m_voxBtn->setToolTip(QStringLiteral(
+            "VOX: the voice keys the transmitter (as MOX) in LSB, USB, DSB, AM, SAM and FM.\n"
+            "The slider is the trigger level on the Level gauge above."));
+        AetherSDR::ButtonStyles::apply(m_voxBtn, "mic.toggle");
+        makeRow(m_voxBtn, QString(), -70, 0, 1,
+                std::clamp(st.value(QStringLiteral("AnanVoxThresholdDb"), -30).toInt(), -70, 0),
+                &m_voxLevelSlider, &m_voxLevelLabel);
+        m_voxLevelSlider->setAccessibleName(QStringLiteral("VOX trigger level"));
+        makeRow(nullptr, QStringLiteral("Delay:"), 50, 2000, 50,
+                std::clamp(st.value(QStringLiteral("AnanVoxHangMs"), 300).toInt(), 50, 2000),
+                &m_voxHangSlider, &m_voxHangLabel);
+        m_voxHangSlider->setToolTip(QStringLiteral("How long the transmitter stays on after the voice stops"));
+        m_voxHangSlider->setAccessibleName(QStringLiteral("VOX delay"));
+        m_antiVoxBtn = new QPushButton(QStringLiteral("Anti"));
+        m_antiVoxBtn->setCheckable(true);
+        m_antiVoxBtn->setObjectName(QStringLiteral("micAntiVoxButton"));
+        m_antiVoxBtn->setAccessibleName(QStringLiteral("Anti-VOX"));
+        m_antiVoxBtn->setToolTip(QStringLiteral(
+            "Anti-VOX: the receiver's own audio from the loudspeaker does not key the\n"
+            "transmitter -- the microphone must be louder than the receive audio by the\n"
+            "margin on the slider."));
+        AetherSDR::ButtonStyles::apply(m_antiVoxBtn, "mic.toggle");
+        m_antiVoxBtn->setChecked(st.value(QStringLiteral("AnanAntiVoxEnabled"), QStringLiteral("False"))
+                                     .toString() == QLatin1String("True"));
+        makeRow(m_antiVoxBtn, QString(), 0, 40, 1,
+                std::clamp(st.value(QStringLiteral("AnanAntiVoxDb"), 10).toInt(), 0, 40),
+                &m_antiVoxSlider, &m_antiVoxLabel);
+        m_antiVoxSlider->setAccessibleName(QStringLiteral("Anti-VOX margin"));
+
+        const auto showLevel = [this](int v) { m_voxLevelLabel->setText(QStringLiteral("%1 dB").arg(v)); };
+        const auto showHang = [this](int v) { m_voxHangLabel->setText(QStringLiteral("%1 ms").arg(v)); };
+        const auto showAnti = [this](int v) { m_antiVoxLabel->setText(QStringLiteral("%1 dB").arg(v)); };
+        showLevel(m_voxLevelSlider->value());
+        showHang(m_voxHangSlider->value());
+        showAnti(m_antiVoxSlider->value());
+        connect(m_voxLevelSlider, &QSlider::valueChanged, this, [showLevel](int v) {
+            showLevel(v);
+            AppSettings::instance().setValue(QStringLiteral("AnanVoxThresholdDb"), v);
+        });
+        connect(m_voxHangSlider, &QSlider::valueChanged, this, [this, showHang](int v) {
+            const int snapped = std::clamp((v + 25) / 50 * 50, 50, 2000);
+            if (snapped != v) {
+                m_voxHangSlider->setValue(snapped);
+                return;
+            }
+            showHang(v);
+            AppSettings::instance().setValue(QStringLiteral("AnanVoxHangMs"), v);
+        });
+        connect(m_antiVoxSlider, &QSlider::valueChanged, this, [showAnti](int v) {
+            showAnti(v);
+            AppSettings::instance().setValue(QStringLiteral("AnanAntiVoxDb"), v);
+        });
+        connect(m_antiVoxBtn, &QPushButton::toggled, this, [](bool on) {
+            auto& s = AppSettings::instance();
+            s.setValue(QStringLiteral("AnanAntiVoxEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            s.save();
+        });
+        connect(m_voxBtn, &QPushButton::toggled, this, [this](bool on) {
+            AppSettings::instance().save();   // the sliders' values with it
+            emit voxToggled(on);
+        });
+        m_voxBox->setVisible(st.value(QStringLiteral("ShowVoxSettings"), QStringLiteral("False"))
+                                 .toString() == QLatin1String("True"));
+        vbox->addWidget(m_voxBox);
+    }
+
     // Build 405: microphone profiles (see PhoneCwApplet.h).
     {
         auto* row = new QHBoxLayout;
@@ -2160,6 +2270,48 @@ bool PhoneCwApplet::eventFilter(QObject* obj, QEvent* ev)
         return true;
     }
     return QWidget::eventFilter(obj, ev);
+}
+
+// ANAN fork build 1074: the VOX row (see the header).
+void PhoneCwApplet::setVoxSettingsShown(bool shown)
+{
+    if (!m_voxBox)
+        return;
+    m_voxBox->setVisible(shown);
+    if (!shown && m_voxBtn && m_voxBtn->isChecked())
+        m_voxBtn->setChecked(false);   // hidden VOX does not keep keying
+}
+
+bool PhoneCwApplet::voxEnabled() const
+{
+    return m_voxBtn && m_voxBox && m_voxBtn->isChecked() && !m_voxBox->isHidden();
+}
+
+int PhoneCwApplet::voxThresholdDb() const
+{
+    return m_voxLevelSlider ? m_voxLevelSlider->value() : -30;
+}
+
+int PhoneCwApplet::voxHangMs() const
+{
+    return m_voxHangSlider ? m_voxHangSlider->value() : 300;
+}
+
+bool PhoneCwApplet::antiVoxEnabled() const
+{
+    return m_antiVoxBtn && m_antiVoxBtn->isChecked();
+}
+
+int PhoneCwApplet::antiVoxDb() const
+{
+    return m_antiVoxSlider ? m_antiVoxSlider->value() : 10;
+}
+
+void PhoneCwApplet::setVoxKeyed(bool keyed)
+{
+    if (!m_voxBtn)
+        return;
+    m_voxBtn->setText(keyed ? QStringLiteral("VOX TX") : QStringLiteral("VOX"));
 }
 
 } // namespace AetherSDR

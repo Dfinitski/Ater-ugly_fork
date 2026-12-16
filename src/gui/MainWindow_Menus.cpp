@@ -1772,6 +1772,28 @@ void MainWindow::buildMenuBar()
                 m_appletPanel->sMeterWidget()->setShowSwrReadout(on);
         });
         root->addWidget(meters);
+        // ── Mic applet ── (ANAN fork build 1074, operator 15.12)
+        auto* micGroup = new QGroupBox(QStringLiteral("Mic Applet"), dlg);
+        auto* micLay = new QVBoxLayout(micGroup);
+        auto* showVox = new QCheckBox(QStringLiteral("Show VOX Settings"), micGroup);
+        showVox->setObjectName(QStringLiteral("appearanceShowVoxSettingsCheck"));
+        showVox->setToolTip(QStringLiteral(
+            "Shows the VOX rows in the Mic applet, under TX Low / TX High: the VOX button with\n"
+            "the trigger level (on the Level gauge's scale), Delay (how long the transmitter\n"
+            "stays on after the voice), and Anti with its margin (the loudspeaker's receive audio\n"
+            "does not key the transmitter). Hidden, VOX is off."));
+        showVox->setChecked(AppSettings::instance().value(QStringLiteral("ShowVoxSettings"),
+                                                         QStringLiteral("False")).toString()
+                            == QLatin1String("True"));
+        micLay->addWidget(showVox);
+        connect(showVox, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowVoxSettings"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel && m_appletPanel->phoneCwApplet())
+                m_appletPanel->phoneCwApplet()->setVoxSettingsShown(on);
+        });
+        root->addWidget(micGroup);
         // ── Title Bar ── (ANAN fork build 892, operator 29.11)
         auto* titleGroup = new QGroupBox(QStringLiteral("Title Bar"), dlg);
         auto* titleLay = new QVBoxLayout(titleGroup);

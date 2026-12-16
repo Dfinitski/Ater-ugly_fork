@@ -39,6 +39,7 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
+#include <QDateTime>   // build 1074: VOX timing
 #include <QTimer>
 #include <QMessageBox>
 
@@ -415,6 +416,30 @@ void MainWindow::wireDspApplets()
     });
     // Client-side PC mic metering — radio CODEC meters only see hardware mics.
     // Apply VU-style ballistics: fast attack, slow decay (~20 dB/sec).
+    // ANAN fork build 1074: VOX on the microphone chain's level (the Level
+    // gauge's own reading), anti-VOX on the receive audio's.
+    connect(m_audio, &AudioEngine::pcMicLevelChanged, this, [this](float peakDb, float) {
+        voxOnMicLevel(peakDb);
+    });
+    connect(m_audio, &AudioEngine::levelChanged, this, [this](float rms) {
+        m_voxRxLevelDb = rms > 1e-8f ? 20.0f * std::log10(rms) : -150.0f;
+    });
+    if (auto* pc = m_appletPanel->phoneCwApplet()) {
+        connect(pc, &PhoneCwApplet::voxToggled, this, [this](bool on) {
+            qInfo() << "VOX" << (on ? "on" : "off");
+            if (!on)
+                voxRelease("VOX off");
+        });
+    }
+    // The hang runs out without a level reading too (the chain stalls, the
+    // mic source changes): checked every 50 ms while VOX holds.
+    m_voxTimer = new QTimer(this);
+    m_voxTimer->setInterval(50);
+    connect(m_voxTimer, &QTimer::timeout, this, [this]() { voxOnMicLevel(-150.0f); });
+    connect(&m_radioModel, &RadioModel::connectionStateChanged, this, [this](bool connected) {
+        if (!connected)
+            voxRelease("radio disconnected");
+    });
     {
         auto heldLevel = std::make_shared<float>(-150.0f);
         auto heldPeak  = std::make_shared<float>(-150.0f);
@@ -831,6 +856,78 @@ bool MainWindow::hostModulatesTxAudio() const
     // mic: a backend host-modulates only if it says so AND may transmit.
     const RadioCapabilities caps = m_radioModel.backendCapabilities();
     return caps.hostModulates && caps.canTransmit;
+}
+
+// ANAN fork build 1074 (operator, 15.12: "VOX -- the settings in the Mic
+// applet; when it triggers, the MOX button lights and everything that goes
+// with it"). Keyed exactly as the radio's microphone PTT is (TxController,
+// Activity::Mox): MOX lit, mic capture, interlocks, the TX timer. Only in the
+// voice modes, on the operator's microphone (PC or the radio's; not the test
+// tone), never over a transmission VOX did not start; released after the
+// hang time without voice, or at once when VOX is switched off.
+bool MainWindow::voxModeAllowed() const
+{
+    const SliceModel* tx = m_radioModel.txSlice();
+    if (!tx)
+        return false;
+    const QString m = tx->mode().toUpper();
+    return m == QLatin1String("LSB") || m == QLatin1String("USB") || m == QLatin1String("DSB")
+        || m == QLatin1String("AM") || m == QLatin1String("SAM") || m == QLatin1String("FM")
+        || m == QLatin1String("NFM");
+}
+
+void MainWindow::voxOnMicLevel(float peakDb)
+{
+    PhoneCwApplet* pc = m_appletPanel ? m_appletPanel->phoneCwApplet() : nullptr;
+    const bool enabled = pc && pc->voxEnabled() && m_radioModel.isConnected();
+    if (!enabled) {
+        if (m_voxInput.valid())
+            voxRelease("VOX not available");
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const bool micOk = AppSettings::instance().value("AnanMicSource", 0).toInt() != 2   // not TEST
+        && voxModeAllowed();
+    bool voice = micOk && peakDb > static_cast<float>(pc->voxThresholdDb());
+    // Anti-VOX: only while receiving (the receive audio is muted on transmit).
+    if (voice && !m_voxInput.valid() && pc->antiVoxEnabled())
+        voice = peakDb > m_voxRxLevelDb + static_cast<float>(pc->antiVoxDb());
+    if (voice)
+        m_voxLastVoiceMs = now;
+    if (m_voxInput.valid()) {
+        if (!micOk)
+            voxRelease("mode or microphone changed");
+        else if (now - m_voxLastVoiceMs > pc->voxHangMs())
+            voxRelease("delay after the voice");
+        return;
+    }
+    if (!voice)
+        return;
+    // Not over a transmission someone else holds (MOX, PTT, TUNE, CW, ...).
+    if (m_radioModel.transmitModel().isTransmitting() || m_radioModel.transmitModel().isTuning())
+        return;
+    m_voxInput = m_radioModel.localTxController()->capture(TxController::Activity::Mox);
+    if (!m_voxInput.start()) {
+        m_voxInput = {};
+        return;
+    }
+    qInfo().nospace() << "VOX: key (mic " << peakDb << " dBFS > " << pc->voxThresholdDb() << ")";
+    pc->setVoxKeyed(true);
+    if (m_voxTimer)
+        m_voxTimer->start();
+}
+
+void MainWindow::voxRelease(const char* why)
+{
+    if (m_voxTimer)
+        m_voxTimer->stop();
+    if (auto* pc = m_appletPanel ? m_appletPanel->phoneCwApplet() : nullptr)
+        pc->setVoxKeyed(false);
+    if (!m_voxInput.valid())
+        return;
+    m_voxInput.stop();
+    m_voxInput = {};
+    qInfo() << "VOX: unkey -" << why;
 }
 
 void MainWindow::applySpeechProcessorToClientComp(bool operatorIntent)

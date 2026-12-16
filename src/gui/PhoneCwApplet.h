@@ -109,7 +109,23 @@ public:
     // ALC Gain too, and only with the meter's "Hide duplicate gauges".
     void setMultiMeterShown(bool shown);
 
+    // ANAN fork build 1074 (operator, 15.12: VOX for the openHPSDR radios; the
+    // settings in the Mic applet, shown by View > Appearance > "Show VOX
+    // Settings"). The VOX row's state, read by MainWindow's VOX
+    // (MainWindow::voxOnMicLevel). VOX itself starts off at every program
+    // start and goes off when the row is hidden.
+    void setVoxSettingsShown(bool shown);
+    [[nodiscard]] bool voxEnabled() const;
+    [[nodiscard]] int voxThresholdDb() const;   // dBFS on the Level gauge
+    [[nodiscard]] int voxHangMs() const;
+    [[nodiscard]] bool antiVoxEnabled() const;
+    [[nodiscard]] int antiVoxDb() const;        // the mic must beat the receive audio by this
+    // Lights the VOX button's "keyed" look while VOX holds the transmitter.
+    void setVoxKeyed(bool keyed);
+
 signals:
+    // Build 1074: the VOX button.
+    void voxToggled(bool on);
     void micLevelChanged(int level);  // slider value 0-100
 
     // Local CW sidetone — generated client-side by AudioEngine, independent
@@ -304,6 +320,17 @@ private:
     // not selectable or the host modulates (HL2 / ANAN).
     [[nodiscard]] bool radioMicMode() const;
     bool m_radeActive{false};
+
+    // Build 1074: the VOX rows (setVoxSettingsShown).
+    QWidget* m_voxBox{nullptr};
+    QPushButton* m_voxBtn{nullptr};
+    QSlider* m_voxLevelSlider{nullptr};
+    QLabel* m_voxLevelLabel{nullptr};
+    QSlider* m_voxHangSlider{nullptr};
+    QLabel* m_voxHangLabel{nullptr};
+    QPushButton* m_antiVoxBtn{nullptr};
+    QSlider* m_antiVoxSlider{nullptr};
+    QLabel* m_antiVoxLabel{nullptr};
 
     // Client-side peak hold with slow decay for compression gauge
     float m_compHeld{0.0f};

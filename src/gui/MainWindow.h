@@ -2359,6 +2359,16 @@ private:
     bool m_localFdv{false};
     // ANAN-100D port: the MOX held for the radio's microphone PTT.
     TxController::Input m_hwPttInput;
+    // ANAN fork build 1074: VOX (MainWindow_DspApplets.cpp). The transmitter
+    // VOX holds (like the radio's microphone PTT), the last time the voice was
+    // over the trigger level, and the receive audio level for anti-VOX.
+    TxController::Input m_voxInput;
+    qint64 m_voxLastVoiceMs{0};
+    float m_voxRxLevelDb{-150.0f};
+    QTimer* m_voxTimer{nullptr};
+    void voxOnMicLevel(float peakDb);
+    void voxRelease(const char* why);
+    [[nodiscard]] bool voxModeAllowed() const;
     // ANAN-100D port: producer of the radio's own microphone (codec), a
     // continuous microphone like the computer's.
     TxCoordinator::Producer m_codecMicTxProducer;
