@@ -18238,6 +18238,12 @@ Radio Setup → Radio, группа «PA Protection» (для всех ради�
 - Сборка 1074 не собиралась под MSVC: `MainWindow_Menus.cpp(1794): error C2027: use of undefined type 'AetherSDR::PhoneCwApplet'`. Новая галка Appearance → Mic Applet → «Show VOX Settings» вызывает `phoneCwApplet()->setVoxSettingsShown()`, а в этом файле класс был известен только по предварительному объявлению из `AppletPanel.h`.
 - Исправление: в `src/gui/MainWindow_Menus.cpp` добавлен `#include "PhoneCwApplet.h"`. Логика не менялась.
 
+### Сборка 1076 — PA Protection перенесена на страницу модели радио (15.12)
+
+- Оператор не нашёл группу PA Protection: она стояла на странице Radio Setup → RADIO → «Radio», а настройки мощности (PA Level Calibration, Power Slider Law, Max Level) находятся на странице модели радио (называется по модели, например «Odyssey-3»).
+- Группа PA Protection (Enable, SWR threshold 2..3, Power threshold 1 W .. Max Level) перенесена на страницу модели, сразу после Power Slider Law. Со страницы «Radio» убрана. Ключи настроек прежние (PaProtectEnabled, PaProtectSwr, PaProtectPowerW), работа защиты не менялась.
+- Верхняя граница порога мощности теперь следует за Max Level, если его изменить при открытой странице.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

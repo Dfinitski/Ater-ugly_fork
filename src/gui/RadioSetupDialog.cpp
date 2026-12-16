@@ -2104,78 +2104,6 @@ QWidget* RadioSetupDialog::buildRadioTab()
         vbox->addWidget(group);
     }
 
-    // ANAN fork build 1071 (operator, 15.12: "for every ANAN, Red Pitaya,
-    // Hermes Lite and Micron, a PA Protection group: Enable, an SWR threshold
-    // 2..3, a power threshold 1 W .. Max Level"). Build 1072: what they do --
-    // Hl2Backend::paProtectTick().
-    if (declaresHl2Extension()) {
-        auto* group = new QGroupBox(QStringLiteral("PA Protection"));
-        auto* grid = new QGridLayout(group);
-        grid->setSpacing(6);
-        auto& st = AppSettings::instance();
-
-        auto* enable = new QCheckBox(QStringLiteral("Enable"));
-        enable->setChecked(st.value("PaProtectEnabled", "False").toString() == "True");
-        enable->setToolTip(QStringLiteral(
-            "With the forward power over the power threshold and the SWR over the SWR "
-            "threshold, the power goes down to the power threshold at once; it comes back "
-            "after 3 s in a row of SWR below the threshold. Not on TUNE."));
-        grid->addWidget(enable, 0, 0, 1, 2);
-
-        auto* swrLbl = new QLabel(QStringLiteral("SWR threshold:"));
-        auto* swr = new QDoubleSpinBox;
-        swr->setRange(2.0, 3.0);
-        swr->setSingleStep(0.1);
-        swr->setDecimals(1);
-        swr->setPrefix(QStringLiteral("1 : "));
-        swr->setKeyboardTracking(false);
-        swr->setFixedWidth(90);
-        swr->setValue(std::clamp(st.value("PaProtectSwr", "2.0").toDouble(), 2.0, 3.0));
-        swr->setAccessibleName(QStringLiteral("PA protection SWR threshold"));
-        grid->addWidget(swrLbl, 1, 0);
-        grid->addWidget(swr, 1, 1);
-
-        const int maxW = (m_model && ananPowerModelKnown(*m_model)) ? ananPowerMaxLevel(*m_model) : 120;
-        auto* pwrLbl = new QLabel(QStringLiteral("Power threshold:"));
-        auto* pwr = new QSpinBox;
-        pwr->setRange(1, std::max(1, maxW));
-        pwr->setSuffix(QStringLiteral(" W"));
-        pwr->setKeyboardTracking(false);
-        pwr->setFixedWidth(90);
-        // Build 1072 (operator, 15.12): 10 W by default.
-        pwr->setValue(std::clamp(st.value("PaProtectPowerW", "10").toInt(), 1, std::max(1, maxW)));
-        pwr->setToolTip(QStringLiteral("1 W .. Max Level (%1 W, Radio Setup -> ANAN Hardware).").arg(maxW));
-        pwr->setAccessibleName(QStringLiteral("PA protection power threshold"));
-        grid->addWidget(pwrLbl, 2, 0);
-        grid->addWidget(pwr, 2, 1);
-        grid->setColumnStretch(2, 1);
-
-        swr->setEnabled(enable->isChecked());
-        pwr->setEnabled(enable->isChecked());
-        connect(enable, &QCheckBox::toggled, this, [swr, pwr](bool on) {
-            auto& s = AppSettings::instance();
-            s.setValue("PaProtectEnabled", on ? "True" : "False");
-            s.save();
-            swr->setEnabled(on);
-            pwr->setEnabled(on);
-        });
-        connect(swr, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [](double v) {
-            auto& s = AppSettings::instance();
-            s.setValue("PaProtectSwr", QString::number(v, 'f', 1));
-            s.save();
-        });
-        connect(pwr, qOverload<int>(&QSpinBox::valueChanged), this, [](int v) {
-            auto& s = AppSettings::instance();
-            s.setValue("PaProtectPowerW", QString::number(v));
-            s.save();
-        });
-        for (auto* lbl : group->findChildren<QLabel*>()) {
-            if (!hasTone(lbl))
-                applyLabelStyle(lbl);
-        }
-        vbox->addWidget(group);
-    }
-
     vbox->addStretch(1);
     return page;
 }
@@ -5180,6 +5108,87 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
         lv->addWidget(hint);
         vbox->addWidget(lawGroup);
     }
+
+    // ANAN fork build 1071 (operator, 15.12: "for every ANAN, Red Pitaya,
+    // Hermes Lite and Micron, a PA Protection group: Enable, an SWR threshold
+    // 2..3, a power threshold 1 W .. Max Level"). Build 1072: what they do --
+    // Hl2Backend::paProtectTick(). Build 1076 (operator, 15.12): moved here from
+    // the Radio page, after Power Slider Law; this page is only shown for these
+    // radios, so no check of its own.
+    {
+        auto* group = new QGroupBox(QStringLiteral("PA Protection"));
+        auto* grid = new QGridLayout(group);
+        grid->setSpacing(6);
+        auto& st = AppSettings::instance();
+
+        auto* enable = new QCheckBox(QStringLiteral("Enable"));
+        enable->setChecked(st.value("PaProtectEnabled", "False").toString() == "True");
+        enable->setToolTip(QStringLiteral(
+            "With the forward power over the power threshold and the SWR over the SWR "
+            "threshold, the power goes down to the power threshold at once; it comes back "
+            "after 3 s in a row of SWR below the threshold. Not on TUNE."));
+        grid->addWidget(enable, 0, 0, 1, 2);
+
+        auto* swrLbl = new QLabel(QStringLiteral("SWR threshold:"));
+        auto* swr = new QDoubleSpinBox;
+        swr->setRange(2.0, 3.0);
+        swr->setSingleStep(0.1);
+        swr->setDecimals(1);
+        swr->setPrefix(QStringLiteral("1 : "));
+        swr->setKeyboardTracking(false);
+        swr->setFixedWidth(90);
+        swr->setValue(std::clamp(st.value("PaProtectSwr", "2.0").toDouble(), 2.0, 3.0));
+        swr->setAccessibleName(QStringLiteral("PA protection SWR threshold"));
+        grid->addWidget(swrLbl, 1, 0);
+        grid->addWidget(swr, 1, 1);
+
+        const int maxW = (m_model && ananPowerModelKnown(*m_model)) ? ananPowerMaxLevel(*m_model) : 120;
+        auto* pwrLbl = new QLabel(QStringLiteral("Power threshold:"));
+        auto* pwr = new QSpinBox;
+        pwr->setRange(1, std::max(1, maxW));
+        pwr->setSuffix(QStringLiteral(" W"));
+        pwr->setKeyboardTracking(false);
+        pwr->setFixedWidth(90);
+        // Build 1072 (operator, 15.12): 10 W by default.
+        pwr->setValue(std::clamp(st.value("PaProtectPowerW", "10").toInt(), 1, std::max(1, maxW)));
+        pwr->setToolTip(QStringLiteral("1 W .. Max Level (%1 W, Power Meter Calibration below).").arg(maxW));
+        pwr->setAccessibleName(QStringLiteral("PA protection power threshold"));
+        grid->addWidget(pwrLbl, 2, 0);
+        grid->addWidget(pwr, 2, 1);
+        grid->setColumnStretch(2, 1);
+
+        swr->setEnabled(enable->isChecked());
+        pwr->setEnabled(enable->isChecked());
+        connect(enable, &QCheckBox::toggled, this, [swr, pwr](bool on) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectEnabled", on ? "True" : "False");
+            s.save();
+            swr->setEnabled(on);
+            pwr->setEnabled(on);
+        });
+        connect(swr, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [](double v) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectSwr", QString::number(v, 'f', 1));
+            s.save();
+        });
+        connect(pwr, qOverload<int>(&QSpinBox::valueChanged), this, [](int v) {
+            auto& s = AppSettings::instance();
+            s.setValue("PaProtectPowerW", QString::number(v));
+            s.save();
+        });
+        for (auto* lbl : group->findChildren<QLabel*>()) {
+            if (!hasTone(lbl))
+                applyLabelStyle(lbl);
+        }
+        // Max Level below may change while the page is open: follow it.
+        connect(this, &RadioSetupDialog::ananPowerMaxLevelChanged, pwr, [this, pwr] {
+            const int top = (m_model && ananPowerModelKnown(*m_model)) ? ananPowerMaxLevel(*m_model) : 120;
+            pwr->setRange(1, std::max(1, top));
+            pwr->setToolTip(QStringLiteral("1 W .. Max Level (%1 W, Power Meter Calibration below).").arg(top));
+        });
+        vbox->addWidget(group);
+    }
+
     // Power Meter Calibration: per band, the displayed forward power is
     // corrected by -50..+50 %; SWR is computed from the uncorrected readings.
     // ANAN fork build 711 (operator, 25.11): Max Level above the sliders --
