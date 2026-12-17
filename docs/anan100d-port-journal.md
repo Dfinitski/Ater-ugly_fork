@@ -18433,6 +18433,21 @@ Radio Setup → Radio, группа «PA Protection» (для всех ради�
 
 BIAS микрофона (вопрос пользователя о товарище): на ANAN это «Mic bias» на странице модели (Radio Setup), хранится в `AnanMicBias` и уходит в радио при каждом подключении (`pushAnanModelOptions`), для моделей с разъёмом микрофона Orion (флажок виден только у них). Кнопка BIAS на странице Audio — команда радио Flex, на ANAN не действует. Нужно уточнить, какую настройку включает товарищ и какое у него радио (лог).
 
+### Сборка 1090 — кнопка BIAS на странице Audio только для Flex; проверка «Mic bias» ANAN (17.12)
+
+Оператор, 17.12: «эту лишнюю кнопку из Audio нужно убрать, а ту кнопку, что есть, проверить, чтобы работала хорошо».
+
+**Убрано** (`RadioSetupDialog.cpp`): строка «Mic Bias Voltage: BIAS» на странице Audio показывается только для радио Flex (`usesFlexCommandPlane`). На ANAN это команда Flex (`Field::MicBias` в `Hl2Backend` — Unsupported): ничего не включала и не запоминалась.
+
+**Проверено «Mic bias» на странице модели ANAN** (по исходникам Thetis на рабочем столе оператора):
+- флажок виден только у плат с микрофонным разъёмом Orion (`orionMic`): ANAN-200D, 7000DLE, 8000DLE, Orion MkII, Anvelina Pro3, G2, G2-1K; нет у ANAN-10 / 10E / 100 / 100B / 100D, G2E, Hermes-Lite 2;
+- щелчок → `applyAnanHwFields` → `AnanMicBias` сохраняется (`True` / `False`, `save()`) → `pushAnanModelOptions` → `P2Transport::setMicControl`, пакет уходит сразу; при каждом подключении (`connectRadio`, до первого Transmitter Specific) — снова из настройки;
+- Protocol 2: байт 50 Transmitter Specific, бит 4 (0x10) — как Thetis `network.c` («Bit [4] enables Orion microphone bias»); вместе с битами 2 (PTT выкл.), 3 (PTT на tip), 5 (XLR G2);
+- Protocol 1: C0 = 0x14, C1 бит 5 (0x20), биты 4 (tip) и 6 (PTT выкл.) — как Thetis `networkproto1.c`, case 11;
+- в лог при изменении: `ANAN P2 transport: mic PTT …, PTT on …, bias on/off, input …`.
+
+Ошибок не найдено; кнопка «+20dB» на странице Audio на ANAN тоже команда Flex (настоящая — «Mic +20 dB» на странице модели), не трогалась.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

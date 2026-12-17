@@ -2797,10 +2797,18 @@ QWidget* RadioSetupDialog::buildPhoneCwTab()
             grid->addWidget(button, row, 1);
         };
 
-        auto* biasBtn = mkTogBtn("BIAS", tx.micBias());
-        connect(biasBtn, &QPushButton::toggled, this, [this](bool on) {
-            m_model->transmitModel().setMicBias(on);
-        });
+        // ANAN fork build 1090 (operator, 17.12: "remove that extra button
+        // from Audio"): mic bias here is the Flex radio's command; an ANAN
+        // takes it from "Mic bias" on its model page (the boards with the
+        // Orion microphone connector), so the row is shown for Flex only.
+        const bool flexBias = m_model && m_model->usesFlexCommandPlane();
+        QPushButton* biasBtn = nullptr;
+        if (flexBias) {
+            biasBtn = mkTogBtn("BIAS", tx.micBias());
+            connect(biasBtn, &QPushButton::toggled, this, [this](bool on) {
+                m_model->transmitModel().setMicBias(on);
+            });
+        }
         auto* boostBtn = mkTogBtn("+20dB", tx.micBoost());
         connect(boostBtn, &QPushButton::toggled, this, [this](bool on) {
             m_model->transmitModel().setMicBoost(on);
@@ -2811,9 +2819,11 @@ QWidget* RadioSetupDialog::buildPhoneCwTab()
             m_model->requestRadioSetup({SetupField::MeterDuringReceive, on});
         });
 
-        addMicRow(0, "Mic Bias Voltage:", biasBtn);
-        addMicRow(1, "Mic +20 dB Boost:", boostBtn);
-        addMicRow(2, "Level Meter During Receive:", metBtn);
+        int micRow = 0;
+        if (biasBtn)
+            addMicRow(micRow++, "Mic Bias Voltage:", biasBtn);
+        addMicRow(micRow++, "Mic +20 dB Boost:", boostBtn);
+        addMicRow(micRow++, "Level Meter During Receive:", metBtn);
 
         vbox->addWidget(group);
     }
