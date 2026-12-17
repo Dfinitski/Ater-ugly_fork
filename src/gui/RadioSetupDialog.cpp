@@ -1573,7 +1573,15 @@ bool RadioSetupDialog::isCapabilityPageAvailable(const QTreeWidgetItem* item) co
 
 bool RadioSetupDialog::isGpsSetupAvailable() const
 {
-    return m_model && (!m_model->isConnected() || m_model->hasGpsSetupHardware());
+    // ANAN fork build 1092 (operator, 17.12: "the GPS menu can go entirely,
+    // there is nothing to control"): only a connected radio with GPS
+    // hardware (a Flex with the GPSDO option) shows the page; with nothing
+    // connected the presumed radio is an openHPSDR one, which has none.
+    if (!m_model)
+        return false;
+    if (m_model->isConnected())
+        return m_model->hasGpsSetupHardware();
+    return m_model->uiCapabilities().family == QLatin1String("flex");
 }
 
 bool RadioSetupDialog::isGpsPage(const QTreeWidgetItem* item) const
