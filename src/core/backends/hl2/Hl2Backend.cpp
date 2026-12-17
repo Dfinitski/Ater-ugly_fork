@@ -995,6 +995,7 @@ Hl2Backend::Hl2Backend(QObject* parent)
     connect(m_fdvTimer, &QTimer::timeout, this, [this] { fdvTick(); });
     m_fdvTimer->start();
     m_txDsp = new Hl2TxDsp(nullptr);
+    pushTxCompressor();   // build 1089: the push applyCodecProcessor() above could not make
     // One receiver's state exists from construction so mode, passband and AGC
     // pushed before connect are kept; DSP chains are built in connectRadio()
     // once the receiver count is known. buildReceivers() keeps the state.
@@ -10462,6 +10463,15 @@ void Hl2Backend::pushTxCompressor()
     // Build 391: nor for the FTX mode (constant-envelope tones, full scale).
     const bool on = !m_ananTestTone && m_fdvTxBandKey < 0 && m_ftxDdc < 0;
     const double gain = m_codecProcOn ? kGainDb[std::clamp(m_codecProcLevel, 0, 2)] : 10.0;
+    // ANAN fork build 1089 (a user: "every start the SSB power is gone until
+    // COMP is pressed once"). The constructor's applyCodecProcessor(false, 0)
+    // came here before m_txDsp existed: the cache below took "on, 10 dB" as
+    // sent, nothing was sent, and every later push with the same values was
+    // skipped -- TXA's compressor and leveler stayed off (some 10..20 dB less
+    // speech level) until COMP changed the gain. Nothing to send to: the
+    // cache is not touched; the constructor pushes once m_txDsp exists.
+    if (!m_txDsp)
+        return;
     if (on == m_txCompPushedOn && gain == m_txCompPushedGain)
         return;
     m_txCompPushedOn = on;
