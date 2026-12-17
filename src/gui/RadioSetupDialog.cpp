@@ -1597,14 +1597,13 @@ void RadioSetupDialog::updateRadioCapabilityVisibility()
     if (m_multiFlexInfoField) {
         m_multiFlexInfoField->setVisible(!connected || caps.hasMultiClientSessions);
     }
+    // ANAN fork build 1091: hidden, not dimmed -- a greyed "Remote On" /
+    // "Reboot" read as something this radio has.
     if (m_remoteOnInfoField) {
-        applyCapabilitySurfaceAvailability(
-            m_remoteOnInfoField, connected, caps.hasRemoteOnControl,
-            tr("Not supported by this radio"));
+        m_remoteOnInfoField->setVisible(caps.hasRemoteOnControl);
     }
     if (m_rebootInfoField) {
-        applyCapabilitySurfaceAvailability(m_rebootInfoField, connected, caps.canReboot,
-            tr("Not supported by this radio"));
+        m_rebootInfoField->setVisible(caps.canReboot);
     }
     if (m_licenseInfoGroup) {
         applyCapabilityClusterVisibility(m_licenseInfoGroup, connected, caps.hasLicenseInfo);
@@ -1775,10 +1774,15 @@ QWidget* RadioSetupDialog::buildRadioTab()
         // A copyable status field like Serial:/HW Version: (selectable, with a
         // CopyValueButton), not a toggle-styled box, which read as pressable
         // (#5507).
-        grid->addWidget(makeCopyableInfoField(QStringLiteral("Region"),
-                                              QStringLiteral("Region:"),
-                                              m_regionLabel, kInfoRightLabelWidth),
-                        0, 1);
+        // ANAN fork build 1091 (operator, 17.12: "check the radio menu for
+        // Flex leftovers that mislead"): Region and Options are Flex radio
+        // facts (always "--" on an openHPSDR radio), shown for Flex only.
+        const bool flexRadio = m_model->uiCapabilities().family == QLatin1String("flex");
+        QWidget* regionField = makeCopyableInfoField(QStringLiteral("Region"),
+                                                     QStringLiteral("Region:"),
+                                                     m_regionLabel, kInfoRightLabelWidth);
+        regionField->setVisible(flexRadio);
+        grid->addWidget(regionField, 0, 1);
 
         m_hwVersionLabel = makeValueLabel(prefixedVersion(m_model->version()));
         grid->addWidget(makeCopyableInfoField(QStringLiteral("HW Version"),
@@ -1796,10 +1800,11 @@ QWidget* RadioSetupDialog::buildRadioTab()
         grid->addWidget(m_remoteOnInfoField, 1, 1);
 
         m_optionsLabel = makeValueLabel(radioOptionsText(m_model));
-        grid->addWidget(makeCopyableInfoField(QStringLiteral("Options"),
-                                              QStringLiteral("Options:"),
-                                              m_optionsLabel),
-                        2, 0);
+        QWidget* optionsField = makeCopyableInfoField(QStringLiteral("Options"),
+                                                      QStringLiteral("Options:"),
+                                                      m_optionsLabel);
+        optionsField->setVisible(flexRadio);   // build 1091
+        grid->addWidget(optionsField, 2, 0);
 
         // FlexControl support is a status, not a setting: it shows whether
         // AetherSDR currently holds control via the FlexRadio API, tracking
@@ -2028,9 +2033,11 @@ QWidget* RadioSetupDialog::buildRadioTab()
         stationEdit->setCursorPosition(0);
         stationEdit->setToolTip("Identifies this client to other Multi-Flex stations.\n"
                                 "Defaults to OS hostname if empty.");
-        grid->addWidget(makeInfoField(QStringLiteral("Station Name:"), stationEdit,
-                                      kInfoRightLabelWidth),
-                        1, 1);
+        // Build 1091: Multi-Flex only (the other stations of one Flex radio).
+        QWidget* stationField = makeInfoField(QStringLiteral("Station Name:"), stationEdit,
+                                              kInfoRightLabelWidth);
+        stationField->setVisible(m_model->uiCapabilities().hasMultiClientSessions);
+        grid->addWidget(stationField, 1, 1);
         connect(stationEdit, &QLineEdit::editingFinished, this, [this, stationEdit] {
             m_model->requestRadioSetup({SetupField::ClientStation, stationEdit->text()});
         });
@@ -2540,8 +2547,14 @@ QWidget* RadioSetupDialog::buildNetworkTab()
         vbox->addWidget(group);
     }
 
-    // DHCP / Static IP group
-    vbox->addWidget(buildIpConfigGroup());
+    // DHCP / Static IP group. ANAN fork build 1091: only for a radio whose
+    // IP configuration can be changed from here (a Flex); greyed out it read
+    // as a setting of this radio.
+    {
+        QGroupBox* ipGroup = buildIpConfigGroup();
+        ipGroup->setVisible(m_model->uiCapabilities().hasClientNetworkConfig);
+        vbox->addWidget(ipGroup);
+    }
 
     vbox->addStretch(1);
     return page;

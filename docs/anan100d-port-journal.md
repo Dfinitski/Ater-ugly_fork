@@ -18448,6 +18448,20 @@ BIAS микрофона (вопрос пользователя о товарищ
 
 Ошибок не найдено; кнопка «+20dB» на странице Audio на ANAN тоже команда Flex (настоящая — «Mic +20 dB» на странице модели), не трогалась.
 
+### Сборка 1091 — Radio Setup без остатков Flex; «Mic bias» после подключения (17.12)
+
+Оператор, 17.12: «проверь все кнопки и настройки в меню радио, может где-то ещё есть незадействованные от Флекса, которые будут вводить в заблуждение пользователей».
+
+**Поправка к 1090.** Кнопка BIAS, убранная в 1090, — на странице «Phone & CW» (`buildPhoneCwTab`), а эта страница для ANAN не регистрируется вовсе (ANAN-100D port, 31.10). Пользователи её не видели; правка 1090 безвредна, но ничего не меняла. Значит, у товарища — флажок «Mic bias» на странице модели.
+
+**Найдено по «Mic bias»** (`Hl2Backend`, linkUp): при подключении параметры модели (mic bias / PTT / tip / XLR, ADC на TX) уходят в радио для платы, которую вернул одноадресный запрос в `connectRadio()`. Если он не ответил, или плата из первого пакета сессии другая, или протокол сменился (P1 / P2 — каждый раз при первом запуске для радио Protocol 1), модель уточняется уже в linkUp (`resolveAnanModel()`), но `pushAnanModelOptions()` там не вызывался — для радио с микрофоном Orion бит bias не уходил, пока флажок не щёлкнут. Теперь в обоих местах linkUp после `resolveAnanModel()` — `pushAnanModelOptions()`.
+
+**Просмотрены страницы, видимые для ANAN:** Radio, Network, Calibration, страница модели, Audio, Transmit, Receive, Filters, Antennas, Transverters, Peripherals, Serial & Controllers, Appearance & Behavior, QRZ. Большая часть Flex уже скрыта раньше (Phone & CW, GPS, APD, SmartLink, «Radio Audio Outputs», «Connection», сжатие аудио, MTU, Private IP, FlexControl, multiFLEX, License Info, сетевая идентичность). Осталось и убрано (`RadioSetupDialog.cpp`):
+- Radio: «Region» и «Options» — данные радио Flex (на ANAN всегда «—»), только для Flex; «Station Name» (Multi-Flex) — только при `hasMultiClientSessions`; «Remote On» и «Reboot» — были серыми «Not supported by this radio», теперь скрыты;
+- Network: «IP Configuration» (DHCP / Static) — только когда IP радио можно менять отсюда (`hasClientNetworkConfig`, Flex); было серым.
+
+Оставлено: Peripherals (усилители, тюнеры, Antenna Genius — внешние устройства самой программы), Serial & Controllers (CAT, ручки — сторона ПК), Advanced на Network (мост автоматизации MCP — программа).
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

@@ -1375,6 +1375,12 @@ Hl2Backend::Hl2Backend(QObject* parent)
                 m_ananBoardId = static_cast<std::uint8_t>(reported);
                 QTimer::singleShot(0, this, [this] {
                     resolveAnanModel();
+                    // ANAN fork build 1091: the model's mic / ADC options
+                    // (mic bias, PTT, XLR, ADC on TX) follow the model -- they
+                    // were sent at connect for the board the unicast probe
+                    // reported (or none), so a radio known only here lost its
+                    // "Mic bias" until the box was clicked again.
+                    pushAnanModelOptions();
                     emit capabilitiesChanged();
                 });
             }
@@ -1388,6 +1394,7 @@ Hl2Backend::Hl2Backend(QObject* parent)
             if (p1 != was)
                 QTimer::singleShot(0, this, [this] {
                     resolveAnanModel();   // build 267: a forced model must suit the protocol
+                    pushAnanModelOptions();   // build 1091
                     emit capabilitiesChanged();
                 });
         }
