@@ -40,6 +40,8 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QDesktopServices>
+#include <QScreen>   // build 1084
+#include <QUrl>
 #include <QClipboard>
 #include <QApplication>
 #include <QTimer>
@@ -54,6 +56,7 @@
 #include <QNetworkReply>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <algorithm>
 #include <utility>
 #include "core/VersionNumber.h"
 #include "core/ThemeManager.h"
@@ -316,6 +319,9 @@ TitleBar::TitleBar(QWidget* parent)
     // ── 2. Brand ────────────────────────────────────────────────────────────
     m_brand = new BrandMark(this);
     markDragHandle(m_brand);
+    // Build 1084: a click opens the GitHub page question; a drag still
+    // moves the window.
+    m_brand->setToolTip(tr("Click: the program's page on GitHub. Drag: move the window."));
     m_hbox->addWidget(m_brand);
 
     // Hidden until UpdateChecker finds a newer release (RFC #5304).
@@ -1129,6 +1135,7 @@ bool TitleBar::continueWindowMove(QMouseEvent* ev)
         const QPoint d = ev->globalPosition().toPoint() - m_windowMovePressGlobal;
         if (d.manhattanLength() >= QApplication::startDragDistance()) {
             m_windowMoveSystemPending = false;
+            m_brandPressPending = false;   // build 1084: a drag, not a click
             releaseMouse();
             QWindow* handle = window() ? window()->windowHandle() : nullptr;
             if (handle && handle->startSystemMove()) {
@@ -1163,6 +1170,14 @@ bool TitleBar::finishWindowMove(QMouseEvent* ev)
 
     const bool wasManual = !m_windowMoveUsesSystem;
     const bool wasPending = m_windowMoveSystemPending;   // build 463: a click, no move
+    // Build 1084: a click on the logo / wordmark -- the GitHub page question.
+    if (m_brandPressPending) {
+        m_brandPressPending = false;
+        if (ev && ev->button() == Qt::LeftButton
+            && (ev->globalPosition().toPoint() - m_brandPressGlobal).manhattanLength()
+                   < QApplication::startDragDistance())
+            QTimer::singleShot(0, this, [this]() { showBrandLinkPopup(); });
+    }
     m_windowMoveActive = false;
     m_windowMoveUsesSystem = false;
     m_windowMoveSystemPending = false;
@@ -1171,6 +1186,77 @@ bool TitleBar::finishWindowMove(QMouseEvent* ev)
     if (ev)
         ev->accept();
     return true;
+}
+
+// ANAN fork build 1084 (operator, 16.12: "a click on the logo and the word
+// Aether opens a small confirmation: open the GitHub page in your browser?
+// -- and opens the repository's front page; a click outside closes it with
+// no consequences"). A Qt::Popup: a click outside or Esc closes it.
+void TitleBar::showBrandLinkPopup()
+{
+    if (m_brandPopup) {
+        m_brandPopup->close();
+        return;
+    }
+    static const QString kRepoUrl = QStringLiteral("https://github.com/Dfinitski/Ater-ugly_fork");
+    auto* popup = new QWidget(this, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setAttribute(Qt::WA_TranslucentBackground, true);
+    popup->setAccessibleName(tr("Open the GitHub page"));
+    m_brandPopup = popup;
+
+    auto* outer = new QVBoxLayout(popup);
+    outer->setContentsMargins(0, 0, 0, 0);
+    auto* panel = new QWidget(popup);
+    panel->setObjectName(QStringLiteral("brandLinkPanel"));
+    ThemeManager::instance().applyStyleSheet(
+        panel,
+        QStringLiteral(
+            "#brandLinkPanel { background: {{color.background.1}};"
+            " border: 1px solid {{color.border.strong}}; border-radius: 10px; }"
+            "QLabel { background: transparent; color: {{color.text.primary}}; }"
+            "QLabel#brandLinkUrl { color: {{color.text.secondary}}; font-size: 11px; }"
+            "QPushButton { background: {{color.background.2}}; color: {{color.text.primary}};"
+            " border: 1px solid {{color.border.strong}}; border-radius: 4px; padding: 4px 14px; }"
+            "QPushButton:hover { border-color: {{color.border.accent}}; }"
+            "QPushButton:default { border-color: {{color.border.accent}}; }"));
+    outer->addWidget(panel);
+
+    auto* box = new QVBoxLayout(panel);
+    box->setContentsMargins(14, 12, 14, 12);
+    box->setSpacing(8);
+    auto* question = new QLabel(tr("Open the program's page on GitHub in your browser?"), panel);
+    box->addWidget(question);
+    auto* url = new QLabel(kRepoUrl, panel);
+    url->setObjectName(QStringLiteral("brandLinkUrl"));
+    box->addWidget(url);
+    auto* row = new QHBoxLayout;
+    row->addStretch(1);
+    auto* cancel = new QPushButton(tr("Cancel"), panel);
+    auto* open = new QPushButton(tr("Open"), panel);
+    open->setDefault(true);
+    row->addWidget(cancel);
+    row->addWidget(open);
+    box->addLayout(row);
+
+    connect(cancel, &QPushButton::clicked, popup, &QWidget::close);
+    connect(open, &QPushButton::clicked, popup, [popup]() {
+        qInfo().noquote() << "Title bar: opening" << kRepoUrl << "in the browser";
+        QDesktopServices::openUrl(QUrl(kRepoUrl));
+        popup->close();
+    });
+
+    popup->adjustSize();
+    QPoint at = m_brand ? m_brand->mapToGlobal(QPoint(0, m_brand->height() + 4))
+                        : mapToGlobal(QPoint(8, height()));
+    if (QScreen* scr = window() && window()->windowHandle() ? window()->windowHandle()->screen() : nullptr) {
+        const QRect avail = scr->availableGeometry();
+        at.setX(std::clamp(at.x(), avail.left(), std::max(avail.left(), avail.right() - popup->width())));
+        at.setY(std::clamp(at.y(), avail.top(), std::max(avail.top(), avail.bottom() - popup->height())));
+    }
+    popup->move(at);
+    popup->show();
+    open->setFocus(Qt::PopupFocusReason);
 }
 
 void TitleBar::handleTitleDoubleClick(QMouseEvent* ev)
@@ -1381,6 +1467,11 @@ void TitleBar::updateMaximizeIcon()
 
 void TitleBar::mousePressEvent(QMouseEvent* ev)
 {
+    // Build 1084: a press on the logo / wordmark (it ignores presses, so they
+    // come up here) -- a click if released without a drag (finishWindowMove).
+    m_brandPressPending = ev->button() == Qt::LeftButton && m_brand && m_brand->isVisible()
+        && m_brand->geometry().contains(ev->position().toPoint());
+    m_brandPressGlobal = ev->globalPosition().toPoint();
     // Bare title-bar gaps arrive here; non-interactive child widgets are
     // tagged in markDragHandle() and routed through eventFilter().
     // ANAN-100D port: not right of the volume-target pill (see

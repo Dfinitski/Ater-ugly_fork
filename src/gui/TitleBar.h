@@ -201,6 +201,12 @@ private:
     bool         m_windowMoveSystemPending{false};
     QPoint       m_windowMovePressGlobal;
     QPoint       m_windowMoveStartPos;
+    // ANAN fork build 1084: a click (no drag) on the logo / "AetherSDR" asks
+    // whether to open the program's GitHub page (showBrandLinkPopup).
+    bool         m_brandPressPending{false};
+    QPoint       m_brandPressGlobal;
+    QPointer<QWidget> m_brandPopup;
+    void showBrandLinkPopup();
     void updateChromeLayout();
     bool m_updatingChromeLayout{false};
     void handleTitleDoubleClick(QMouseEvent* ev);
