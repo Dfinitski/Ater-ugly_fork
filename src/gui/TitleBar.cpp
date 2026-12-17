@@ -321,6 +321,8 @@ TitleBar::TitleBar(QWidget* parent)
     markDragHandle(m_brand);
     // Build 1084: a click opens the GitHub page question; a drag still
     // moves the window. Build 1085 (operator): no tooltip -- it got in the way.
+    // Build 1087 (operator): the pointing hand, as on the buttons next to it.
+    m_brand->setCursor(Qt::PointingHandCursor);
     m_hbox->addWidget(m_brand);
 
     // Hidden until UpdateChecker finds a newer release (RFC #5304).
@@ -1190,17 +1192,42 @@ bool TitleBar::finishWindowMove(QMouseEvent* ev)
 // ANAN fork build 1084 (operator, 16.12: "a click on the logo and the word
 // Aether opens a small confirmation: open the GitHub page in your browser?
 // -- and opens the repository's front page; a click outside closes it with
-// no consequences"). A Qt::Popup: a click outside or Esc closes it.
+// no consequences"). Build 1087 (operator): the question alone -- no link,
+// no buttons; a click on the small window opens the page. A Qt::Popup: a
+// click outside or Esc closes it.
+namespace {
+class BrandLinkPopup : public QWidget {
+public:
+    explicit BrandLinkPopup(QWidget* parent)
+        : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setCursor(Qt::PointingHandCursor);
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* ev) override
+    {
+        if (ev->button() == Qt::LeftButton && rect().contains(ev->position().toPoint())) {
+            static const QString kRepoUrl = QStringLiteral("https://github.com/Dfinitski/Ater-ugly_fork");
+            qInfo().noquote() << "Title bar: opening" << kRepoUrl << "in the browser";
+            QDesktopServices::openUrl(QUrl(kRepoUrl));
+            close();
+            return;
+        }
+        QWidget::mousePressEvent(ev);   // outside: Qt closes the popup
+    }
+};
+}  // namespace
+
 void TitleBar::showBrandLinkPopup()
 {
     if (m_brandPopup) {
         m_brandPopup->close();
         return;
     }
-    static const QString kRepoUrl = QStringLiteral("https://github.com/Dfinitski/Ater-ugly_fork");
-    auto* popup = new QWidget(this, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-    popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->setAttribute(Qt::WA_TranslucentBackground, true);
+    auto* popup = new BrandLinkPopup(this);
     popup->setAccessibleName(tr("Open the GitHub page"));
     m_brandPopup = popup;
 
@@ -1212,38 +1239,13 @@ void TitleBar::showBrandLinkPopup()
         panel,
         QStringLiteral(
             "#brandLinkPanel { background: {{color.background.1}};"
-            " border: 1px solid {{color.border.strong}}; border-radius: 10px; }"
-            "QLabel { background: transparent; color: {{color.text.primary}}; }"
-            "QLabel#brandLinkUrl { color: {{color.text.secondary}}; font-size: 11px; }"
-            "QPushButton { background: {{color.background.2}}; color: {{color.text.primary}};"
-            " border: 1px solid {{color.border.strong}}; border-radius: 4px; padding: 4px 14px; }"
-            "QPushButton:hover { border-color: {{color.border.accent}}; }"
-            "QPushButton:default { border-color: {{color.border.accent}}; }"));
+            " border: 1px solid {{color.border.strong}}; border-radius: 8px; }"
+            "#brandLinkPanel:hover { border-color: {{color.border.accent}}; }"
+            "QLabel { background: transparent; color: {{color.text.primary}}; }"));
     outer->addWidget(panel);
-
     auto* box = new QVBoxLayout(panel);
-    box->setContentsMargins(14, 12, 14, 12);
-    box->setSpacing(8);
-    auto* question = new QLabel(tr("Open the program's page on GitHub in your browser?"), panel);
-    box->addWidget(question);
-    auto* url = new QLabel(kRepoUrl, panel);
-    url->setObjectName(QStringLiteral("brandLinkUrl"));
-    box->addWidget(url);
-    auto* row = new QHBoxLayout;
-    row->addStretch(1);
-    auto* cancel = new QPushButton(tr("Cancel"), panel);
-    auto* open = new QPushButton(tr("Open"), panel);
-    open->setDefault(true);
-    row->addWidget(cancel);
-    row->addWidget(open);
-    box->addLayout(row);
-
-    connect(cancel, &QPushButton::clicked, popup, &QWidget::close);
-    connect(open, &QPushButton::clicked, popup, [popup]() {
-        qInfo().noquote() << "Title bar: opening" << kRepoUrl << "in the browser";
-        QDesktopServices::openUrl(QUrl(kRepoUrl));
-        popup->close();
-    });
+    box->setContentsMargins(12, 8, 12, 8);
+    box->addWidget(new QLabel(tr("Open the program's page on GitHub in your browser?"), panel));
 
     popup->adjustSize();
     QPoint at = m_brand ? m_brand->mapToGlobal(QPoint(0, m_brand->height() + 4))
@@ -1255,7 +1257,6 @@ void TitleBar::showBrandLinkPopup()
     }
     popup->move(at);
     popup->show();
-    open->setFocus(Qt::PopupFocusReason);
 }
 
 void TitleBar::handleTitleDoubleClick(QMouseEvent* ev)
