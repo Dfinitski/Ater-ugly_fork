@@ -188,6 +188,10 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
             + int(std::ceil(2 * m_log->document()->documentMargin()));
         m_log->setFixedHeight(QFontMetrics(m_log->font()).lineSpacing() * 6 + frame);
     }
+    // Build 1094 (operator, 17.12: "the window is that tall because of a
+    // useless empty element at the bottom -- remove it"): the log is shown
+    // only once it has something to say (the "Count 4000 packets" results).
+    m_log->setVisible(false);
     top->addWidget(m_log);
 
     connect(m_reset, &QPushButton::clicked, this, &HwDiagDialog::resetCounters);
@@ -239,6 +243,10 @@ void HwDiagDialog::fitHeightToContent()
 void HwDiagDialog::logLine(const QString& t)
 {
     m_log->appendPlainText(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss ")) + t);
+    if (m_log->isHidden()) {   // build 1094: shown with its first line
+        m_log->setVisible(true);
+        QTimer::singleShot(0, this, &HwDiagDialog::fitHeightToContent);
+    }
 }
 
 void HwDiagDialog::resetCounters()
