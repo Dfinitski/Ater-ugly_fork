@@ -102,6 +102,29 @@ constexpr CounterDef kDefs[] = {
     {51, 1, 2}, {52, 1, 2},                                        // codec
 };
 
+// Build 1086 (operator, 16.12: the rest of a line must not jump while a
+// number changes): `text` right-aligned in a field of `width` characters of
+// the fixed-pitch font.
+QString fixedField(const QString& text, int width, bool bold = false)
+{
+    QString padded = text.rightJustified(width, QLatin1Char(' '));
+    padded.replace(QLatin1Char(' '), QStringLiteral("&nbsp;"));
+    const QString family = QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    return QStringLiteral("<span style=\"font-family:'%1'\">%2%3%4</span>")
+        .arg(family, bold ? QStringLiteral("<b>") : QString(), padded,
+             bold ? QStringLiteral("</b>") : QString());
+}
+
+QString signedText(int v)
+{
+    return (v > 0 ? QStringLiteral("+") : QString()) + QString::number(v);
+}
+
+QString signedText(double v, int decimals)
+{
+    return (v > 0.0 ? QStringLiteral("+") : QString()) + QString::number(v, 'f', decimals);
+}
+
 QString cnt(unsigned long long v)
 {
     return v ? QStringLiteral("<span style='color:%1'><b>%2</b></span>").arg(kRed).arg(v)
@@ -226,11 +249,10 @@ void HwDiagDialog::tick()
         else if (!fresh)
             m_adcHead->setText(tr("<span style='color:%1'>No data</span> -- the last packet came %2 s ago.")
                                    .arg(kAmber).arg(a.ageMs / 1000));
-        else
-            m_adcHead->setText(tr("Packets %1, sequence %2, last %3 ms ago &nbsp;|&nbsp; ADC1 0x%4, ADC2 0x%5")
-                                   .arg(a.count).arg(a.seq).arg(a.ageMs)
-                                   .arg(a.mask[0], 4, 16, QLatin1Char('0'))
-                                   .arg(a.mask[1], 4, 16, QLatin1Char('0')));
+        // Build 1086 (operator, 16.12): no counters line -- the line is
+        // shown only to say "No data".
+        if (m_adcHead->isHidden() != fresh)
+            m_adcHead->setHidden(fresh);
     }
     if (!t) {
         m_head->setText(tr("<b>Radio not connected.</b>"));
@@ -280,15 +302,11 @@ void HwDiagDialog::tick()
     if (!s.valid) {
         m_head->setText(tr("<span style='color:%1'>No status from the radio yet.</span>").arg(kAmber));
     } else {
-        const bool fresh = s.ageMs >= 0 && s.ageMs < 1000;
-        m_head->setText(tr("Radio status: layout <b>v%1</b>%2, packets %3, last %4 &nbsp;|&nbsp; %5")
+        // Build 1086 (operator, 16.12): nothing after the packet count.
+        m_head->setText(tr("Radio status: layout <b>v%1</b>%2, packets %3")
                             .arg(layout)
                             .arg(layout == 0 ? tr(" (firmware without diagnostics)") : QString())
-                            .arg(s.count)
-                            .arg(fresh ? tr("%1 ms ago").arg(s.ageMs)
-                                       : tr("<span style='color:%1'>%2 s ago -- the radio sends no status</span>")
-                                             .arg(kAmber).arg(s.ageMs / 1000))
-                            .arg(s.mox ? tr("<b>transmitting</b>, drive %1 of 255").arg(s.drive) : tr("receiving")));
+                            .arg(s.count));
     }
 
     // Ethernet.
@@ -379,11 +397,13 @@ void HwDiagDialog::tick()
         };
         m_buf->setText(tr("Transmitter: %1, level <b>%2</b> of 8192 (last 5 s %3; normal 6000..6200)<br>"
                           "&nbsp;&nbsp;underflows %4, samples dropped (full) %5<br>"
-                          "Speaker: %6, level <b>%7</b> of 2048 (last 5 s %8; normal 700..1100)<br>"
+                          "Speaker: %6, level %7 of 2048 (last 5 s %8; normal 700..1100)<br>"
                           "&nbsp;&nbsp;fades %9, reads from empty %10, samples dropped %11")
                            .arg(txRun ? tr("running") : tr("stopped")).arg(txLvl).arg(range(m_txLevels))
                            .arg(cnt(d(kTxEmpty))).arg(cnt(d(kTxOverflow)))
-                           .arg(spkRun ? tr("playing") : tr("stopped")).arg(spkLvl).arg(range(m_spkLevels))
+                           .arg(spkRun ? tr("playing") : tr("stopped"))
+                           .arg(fixedField(QString::number(spkLvl), 4, true))   // build 1086
+                           .arg(range(m_spkLevels))
                            .arg(cnt(d(kSpkFades))).arg(cnt(d(kSpkEmptyReads))).arg(cnt(d(kSpkOverflow))));
     }
 
@@ -429,26 +449,34 @@ void HwDiagDialog::tick()
             ? tr("<span style='color:%1'><b>no signal</b></span> at the 10 MHz input").arg(kAmber)
             : state == 0 ? tr("<span style='color:%1'><b>locked</b></span>").arg(kGreen)
                          : tr("<span style='color:%1'><b>NOT locked</b></span>").arg(kRed);
+        // Build 1086: every number in a fixed, right-aligned field.
         const QString reading = state < 0
-            ? tr("%1 (no signal code)").arg(v)
-            : tr("<b>%1%2 Hz</b> at 10 MHz = %1%3 ppm").arg(v > 0 ? QStringLiteral("+") : QString())
-                  .arg(v).arg(v * 0.1, 0, 'f', 1);
+            ? tr("%1 (no signal code)").arg(fixedField(QString::number(v), 6))
+            : tr("%1 <b>Hz</b> at 10 MHz = %2 ppm")
+                  .arg(fixedField(signedText(v), 6, true))
+                  .arg(fixedField(signedText(v * 0.1, 1), 7));
         const QString range = nSig
-            ? tr("%1..%2 Hz (%3 of %4 readings with a signal)").arg(lo).arg(hi).arg(nSig).arg(m_ref10M.size())
-            : tr("-- (no signal in all %1 readings)").arg(m_ref10M.size());
+            ? tr("%1..%2 Hz (%3 of %4 readings with a signal)")
+                  .arg(fixedField(QString::number(lo), 6)).arg(fixedField(QString::number(hi), 6))
+                  .arg(fixedField(QString::number(nSig), 3))
+                  .arg(fixedField(QString::number(m_ref10M.size()), 3))
+            : tr("-- (no signal in all %1 readings)")
+                  .arg(fixedField(QString::number(m_ref10M.size()), 3));
         // The 122.88 MHz clock against the reference: v Hz at 10 MHz is
         // 12.288 v Hz at 122.88 MHz.
         const QString clock = state < 0
             ? tr("runs on the radio's own oscillator (nothing to compare it with)")
             : state == 0 ? tr("follows the 10 MHz reference")
-                         : tr("%1%2 Hz from the reference (%1%3 ppm)")
-                               .arg(v > 0 ? QStringLiteral("+") : QString())
-                               .arg(v * 12.288, 0, 'f', 1).arg(v * 0.1, 0, 'f', 1);
+                         : tr("%1 Hz from the reference (%2 ppm)")
+                               .arg(fixedField(signedText(v * 12.288, 1), 9))
+                               .arg(fixedField(signedText(v * 0.1, 1), 7));
         m_ref->setText(tr("State: %1 &nbsp;(for %2 s; %3 changes since this window opened)<br>"
                           "Reading (bytes 28-29): %4<br>"
                           "Last 5 s: %5<br>"
                           "122.88 MHz clock: %6")
-                           .arg(status).arg((now - m_refSinceMs) / 1000).arg(m_refChanges)
+                           .arg(status)
+                           .arg(fixedField(QString::number((now - m_refSinceMs) / 1000), 6))
+                           .arg(fixedField(QString::number(m_refChanges), 4))
                            .arg(reading).arg(range).arg(clock));
     }
 
