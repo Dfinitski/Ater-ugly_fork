@@ -20,6 +20,7 @@
 #include <array>
 #include <deque>
 
+class QGroupBox;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -28,6 +29,7 @@ class QTimer;
 namespace AetherSDR {
 
 class RadioModel;
+class AdcLineLeds;   // build 1080, HwDiagDialog.cpp
 
 class HwDiagDialog : public PersistentDialog {
     Q_OBJECT
@@ -62,6 +64,11 @@ private:
     QPushButton* m_count = nullptr;
     QPlainTextEdit* m_log = nullptr;
     QTimer* m_timer = nullptr;
+    // Build 1080 (Odyssey-3 only): the ADC data line activity, from the
+    // firmware 2.2 ANP diagnostics packet (port 1050) -- 2 x 16 LEDs.
+    QGroupBox* m_adcBox = nullptr;
+    QLabel* m_adcHead = nullptr;
+    AdcLineLeds* m_adcLeds = nullptr;
 
     bool m_have = false;
     unsigned long long m_lastCount = 0;   // status packets (a new session restarts it)

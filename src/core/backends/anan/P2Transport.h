@@ -292,6 +292,19 @@ public:
         int drive = 0;               // TX drive level sent (0..255)
     };
     StatusSnapshot statusSnapshot() const;
+    // ANAN fork build 1080: Odyssey-3 firmware 2.2 ANP, the ADC diagnostics
+    // packet -- UDP from the radio's port 1050 (1024 + 26), 32 bytes, every
+    // 100 ms while run = 1: 0-3 sequence (BE, cleared when the radio stops),
+    // 4 format = 1 (else not parsed), 6-7 / 8-9 the ADC1 / ADC2 data line
+    // activity masks D15..D0 (BE). Older firmware does not send it. Any thread.
+    struct AdcLinesSnapshot {
+        bool valid = false;          // a packet arrived this session
+        quint32 seq = 0;
+        std::array<quint16, 2> mask{};   // ADC1, ADC2
+        quint64 count = 0;           // packets this session
+        qint64 ageMs = -1;           // since the last one
+    };
+    AdcLinesSnapshot adcLinesSnapshot() const;
     // ANAN-100D port: PureSignal. enabled: the Alex PS bits, and while MOX
     // DDC0 = feedback (ADC0) / DDC1 = TX DAC at 192 ksps on the transmit
     // frequency; feedbackSource 0 internal coupler, 1 EXT1, 2 RX bypass;
@@ -480,6 +493,7 @@ private:
     void publishLinkCounters();
     void diagTick();
     void handleStatus(std::span<const std::uint8_t> bytes);
+    void handleAdcLines(std::span<const std::uint8_t> bytes);   // build 1080, port 1050
     // Odyssey firmware buffer status (High Priority status bytes 32..47,
     // layout version byte 47 = 1; 0 = older firmware without it).
     void handleBufferStatus(std::span<const std::uint8_t> b);
@@ -520,6 +534,10 @@ private:
     int m_ref10MState = -2;   // logged state: -1 no input, 0 locked, 1 not locked
     std::atomic<quint64> m_ducSentTotal{0};
     mutable std::mutex m_statusSnapMutex;
+    // Build 1080: the last ADC diagnostics packet (port 1050).
+    mutable std::mutex m_adcLinesMutex;
+    AdcLinesSnapshot m_adcLines;
+    qint64 m_adcLinesMs = 0;
     std::array<std::uint8_t, 60> m_statusSnap{};
     bool m_statusSnapValid = false;
     qint64 m_statusSnapMs = 0;

@@ -1487,6 +1487,11 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
         }
         if (senderPort == 1025 && bytes.size() == kHighPriorityStatusBytes)
             handleStatus(bytes);
+        // Build 1080: Odyssey-3 2.2 ANP ADC diagnostics, port 1050, 32 bytes.
+        if (senderPort == 1050 && bytes.size() == 32) {
+            handleAdcLines(bytes);
+            return;
+        }
         if ((senderPort == kWidebandBasePort || senderPort == kWidebandBasePort + 1)
             && bytes.size() == static_cast<std::size_t>(kWidebandPacketBytes)) {
             ++m_diagWbPkts[static_cast<std::size_t>(senderPort - kWidebandBasePort)];
@@ -2138,6 +2143,35 @@ void P2Transport::setPsFeedbackAdc(int adc)
     if (m_mox && m_psEnabled)
         sendDdcSpecific();
     sendHighPriority(true);
+}
+
+void P2Transport::handleAdcLines(std::span<const std::uint8_t> b)
+{
+    if (b.size() < 10 || b[4] != 1)
+        return;   // another format version: not parsed
+    std::lock_guard<std::mutex> lock(m_adcLinesMutex);
+    const bool first = !m_adcLines.valid;
+    m_adcLines.valid = true;
+    m_adcLines.seq = (quint32(b[0]) << 24) | (quint32(b[1]) << 16) | (quint32(b[2]) << 8) | quint32(b[3]);
+    m_adcLines.mask[0] = quint16((unsigned(b[6]) << 8) | b[7]);
+    m_adcLines.mask[1] = quint16((unsigned(b[8]) << 8) | b[9]);
+    ++m_adcLines.count;
+    m_adcLinesMs = steadyMs();
+    if (first)
+        qCInfo(lcAnanP2T).noquote()
+            << QStringLiteral("ANAN P2 transport: ADC diagnostics packets (port 1050) arrive: "
+                              "ADC1 lines %1, ADC2 lines %2")
+                   .arg(m_adcLines.mask[0], 4, 16, QLatin1Char('0'))
+                   .arg(m_adcLines.mask[1], 4, 16, QLatin1Char('0'));
+}
+
+P2Transport::AdcLinesSnapshot P2Transport::adcLinesSnapshot() const
+{
+    std::lock_guard<std::mutex> lock(m_adcLinesMutex);
+    AdcLinesSnapshot s = m_adcLines;
+    if (s.valid)
+        s.ageMs = steadyMs() - m_adcLinesMs;
+    return s;
 }
 
 P2Transport::StatusSnapshot P2Transport::statusSnapshot() const

@@ -9,6 +9,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTimer>
@@ -18,6 +19,69 @@
 #include <cmath>
 
 namespace AetherSDR {
+
+// Build 1080: two rows of 16 small LEDs, D15..D0 in groups of 8, for ADC1
+// and ADC2: green = the line toggled (bit 1), red = it did not (bit 0),
+// grey = no data.
+class AdcLineLeds : public QWidget {
+public:
+    explicit AdcLineLeds(QWidget* parent = nullptr) : QWidget(parent)
+    {
+        setFixedSize(kLeft + 16 * kStep + kGroupGap + 4, 2 * kRowH + 2);
+    }
+    void setMasks(bool have, quint16 adc1, quint16 adc2)
+    {
+        if (have == m_have && adc1 == m_mask[0] && adc2 == m_mask[1])
+            return;
+        m_have = have;
+        m_mask[0] = adc1;
+        m_mask[1] = adc2;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        QFont small = font();
+        small.setPixelSize(9);
+        QFont name = font();
+        name.setPixelSize(11);
+        name.setBold(true);
+        const QColor text = palette().color(QPalette::WindowText);
+        for (int adc = 0; adc < 2; ++adc) {
+            const int y0 = adc * kRowH;
+            p.setFont(name);
+            p.setPen(text);
+            p.drawText(QRect(0, y0 + 10, kLeft - 6, kLed + 4), Qt::AlignLeft | Qt::AlignVCenter,
+                       QStringLiteral("ADC%1").arg(adc + 1));
+            for (int i = 0; i < 16; ++i) {
+                const int bit = 15 - i;
+                const int x = kLeft + i * kStep + (i >= 8 ? kGroupGap : 0);
+                p.setFont(small);
+                p.setPen(text);
+                p.drawText(QRect(x - 3, y0, kStep, 10), Qt::AlignHCenter | Qt::AlignTop,
+                           QString::number(bit));
+                const QColor fill = !m_have ? QColor(0x55, 0x55, 0x55)
+                    : ((m_mask[std::size_t(adc)] >> bit) & 1u) ? QColor(0x30, 0xe0, 0x30)
+                                                                 : QColor(0xff, 0x50, 0x50);
+                p.setPen(QPen(fill.darker(160), 1));
+                p.setBrush(fill);
+                p.drawEllipse(QRect(x + (kStep - 6 - kLed) / 2, y0 + 12, kLed, kLed));
+            }
+        }
+    }
+
+private:
+    static constexpr int kLeft = 40;      // "ADC1" column
+    static constexpr int kStep = 18;      // one LED column
+    static constexpr int kGroupGap = 12;  // between D15..D8 and D7..D0
+    static constexpr int kLed = 10;
+    static constexpr int kRowH = 30;
+    bool m_have = false;
+    std::array<quint16, 2> m_mask{};
+};
 
 namespace {
 long long msNow() { return QDateTime::currentMSecsSinceEpoch(); }
@@ -89,6 +153,20 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
     m_log->setMinimumHeight(90);
     top->addWidget(m_log, 1);
 
+    // Build 1080 (operator, 16.12): Odyssey-3 only, at the bottom.
+    m_adcBox = new QGroupBox(tr("ADC data lines (Odyssey-3, firmware 2.2 ANP or later)"));
+    auto* adcLayout = new QVBoxLayout(m_adcBox);
+    m_adcHead = new QLabel;
+    m_adcHead->setTextFormat(Qt::RichText);
+    m_adcHead->setWordWrap(true);
+    adcLayout->addWidget(m_adcHead);
+    m_adcLeds = new AdcLineLeds;
+    m_adcLeds->setToolTip(tr("Activity of the ADC data lines D15..D0 over the last 100 ms:\n"
+                             "green = the line changed (1), red = it did not (0), grey = no data."));
+    adcLayout->addWidget(m_adcLeds, 0, Qt::AlignLeft);
+    m_adcBox->setVisible(false);
+    top->addWidget(m_adcBox);
+
     connect(m_reset, &QPushButton::clicked, this, &HwDiagDialog::resetCounters);
     connect(m_count, &QPushButton::clicked, this, [this] {
         auto* be = m_model ? dynamic_cast<hl2::Hl2Backend*>(m_model->backend()) : nullptr;
@@ -130,6 +208,29 @@ void HwDiagDialog::tick()
 {
     auto* be = m_model ? dynamic_cast<hl2::Hl2Backend*>(m_model->backend()) : nullptr;
     auto* t = be ? qobject_cast<anan::P2Transport*>(be->ananTransport()) : nullptr;
+    // Build 1080: the ADC line LEDs, for an Odyssey-3 only.
+    const bool odyssey3 = m_model && m_model->backendCapabilities().model == QLatin1String("Odyssey-3");
+    if (m_adcBox->isVisible() != odyssey3)
+        m_adcBox->setVisible(odyssey3);
+    if (odyssey3) {
+        const auto a = t ? t->adcLinesSnapshot() : anan::P2Transport::AdcLinesSnapshot{};
+        const bool fresh = a.valid && a.ageMs >= 0 && a.ageMs < 1000;
+        m_adcLeds->setMasks(fresh, a.mask[0], a.mask[1]);
+        if (!t)
+            m_adcHead->setText(tr("No data (radio not connected)."));
+        else if (!a.valid)
+            m_adcHead->setText(tr("<span style='color:%1'>No data</span> -- no ADC diagnostics packet "
+                                  "(port 1050) from the radio: firmware before 2.2 ANP, or the radio "
+                                  "is not running.").arg(kAmber));
+        else if (!fresh)
+            m_adcHead->setText(tr("<span style='color:%1'>No data</span> -- the last packet came %2 s ago.")
+                                   .arg(kAmber).arg(a.ageMs / 1000));
+        else
+            m_adcHead->setText(tr("Packets %1, sequence %2, last %3 ms ago &nbsp;|&nbsp; ADC1 0x%4, ADC2 0x%5")
+                                   .arg(a.count).arg(a.seq).arg(a.ageMs)
+                                   .arg(a.mask[0], 4, 16, QLatin1Char('0'))
+                                   .arg(a.mask[1], 4, 16, QLatin1Char('0')));
+    }
     if (!t) {
         m_head->setText(tr("<b>Radio not connected.</b>"));
         for (QLabel* l : {m_eth, m_phy, m_buf, m_codec, m_ref})
