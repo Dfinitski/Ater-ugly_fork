@@ -589,6 +589,14 @@ RadioTabBar::RadioTabBar(QWidget* parent)
     m_scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scrollArea->setFocusPolicy(Qt::NoFocus);
     m_scrollArea->setFixedHeight(kTabHeight);
+    // ANAN fork build 1082 (operator, 16.12: the "+" cut in half, its right
+    // side gone exactly at the middle of the sign). With no tabs the bar
+    // asks for the "+" alone (sizeHint), but a QScrollArea's own minimum
+    // (its scroll bar container, ~30 px even with the bars off) still took
+    // its share of the row, so the fixed-size "+" ran past the bar's right
+    // edge and was clipped. The strip may shrink to nothing; sizeHint() and
+    // minimumSizeHint() below also never ask for less than the layout needs.
+    m_scrollArea->setMinimumWidth(1);
     m_scrollArea->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_scrollArea->viewport()->setAutoFillBackground(false);
 
@@ -768,15 +776,18 @@ QSize RadioTabBar::sizeHint() const
     const int tabsWidth = m_tabsLayout ? m_tabsLayout->sizeHint().width() : 0;
     const int addWidth = m_addButton && m_addButton->isVisible()
         ? kStripSpacing + kAddButtonSize : 0;
-    return QSize(tabsWidth + addWidth, kTabHeight);
+    // Build 1082: at least what the layout's children need (the "+" whole).
+    const int layoutMin = m_layout ? m_layout->minimumSize().width() : 0;
+    return QSize(std::max(tabsWidth + addWidth, layoutMin), kTabHeight);
 }
 
 QSize RadioTabBar::minimumSizeHint() const
 {
     // Build 892: the simple power buttons need less than the strip minimum.
+    const int layoutMin = m_layout ? m_layout->minimumSize().width() : 0;   // build 1082
     if (RadioTab::simplePower())
-        return QSize(std::min(kStripMinWidth, sizeHint().width()), kTabHeight);
-    return QSize(kStripMinWidth, kTabHeight);
+        return QSize(std::max(std::min(kStripMinWidth, sizeHint().width()), layoutMin), kTabHeight);
+    return QSize(std::max(kStripMinWidth, layoutMin), kTabHeight);
 }
 
 void RadioTabBar::setLinkIndicator(const QColor& overrideColor, bool alarm)
