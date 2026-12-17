@@ -137,6 +137,21 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
     top->addWidget(group(tr("Radio buffers (since the program started the radio)"), m_buf));
     top->addWidget(group(tr("Codec (since radio power-on)"), m_codec));
     top->addWidget(group(tr("10 MHz Reference"), m_ref));
+    // Build 1080 (operator, 16.12): Odyssey-3 only. Build 1083 (operator,
+    // 16.12: "too low -- the same gap to the group above as the others"):
+    // right under the 10 MHz Reference group, not below the log.
+    m_adcBox = new QGroupBox(tr("ADC data lines (Odyssey-3, firmware 2.2 ANP or later)"));
+    auto* adcLayout = new QVBoxLayout(m_adcBox);
+    m_adcHead = new QLabel;
+    m_adcHead->setTextFormat(Qt::RichText);
+    m_adcHead->setWordWrap(true);
+    adcLayout->addWidget(m_adcHead);
+    m_adcLeds = new AdcLineLeds;
+    m_adcLeds->setToolTip(tr("Activity of the ADC data lines D15..D0 over the last 100 ms:\n"
+                             "green = the line changed (1), red = it did not (0), grey = no data."));
+    adcLayout->addWidget(m_adcLeds, 0, Qt::AlignLeft);
+    m_adcBox->setVisible(false);
+    top->addWidget(m_adcBox);
 
     auto* row = new QHBoxLayout;
     m_reset = new QPushButton(tr("Reset counters"));
@@ -152,20 +167,6 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
     m_log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     m_log->setMinimumHeight(90);
     top->addWidget(m_log, 1);
-
-    // Build 1080 (operator, 16.12): Odyssey-3 only, at the bottom.
-    m_adcBox = new QGroupBox(tr("ADC data lines (Odyssey-3, firmware 2.2 ANP or later)"));
-    auto* adcLayout = new QVBoxLayout(m_adcBox);
-    m_adcHead = new QLabel;
-    m_adcHead->setTextFormat(Qt::RichText);
-    m_adcHead->setWordWrap(true);
-    adcLayout->addWidget(m_adcHead);
-    m_adcLeds = new AdcLineLeds;
-    m_adcLeds->setToolTip(tr("Activity of the ADC data lines D15..D0 over the last 100 ms:\n"
-                             "green = the line changed (1), red = it did not (0), grey = no data."));
-    adcLayout->addWidget(m_adcLeds, 0, Qt::AlignLeft);
-    m_adcBox->setVisible(false);
-    top->addWidget(m_adcBox);
 
     connect(m_reset, &QPushButton::clicked, this, &HwDiagDialog::resetCounters);
     connect(m_count, &QPushButton::clicked, this, [this] {
