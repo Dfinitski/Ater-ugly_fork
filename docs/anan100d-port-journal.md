@@ -18374,6 +18374,10 @@ Radio Setup → Radio, группа «PA Protection» (для всех ради�
 - `showBrandLinkPopup()`: всплывающее окно (`Qt::Popup`) под логотипом, в теме программы: «Open the program's page on GitHub in your browser?», адрес `https://github.com/Dfinitski/Ater-ugly_fork`, кнопки Cancel и Open (Open — по умолчанию, Enter). Open открывает страницу в браузере по умолчанию (`QDesktopServices::openUrl`, строка в лог); щелчок вне окна или Esc закрывают его без последствий; повторный щелчок по логотипу при открытом окне закрывает его;
 - подсказка логотипа: «Click: the program's page on GitHub. Drag: move the window.»
 
+### Сборка 1085 — без подсказки у логотипа (16.12)
+
+Оператор, 16.12: «подсказку убери, она мешает». Подсказка логотипа из сборки 1084 («Click: the program's page on GitHub. Drag: move the window.») убрана (`TitleBar.cpp`); щелчок и перетаскивание работают как в 1084.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

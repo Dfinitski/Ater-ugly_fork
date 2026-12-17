@@ -320,8 +320,7 @@ TitleBar::TitleBar(QWidget* parent)
     m_brand = new BrandMark(this);
     markDragHandle(m_brand);
     // Build 1084: a click opens the GitHub page question; a drag still
-    // moves the window.
-    m_brand->setToolTip(tr("Click: the program's page on GitHub. Drag: move the window."));
+    // moves the window. Build 1085 (operator): no tooltip -- it got in the way.
     m_hbox->addWidget(m_brand);
 
     // Hidden until UpdateChecker finds a newer release (RFC #5304).
