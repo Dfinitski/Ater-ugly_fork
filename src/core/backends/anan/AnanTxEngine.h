@@ -76,6 +76,11 @@ public:
     // FreeDV transmitting: the mic block for libfdv (GUI thread), which hands
     // the modem audio to the modulator itself.
     std::function<void(std::vector<float> mono, TxCoordinator::Context ctx)> onFdvTx;
+    // ANAN fork build 1088: true while this transmission carries TCI / DAX
+    // audio (Hl2Backend's client-leveled flag). Then the radio's microphone
+    // is not modulated -- the client's audio replaces the input, as Thetis'
+    // ChannelMaster does (cmaster.c: use_tci_audio overrides pcm->in).
+    std::function<bool()> clientAudioActive;
     // MON: the transmitted IQ demodulated (24 kHz mono), while wanted.
     std::function<void(const std::vector<float>& mon)> onMonitor;
 

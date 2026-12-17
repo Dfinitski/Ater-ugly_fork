@@ -1009,8 +1009,17 @@ void Hl2TxDsp::processAudioBlock(const std::vector<float>& mono,
     // `alc` at max_gain 1.0 with `leveler` off. Below alcTargetPeak output is
     // proportional to input. micGain (not applied to EngineGenerated) is chosen
     // once per block so the ALC measures what the modulator receives.
+    // ANAN fork build 1088 (operator, 16.12, a user: "in a digital mode the
+    // TCI drive follows the microphone level sliders too"). As Thetis
+    // (cmaster.cs CMSetTXAPanelGain1): the microphone gain is a voice-mode
+    // gain; in DIGU / DIGL the TCI / DAX audio (ClientLeveled) is leveled by
+    // its client and the TCI applet only -- unity here. In the voice modes
+    // TCI / DAX audio still takes the microphone gain, as Thetis does.
+    const bool digitalMode = m_config.mode == WdspChannel::Mode::Digu
+                             || m_config.mode == WdspChannel::Mode::Digl;
     const double micGain =
-        (source == TxAudioSource::EngineGenerated) ? 1.0 : m_micGain;
+        (source == TxAudioSource::EngineGenerated
+         || (source == TxAudioSource::ClientLeveled && digitalMode)) ? 1.0 : m_micGain;
 
     // One decision per call, applied as a path inside it (Hl2TxAlc.h) so a
     // moving gain does not step at the block rate (#5912).

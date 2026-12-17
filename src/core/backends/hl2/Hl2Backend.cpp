@@ -1100,6 +1100,10 @@ Hl2Backend::Hl2Backend(QObject* parent)
         // The safe prime until AnanTxEngine itself modulates a radio-mic block
         // (then 1536); PC-clocked audio sets it back (submitTxAudio path).
         p2->setTxPrimeSamples(kTxPrimeComputer, true);
+        // Build 1088: TCI / DAX audio replaces the radio microphone.
+        m_txEngine->clientAudioActive = [this]() {
+            return m_txAudioClientLeveled.load(std::memory_order_relaxed);
+        };
         m_txEngine->onMicLevel = [this](float peakDb, float rmsDb) {
             emit ananCodecMicLevel(peakDb, rmsDb);   // queued to the GUI's receivers
         };

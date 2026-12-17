@@ -143,7 +143,13 @@ void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
     }
     m_ftxWasOn = false;
     const bool fromRadio = m_micFromRadio.load(std::memory_order_relaxed);
-    if (fromRadio && !s48.empty()) {
+    // Build 1088: TCI / DAX audio in this transmission -- it replaces the
+    // radio's microphone (no codec audio, no MIC gain mixed into it).
+    // Keyed only: the flag lives until the next key, and unkeyed the radio
+    // microphone's level meter must keep running.
+    const bool clientAudio = m_keyed.load(std::memory_order_relaxed)
+                             && clientAudioActive && clientAudioActive();
+    if (fromRadio && !clientAudio && !s48.empty()) {
         m_down.down(s48.data(), s48.size(), m_scratch);
         const bool keyed = m_keyed.load(std::memory_order_relaxed);
         TxCoordinator::Context ctx;
