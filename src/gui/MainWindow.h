@@ -1045,6 +1045,10 @@ private:
     // while floating used to dock the panel and then immediately hide it,
     // stranding an invisible panel that took two more clicks to recover.
     void applyAppletPanelState(bool floating, bool dockedLeft, bool visible);
+    // ANAN fork build 1081: the "Detached Applet Panel Show / Hide" shortcut --
+    // opens the detached panel where it was (after its X closed it, or from
+    // the docked panel), or closes an open one exactly as its X does.
+    void toggleDetachedAppletPanel();
 
     // ANAN fork build 894 (Appearance > Title Bar "Show 2 Side Panels"):
     // two-panel mode -- the applet panel on its wall and AppletPanel's

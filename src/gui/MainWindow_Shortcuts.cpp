@@ -1898,6 +1898,16 @@ void MainWindow::registerShortcutActions()
         windowFullScreenKey,
         [this]() { toggleActiveApplicationWindowFullScreen(); },
         false, false, ShortcutManager::ShortcutPolicy::WindowManagement);
+    // ANAN fork build 1081 (operator, 16.12: "a hotkey that opens the
+    // detached applet panel when it is detached and closed; pressed again,
+    // it hides it"). No default key -- assigned in the shortcut editor.
+    // Window management: an application-wide shortcut, so it works with the
+    // detached panel's own window active too (a window shortcut of the main
+    // window would not see the key there).
+    m_shortcutManager.registerAction(
+        "applet_panel_detached_toggle", "Detached Applet Panel Show / Hide", "Display",
+        QKeySequence(), [this]() { toggleDetachedAppletPanel(); },
+        false, false, ShortcutManager::ShortcutPolicy::WindowManagement);
     // No key sequence: Ctrl+Shift+M lives as an application QShortcut in
     // MainWindow.cpp (it must work with the menu bar hidden, which is
     // minimal mode's whole situation).  Registering the ACTION makes the

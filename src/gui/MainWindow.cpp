@@ -13048,6 +13048,23 @@ void MainWindow::setAppletPanelVisible(bool visible)
     }
 }
 
+void MainWindow::toggleDetachedAppletPanel()
+{
+    if (!m_appletPanel)
+        return;
+    bool floating = false, dockedLeft = false, visible = false;
+    appletPanelState(&floating, &dockedLeft, &visible);
+    if (floating) {
+        // As the window's X (build 1047): back to its wall, hidden.
+        qInfo() << "Applet panel shortcut: detached panel hidden";
+        applyAppletPanelState(/*floating=*/false, dockedLeft, /*visible=*/false);
+    } else {
+        // Detached again, at its saved place and size.
+        qInfo() << "Applet panel shortcut: detached panel shown";
+        applyAppletPanelState(/*floating=*/true, dockedLeft, /*visible=*/true);
+    }
+}
+
 void MainWindow::toggleAppletPanelFloating(bool floating)
 {
     if (floating) floatAppletPanel();
