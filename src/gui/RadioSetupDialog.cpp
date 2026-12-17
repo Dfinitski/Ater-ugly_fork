@@ -6,6 +6,7 @@
 // EB3 ratchet refuses it), which is why the rate list is reached through this
 // header rather than from the wire code.
 #include "RadioSetupDialog.h"
+#include "RadioTabBar.h"   // build 1093
 #include "models/BandPlanManager.h"
 #include "SerialPortCombo.h"
 #include "models/CwDecodeSettings.h"
@@ -2124,6 +2125,224 @@ QWidget* RadioSetupDialog::buildRadioTab()
 }
 
 
+void RadioSetupDialog::setRadioTabSource(RadioTabBar* bar)
+{
+    m_radioTabSource = bar;
+    if (bar)
+        connect(bar, &QObject::destroyed, this, [this]() { m_radioTabSource = nullptr; });
+}
+
+// ANAN fork build 1093 (operator, 17.12: "Network should show the current
+// connection to the device, and let one search for and choose another
+// device, or type its IP -- I think this was here once and went away").
+// For an openHPSDR radio (no Flex network read-back): the connected radio,
+// the radios discovery finds (the title bar's list) with Start / Stop, a new
+// search, and the addresses asked directly (build 1079, the "+" popover).
+QWidget* RadioSetupDialog::buildRadioConnectionSection()
+{
+    auto* box = new QWidget;
+    auto* col = new QVBoxLayout(box);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(8);
+
+    // ── Current connection ──
+    auto* curGroup = new QGroupBox(tr("Radio Connection"));
+    auto* curGrid = new QGridLayout(curGroup);
+    curGrid->setHorizontalSpacing(12);
+    curGrid->setVerticalSpacing(4);
+    curGrid->setColumnStretch(1, 1);
+    curGrid->setColumnStretch(3, 1);
+    auto* stateLbl = makeValueLabel(QString());
+    auto* radioLbl = makeValueLabel(QString());
+    auto* ipLbl = makeValueLabel(QString());
+    auto* idLbl = makeValueLabel(QString());
+    auto* fwLbl = makeValueLabel(QString());
+    auto* localLbl = makeValueLabel(QString());
+    auto addRow = [curGrid](int row, int column, const QString& name, QLabel* value) {
+        auto* l = new QLabel(name);
+        applyLabelStyle(l);
+        curGrid->addWidget(l, row, column);
+        curGrid->addWidget(value, row, column + 1);
+    };
+    addRow(0, 0, tr("State:"), stateLbl);
+    addRow(0, 2, tr("Radio:"), radioLbl);
+    addRow(1, 0, tr("IP Address:"), ipLbl);
+    addRow(1, 2, tr("Radio ID:"), idLbl);
+    addRow(2, 0, tr("Firmware:"), fwLbl);
+    addRow(2, 2, tr("Local Interface:"), localLbl);
+    col->addWidget(curGroup);
+
+    auto refreshCurrent = [this, stateLbl, radioLbl, ipLbl, idLbl, fwLbl, localLbl]() {
+        const bool on = m_model->isConnected();
+        const RadioInfo info = m_model->lastRadioInfo();
+        const auto dash = [](const QString& s) { return s.isEmpty() ? QStringLiteral("—") : s; };
+        stateLbl->setText(on ? tr("Connected")
+                             : m_model->isConnectAttemptInFlight() ? tr("Connecting…")
+                                                                   : tr("Not connected"));
+        if (!on && !m_model->isConnectAttemptInFlight()) {
+            for (QLabel* l : {radioLbl, ipLbl, idLbl, fwLbl, localLbl})
+                l->setText(QStringLiteral("—"));
+            return;
+        }
+        const QString name = m_model->nickname().isEmpty() ? m_model->model() : m_model->nickname();
+        radioLbl->setText(dash(name == m_model->model() || m_model->model().isEmpty()
+                                   ? name : QStringLiteral("%1 (%2)").arg(name, m_model->model())));
+        ipLbl->setText(dash(info.address.isNull() ? m_model->ip() : info.address.toString()));
+        idLbl->setText(dash(info.serial.isEmpty() ? m_model->serial() : info.serial));
+        fwLbl->setText(dash(m_model->softwareVersion()));
+        localLbl->setText(dash(info.sessionBindAddress.isNull() ? QString()
+                                                                : info.sessionBindAddress.toString()));
+    };
+    refreshCurrent();
+    connect(m_model, &RadioModel::connectionStateChanged, curGroup,
+            [refreshCurrent](bool) { refreshCurrent(); });
+    connect(m_model, &RadioModel::infoChanged, curGroup, [refreshCurrent]() { refreshCurrent(); });
+
+    // ── Radios on the network ──
+    auto* listGroup = new QGroupBox(tr("Radios on the Network"));
+    auto* lv = new QVBoxLayout(listGroup);
+    lv->setSpacing(6);
+    auto* tree = new QTreeWidget;
+    tree->setObjectName(QStringLiteral("networkRadioList"));
+    tree->setColumnCount(4);
+    tree->setHeaderLabels({tr("Name"), tr("Model"), tr("Address"), tr("Status")});
+    tree->setRootIsDecorated(false);
+    tree->setUniformRowHeights(true);
+    tree->setSelectionMode(QAbstractItemView::SingleSelection);
+    tree->setMinimumHeight(110);
+    lv->addWidget(tree);
+    auto* btnRow = new QHBoxLayout;
+    auto* startBtn = new QPushButton(tr("Start"));
+    startBtn->setObjectName(QStringLiteral("networkRadioStartStop"));
+    auto* searchBtn = new QPushButton(tr("Search Again"));
+    btnRow->addWidget(startBtn);
+    btnRow->addWidget(searchBtn);
+    btnRow->addStretch(1);
+    lv->addLayout(btnRow);
+    auto* listHint = new QLabel(tr("Start connects this copy of the program to the selected radio "
+                                   "(the same as its tab in the title bar); Stop disconnects it."));
+    listHint->setWordWrap(true);
+    setTone(listHint, Tone::Hint);
+    lv->addWidget(listHint);
+    col->addWidget(listGroup);
+
+    // ── Radio by IP address ──
+    auto* ipGroup = new QGroupBox(tr("Radio by IP Address"));
+    auto* iv = new QVBoxLayout(ipGroup);
+    iv->setSpacing(6);
+    auto* ipRow = new QHBoxLayout;
+    auto* ipEdit = new QLineEdit;
+    ipEdit->setObjectName(QStringLiteral("networkRadioIpEdit"));
+    ipEdit->setPlaceholderText(tr("IPv4 address, e.g. 192.168.1.108"));
+    auto* lookBtn = new QPushButton(tr("Look for a Radio There"));
+    ipRow->addWidget(ipEdit, 1);
+    ipRow->addWidget(lookBtn);
+    iv->addLayout(ipRow);
+    auto* addrList = new QTreeWidget;
+    addrList->setObjectName(QStringLiteral("networkRadioAddressList"));
+    addrList->setColumnCount(1);
+    addrList->setHeaderLabels({tr("Addresses asked directly")});
+    addrList->setRootIsDecorated(false);
+    addrList->setMaximumHeight(90);
+    iv->addWidget(addrList);
+    auto* removeRow = new QHBoxLayout;
+    auto* removeBtn = new QPushButton(tr("Stop Looking There"));
+    removeRow->addWidget(removeBtn);
+    removeRow->addStretch(1);
+    iv->addLayout(removeRow);
+    auto* ipHint = new QLabel(tr("For a radio that the search does not find (another subnet, a router "
+                                 "in between): its address is asked directly on every search, and the "
+                                 "radio then appears in the list above and in the title bar."));
+    ipHint->setWordWrap(true);
+    setTone(ipHint, Tone::Hint);
+    iv->addWidget(ipHint);
+    col->addWidget(ipGroup);
+
+    for (auto* lbl : box->findChildren<QLabel*>())
+        if (!hasTone(lbl))
+            applyLabelStyle(lbl);
+
+    auto statusText = [](RadioTabStatus st) {
+        switch (st) {
+        case RadioTabStatus::Connected: return tr("Connected");
+        case RadioTabStatus::InUse:     return tr("In use");
+        case RadioTabStatus::Available: break;
+        }
+        return tr("Available");
+    };
+    auto updateStartBtn = [tree, startBtn]() {
+        QTreeWidgetItem* it = tree->currentItem();
+        startBtn->setEnabled(it != nullptr);
+        const bool connected = it && it->data(0, Qt::UserRole + 1).toInt()
+                                         == int(RadioTabStatus::Connected);
+        startBtn->setText(connected ? tr("Stop") : tr("Start"));
+    };
+    auto refreshLists = [this, tree, addrList, statusText, updateStartBtn]() {
+        const QString keep = tree->currentItem() ? tree->currentItem()->data(0, Qt::UserRole).toString()
+                                                 : QString();
+        tree->clear();
+        addrList->clear();
+        if (!m_radioTabSource) {
+            updateStartBtn();
+            return;
+        }
+        for (const RadioTabEntry& e : m_radioTabSource->discoveredRadios()) {
+            auto* it = new QTreeWidgetItem(tree);
+            it->setText(0, e.name);
+            it->setText(1, e.model);
+            it->setText(2, e.transport);
+            it->setText(3, statusText(e.status));
+            it->setData(0, Qt::UserRole, e.id);
+            it->setData(0, Qt::UserRole + 1, int(e.status));
+            if (e.id == keep)
+                tree->setCurrentItem(it);
+        }
+        for (int c = 0; c < 4; ++c)
+            tree->resizeColumnToContents(c);
+        for (const QString& a : m_radioTabSource->manualAddresses()) {
+            auto* it = new QTreeWidgetItem(addrList);
+            it->setText(0, a);
+        }
+        updateStartBtn();
+    };
+    refreshLists();
+    if (m_radioTabSource)
+        connect(m_radioTabSource, &RadioTabBar::discoveredRadiosChanged, tree,
+                [refreshLists]() { refreshLists(); });
+    connect(tree, &QTreeWidget::currentItemChanged, startBtn,
+            [updateStartBtn](QTreeWidgetItem*, QTreeWidgetItem*) { updateStartBtn(); });
+    auto startStop = [this, tree]() {
+        if (QTreeWidgetItem* it = tree->currentItem())
+            emit radioStartStopRequested(it->data(0, Qt::UserRole).toString());
+    };
+    connect(startBtn, &QPushButton::clicked, this, startStop);
+    connect(tree, &QTreeWidget::itemDoubleClicked, this,
+            [startStop](QTreeWidgetItem*, int) { startStop(); });
+    connect(searchBtn, &QPushButton::clicked, this, [this]() { emit radioRescanRequested(); });
+    auto look = [this, ipEdit]() {
+        const QString text = ipEdit->text().trimmed();
+        QHostAddress address;
+        if (text.count(QLatin1Char('.')) != 3 || !address.setAddress(text)
+            || address.protocol() != QAbstractSocket::IPv4Protocol) {
+            ipEdit->setFocus(Qt::OtherFocusReason);
+            ipEdit->selectAll();
+            return;
+        }
+        const QString canonical = address.toString();
+        if (m_radioTabSource && m_radioTabSource->manualAddresses().contains(canonical))
+            return;   // asked already (the request toggles)
+        emit radioAddressRequested(canonical);
+        ipEdit->clear();
+    };
+    connect(lookBtn, &QPushButton::clicked, this, look);
+    connect(ipEdit, &QLineEdit::returnPressed, this, look);
+    connect(removeBtn, &QPushButton::clicked, this, [this, addrList]() {
+        if (QTreeWidgetItem* it = addrList->currentItem())
+            emit radioAddressRequested(it->text(0));   // the request toggles: removes it
+    });
+    return box;
+}
+
 QWidget* RadioSetupDialog::buildNetworkTab()
 {
     auto* page = new QWidget;
@@ -2139,6 +2358,11 @@ QWidget* RadioSetupDialog::buildNetworkTab()
         hdr->addWidget(modelLbl);
         vbox->addLayout(hdr);
     }
+
+    // Build 1093: the radio connection, for a radio without the Flex network
+    // read-back (the openHPSDR radios).
+    if (!m_model->uiCapabilities().hasNetworkConfigurationReadback)
+        vbox->addWidget(buildRadioConnectionSection());
 
     // Network group
     {
@@ -6328,7 +6552,9 @@ QWidget* RadioSetupDialog::buildFiltersTab()
         // the sliders to 1, 1, 3"): no Auto state any more -- the slider is
         // always the length; an Auto saved by 1065..1070 reads as the default
         // position (the same lengths Auto ran).
-        const int ananDefaults[3] = {1, 1, 3};
+        // Build 1093 (operator, 17.12): Voice TX defaults to position 1 like
+        // the other two.
+        const int ananDefaults[3] = {1, 1, 1};
         if (ananFilters) {
             auto& s = AppSettings::instance();
             const auto level = [&s](const char* levelKey, const char* autoKey, int def) {
@@ -6348,7 +6574,7 @@ QWidget* RadioSetupDialog::buildFiltersTab()
             "from Low Latency to Sharp; with a notch at least 4096. Default: 2048.");
         const QString ananTxTip = QStringLiteral(
             "Transmit filter length for voice (SSB, AM, FM): 2048 / 4096 / 8192 / 16384 taps "
-            "(5 / 11 / 21 / 43 ms) from Low Latency to Sharp. Default: 16384. "
+            "(5 / 11 / 21 / 43 ms) from Low Latency to Sharp. Default: 4096. "
             "Digital modes (FTX, FreeDV, RADE) keep the fixed transmit filter.");
 
         for (int i = 0; i < 3; ++i) {

@@ -940,6 +940,7 @@ void RadioTabBar::setDiscoveredRadios(const QList<RadioTabEntry>& radios)
     }
     m_discovered = radios;
     refreshOpenPopover();
+    emit discoveredRadiosChanged();   // build 1093
 }
 
 void RadioTabBar::refreshOpenPopover()
@@ -1063,7 +1064,10 @@ void RadioTabBar::setAddButtonHidden(bool hidden)
 
 void RadioTabBar::setManualAddresses(const QStringList& addresses)
 {
+    if (m_manualAddresses == addresses)
+        return;
     m_manualAddresses = addresses;
+    emit discoveredRadiosChanged();   // build 1093
 }
 
 bool RadioTabBar::isDiscoveryPopoverVisible() const

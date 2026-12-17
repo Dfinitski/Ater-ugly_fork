@@ -4534,6 +4534,8 @@ RadioSetupDialog* MainWindow::openRadioSetupPage(const QString& page)
                                          this, &m_kat500Model, &m_kxpa100Model, &m_rfkitConn);
         dlg->setAttribute(Qt::WA_DeleteOnClose);
         dlg->setBandPlanManager(m_bandPlanMgr);   // build 378: the transmit region selector
+        if (m_titleBar)
+            dlg->setRadioTabSource(m_titleBar->radioTabBar());   // build 1093, before any page is built
         m_radioSetupDialog = dlg;
     }
     m_radioSetupDialog->show();
@@ -4549,6 +4551,16 @@ RadioSetupDialog* MainWindow::openRadioSetupPage(const QString& page)
 void MainWindow::wireRadioSetupDialogSignals(RadioSetupDialog* dlg, const QString& prevComp)
 {
     if (!dlg) return;
+    // Build 1093: Radio Setup -> Network runs the title bar's radio list —
+    // the same start / stop, new search and direct addresses.
+    if (RadioTabBar* bar = m_titleBar ? m_titleBar->radioTabBar() : nullptr) {
+        connect(dlg, &RadioSetupDialog::radioStartStopRequested, this,
+                [this](const QString& radioId) { emit m_titleBar->radioTabActivated(radioId); });
+        connect(dlg, &RadioSetupDialog::radioRescanRequested, this,
+                [bar]() { emit bar->rescanRequested(); });
+        connect(dlg, &RadioSetupDialog::radioAddressRequested, this,
+                [bar](const QString& address) { emit bar->manualAddressRequested(address); });
+    }
     // Removing a row hides its applet button immediately; otherwise the button
     // stays until the next presence change. The AG button is kept when an AG
     // is still connected or discovered through another path.

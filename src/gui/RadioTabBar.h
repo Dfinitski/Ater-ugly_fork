@@ -154,6 +154,9 @@ public:
     // ANAN fork build 1079: the addresses discovery asks directly (typed in
     // the "+" popover's search box); one typed again is offered for removal.
     void setManualAddresses(const QStringList& addresses);
+    // Build 1093: Radio Setup -> Network lists the same radios and addresses.
+    const QList<RadioTabEntry>& discoveredRadios() const { return m_discovered; }
+    const QStringList& manualAddresses() const { return m_manualAddresses; }
 
     // Animated glow on the active tab's dot.  Follows the operator's existing
     // "Blink status indicator" preference so one switch governs every
@@ -205,6 +208,8 @@ signals:
     // Build 1079: an IPv4 address typed in the "+" popover -- look for a
     // radio there (or stop, if it is already in the list).
     void manualAddressRequested(const QString& address);
+    // Build 1093: the discovered radios or the typed addresses changed.
+    void discoveredRadiosChanged();
 
 private:
     void rebuild();

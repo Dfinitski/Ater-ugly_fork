@@ -30,6 +30,7 @@ class QTreeWidgetItem;
 namespace AetherSDR {
 
 class RadioModel;
+class RadioTabBar;   // build 1093
 class BandPlanManager;
 class AudioEngine;
 class TgxlConnection;
@@ -88,6 +89,11 @@ public:
     void reportAutomationBridgeStartResult(bool ok);
 
 signals:
+    // ANAN fork build 1093 (Radio Setup -> Network): the same requests as the
+    // title bar's radio tabs and "+" popover.
+    void radioStartStopRequested(const QString& radioId);
+    void radioRescanRequested();
+    void radioAddressRequested(const QString& address);
     void txBandSettingsRequested();
     void serialSettingsChanged();
     // Fired when the user toggles SliceLetterDisplay mode in the Themes
@@ -161,6 +167,8 @@ private:
     void updateRadioCapabilityVisibility();
     QWidget* buildRadioTab();
     QWidget* buildNetworkTab();
+    QWidget* buildRadioConnectionSection();   // build 1093
+    RadioTabBar* m_radioTabSource = nullptr;   // build 1093
     QGroupBox* buildIpConfigGroup();
     QWidget* buildGpsTab();
     QWidget* buildTxTab();
@@ -239,6 +247,9 @@ public:
     // selector on the TX page (the region whose amateur bands the ANAN
     // backend transmits in). Fills the selector; safe to call once.
     void     setBandPlanManager(BandPlanManager* manager);
+    // ANAN fork build 1093: the title bar's radio list (discovered radios and
+    // the addresses asked directly) for Radio Setup -> Network.
+    void     setRadioTabSource(RadioTabBar* bar);
 
 private:
     QComboBox* m_txRegionCombo{nullptr};   // build 378, TX page (built on first use)

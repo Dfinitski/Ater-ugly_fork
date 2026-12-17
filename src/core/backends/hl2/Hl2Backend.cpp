@@ -6376,8 +6376,9 @@ void Hl2Backend::applyOperatorFilterTaps(const char* why)
     // Build 1069: the transmit voice filter (the page's third row).
     const bool txAuto = s.value(QStringLiteral("AnanTxFilterVoiceAuto"), QStringLiteral("True"))
                             .toString() == QLatin1String("True");
-    const int txTaps = ananTxFilterTapsForLevel(txAuto ? 3
-        : s.value(QStringLiteral("AnanTxFilterVoiceLevel"), QStringLiteral("3")).toInt());
+    // Build 1093: the default position is 1, like the receive rows.
+    const int txTaps = ananTxFilterTapsForLevel(txAuto ? 1
+        : s.value(QStringLiteral("AnanTxFilterVoiceLevel"), QStringLiteral("1")).toInt());
     Hl2TxDsp::setOperatorVoiceFilterTaps(txTaps);
     qCInfo(lcHl2).noquote() << QStringLiteral("ANAN RX filter length (%1): voice %2, CW %3; digital modes fixed; "
                                               "TX voice %4")

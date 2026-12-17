@@ -6,6 +6,9 @@
 
 #include <QDateTime>
 #include <QFontDatabase>
+#include <QFontMetrics>
+#include <QLayout>
+#include <QTextDocument>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -177,8 +180,15 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
     m_log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_log->setMinimumHeight(90);
-    top->addWidget(m_log, 1);
+    // Build 1093 (operator, 17.12: "the window is taller than needed -- let
+    // its height follow the content"): the log keeps six lines, and the
+    // window's height is the content's (fitHeightToContent).
+    {
+        const int frame = 2 * m_log->frameWidth()
+            + int(std::ceil(2 * m_log->document()->documentMargin()));
+        m_log->setFixedHeight(QFontMetrics(m_log->font()).lineSpacing() * 6 + frame);
+    }
+    top->addWidget(m_log);
 
     connect(m_reset, &QPushButton::clicked, this, &HwDiagDialog::resetCounters);
     connect(m_count, &QPushButton::clicked, this, [this] {
@@ -200,8 +210,30 @@ HwDiagDialog::HwDiagDialog(RadioModel* model, QWidget* parent)
     m_timer = new QTimer(this);
     m_timer->setInterval(250);
     connect(m_timer, &QTimer::timeout, this, &HwDiagDialog::tick);
+    // Build 1093: lines come and go (ADC group, wrapped text) -- keep the
+    // height on the content.
+    connect(m_timer, &QTimer::timeout, this, &HwDiagDialog::fitHeightToContent);
     m_timer->start();
     tick();
+}
+
+void HwDiagDialog::showEvent(QShowEvent* event)
+{
+    PersistentDialog::showEvent(event);   // restores the saved geometry first
+    QTimer::singleShot(0, this, &HwDiagDialog::fitHeightToContent);
+}
+
+// Build 1093: the window's height is what its content needs at the current
+// width (the width stays the operator's).
+void HwDiagDialog::fitHeightToContent()
+{
+    if (!isVisible() || isMaximized() || isFullScreen() || !layout())
+        return;
+    layout()->activate();
+    const int target = std::max(minimumSizeHint().height(),
+                                hasHeightForWidth() ? heightForWidth(width()) : sizeHint().height());
+    if (target > 0 && target != height())
+        resize(width(), target);
 }
 
 void HwDiagDialog::logLine(const QString& t)

@@ -36,7 +36,11 @@ class HwDiagDialog : public PersistentDialog {
 public:
     explicit HwDiagDialog(RadioModel* model, QWidget* parent = nullptr);
 
+protected:
+    void showEvent(QShowEvent* event) override;   // build 1093
+
 private:
+    void fitHeightToContent();   // build 1093
     void tick();
     void resetCounters();
     void logLine(const QString& t);
