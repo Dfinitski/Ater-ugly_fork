@@ -123,6 +123,24 @@ public:
     // Two ANANs of the same board type on one network would share it.
     static QString stableSerial(const std::array<std::uint8_t, 6>& mac, std::uint8_t boardId);
 
+    // ANAN fork build 1079 (a user with three ANAN-100s: one identity for all
+    // three -- one tab, one lock, the copies of the program took one radio
+    // from each other). Once two radios with the same stableSerial() answer
+    // from different addresses in one sweep, that stableSerial is "split"
+    // for good: each such radio is then known as "<stableSerial>@<IP>". A
+    // radio alone on its board type keeps the plain identity (the ANAN-100D
+    // whose MAC changes on every power cycle is not affected). The split list
+    // is one file for every profile (split-radio-identities.txt in the fork's
+    // data directory), so all copies name a radio alike and lock it alike.
+    static QString radioIdentity(const QString& baseSerial, const QHostAddress& address);
+    static bool identityIsSplit(const QString& baseSerial);
+    static void markIdentitySplit(const QString& baseSerial);
+
+    // Build 1079: addresses sent the discovery request directly every sweep,
+    // besides the broadcasts -- a radio the broadcast does not reach (another
+    // subnet, a router between) is found as Thetis finds it by its address.
+    void setDirectTargets(const QList<QHostAddress>& targets);
+
     // ANAN-100D port: the model name for a board id -- the forcedly assigned
     // type (build 267, AnanForcedModel.h) or the board's default model.
     static QString modelName(std::uint8_t boardId);
@@ -183,6 +201,7 @@ private:
     QTimer* m_timer = nullptr;
     QHash<QString, Seen> m_seen;   // keyed by serial (the MAC string)
     QSet<QString> m_routesLogged;  // build 221: "radio>local" pairs already logged
+    QList<QHostAddress> m_directTargets;   // build 1079
     AnanDiscoveryLog m_log;
 };
 

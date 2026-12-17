@@ -1174,6 +1174,9 @@ private:
     // operator stops the radio, the copy turns to another radio, or exits.
     bool claimRadioLock(const QString& serial);
     void releaseRadioLock();
+    // Build 1079: the radio addresses typed in the "+" popover (setting
+    // AnanDirectAddresses, per profile) -> asked directly by discovery.
+    void applyAnanDirectAddresses();
     std::unique_ptr<QLockFile> m_radioLock;
     QString m_radioLockSerial;
     // Build 269: quick-memory buttons store and restore the panadapter view.

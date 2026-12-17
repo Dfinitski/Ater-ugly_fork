@@ -378,6 +378,7 @@ void MainWindow::wireDiscovery()
     // sweep pauses while one streams -- see wireRadioModel()), so a radio
     // switched on later is found within about a second.
     m_appStartClock.start();
+    applyAnanDirectAddresses();   // build 1079
     m_ananDiscovery.start(1000);
     m_autoConnectRetryTimer = new QTimer(this);
     m_autoConnectRetryTimer->setSingleShot(true);
@@ -585,6 +586,27 @@ void MainWindow::wireDiscovery()
         });
         connect(m_titleBar->radioTabBar(), &RadioTabBar::rescanRequested,
                 m_connPanel, &ConnectionPanel::retryDiscoveryRequested);
+        // Build 1079: a radio address typed in the "+" popover.
+        connect(m_titleBar->radioTabBar(), &RadioTabBar::manualAddressRequested,
+                this, [this](const QString& address) {
+            auto& s = AppSettings::instance();
+            QStringList list = s.value("AnanDirectAddresses").toString()
+                                   .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            if (list.contains(address)) {
+                list.removeAll(address);
+                qInfo().noquote() << "ANAN discovery: no longer asking" << address << "directly";
+            } else {
+                list.append(address);
+                while (list.size() > 8)
+                    list.removeFirst();
+                qInfo().noquote() << "ANAN discovery: asking" << address << "directly every sweep";
+            }
+            s.setValue("AnanDirectAddresses", list.join(QLatin1Char(' ')));
+            s.save();
+            applyAnanDirectAddresses();
+            m_ananDiscovery.sweepNow();
+        });
+        applyAnanDirectAddresses();
         connect(m_titleBar->radioTabBar(), &RadioTabBar::radioActionRequested,
                 this, [this](const QString& radioId, const QString& action) {
             const bool active = m_radioModel.isConnected() && m_radioModel.serial() == radioId;
@@ -1339,6 +1361,21 @@ bool MainWindow::claimRadioLock(const QString& serialIn)
     m_radioLockSerial = serial;
     qInfo().noquote() << "Radio lock taken:" << serial;
     return true;
+}
+
+void MainWindow::applyAnanDirectAddresses()
+{
+    const QStringList list = AppSettings::instance().value("AnanDirectAddresses").toString()
+                                 .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QList<QHostAddress> targets;
+    for (const QString& text : list) {
+        const QHostAddress address(text);
+        if (address.protocol() == QAbstractSocket::IPv4Protocol)
+            targets.append(address);
+    }
+    m_ananDiscovery.setDirectTargets(targets);
+    if (m_titleBar && m_titleBar->radioTabBar())
+        m_titleBar->radioTabBar()->setManualAddresses(list);
 }
 
 void MainWindow::releaseRadioLock()

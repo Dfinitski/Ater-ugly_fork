@@ -2441,7 +2441,8 @@ ConnectionPanel::AnanProbeResult ConnectionPanel::probeAnan(
             info.port     = anan::kRadioPort;
             info.model    = anan::AnanDiscovery::modelName(reply->boardId);
             info.name     = protocol1 ? info.model + QStringLiteral(" (Protocol 1)") : info.model;
-            info.serial   = anan::AnanDiscovery::stableSerial(reply->mac, reply->boardId);
+            info.serial   = anan::AnanDiscovery::radioIdentity(   // build 1079
+                anan::AnanDiscovery::stableSerial(reply->mac, reply->boardId), dest);
             info.nickname = anan::AnanDiscovery::effectiveNickname(info.family, info.serial,
                                                                     info.model);
             info.version  = QString::number(reply->firmwareVer);

@@ -1,6 +1,7 @@
 #include "core/backends/anan/AnanDiscovery.h"
 
 #include "core/AppSettings.h"
+#include "core/ForkDataDir.h"   // build 1079: the split identities file
 #include "core/LogManager.h"   // lcDiscovery
 #include "core/backends/anan/P2Protocol.h"
 #include "core/backends/anan/AnanForcedModel.h"
@@ -9,8 +10,12 @@
 #include "core/backends/hl2/MetisProtocol.h"
 #include "core/backends/micron/MicronUsb.h"   // MicronSDR branch, build 921
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QNetworkDatagram>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTimer>
 #include <QUdpSocket>
@@ -201,6 +206,60 @@ QString AnanDiscovery::stableSerial(const std::array<std::uint8_t, 6>& mac, std:
     return macToSerial(id);
 }
 
+namespace {
+// Build 1079: one file for every profile of the fork.
+QString splitIdentitiesPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+           + AetherSDR::forkDataDir() + QStringLiteral("/split-radio-identities.txt");
+}
+
+QStringList readSplitIdentities()
+{
+    QFile f(splitIdentitiesPath());
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+        return {};
+    QStringList out;
+    const QList<QByteArray> lines = f.readAll().split('\n');
+    for (const QByteArray& line : lines) {
+        const QString s = QString::fromLatin1(line).trimmed();
+        if (!s.isEmpty())
+            out << s;
+    }
+    return out;
+}
+} // namespace
+
+bool AnanDiscovery::identityIsSplit(const QString& baseSerial)
+{
+    return !baseSerial.isEmpty() && readSplitIdentities().contains(baseSerial);
+}
+
+void AnanDiscovery::markIdentitySplit(const QString& baseSerial)
+{
+    if (baseSerial.isEmpty() || identityIsSplit(baseSerial))
+        return;
+    const QString path = splitIdentitiesPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    if (f.open(QIODevice::Append | QIODevice::Text)) {
+        f.write(baseSerial.toLatin1());
+        f.write("\n");
+    }
+}
+
+QString AnanDiscovery::radioIdentity(const QString& baseSerial, const QHostAddress& address)
+{
+    if (address.isNull() || !identityIsSplit(baseSerial))
+        return baseSerial;
+    return baseSerial + QLatin1Char('@') + address.toString();
+}
+
+void AnanDiscovery::setDirectTargets(const QList<QHostAddress>& targets)
+{
+    m_directTargets = targets;
+}
+
 QString AnanDiscovery::macToSerial(const std::array<std::uint8_t, 6>& mac)
 {
     QStringList parts;
@@ -347,6 +406,13 @@ void AnanDiscovery::sweepNow()
         m_socket->writeDatagram(reinterpret_cast<const char*>(pkt1.data()),
                                 static_cast<qint64>(pkt1.size()), target, kRadioPort);
     }
+    // Build 1079: the addresses the operator entered, asked directly.
+    for (const QHostAddress& target : std::as_const(m_directTargets)) {
+        m_socket->writeDatagram(reinterpret_cast<const char*>(pkt.data()),
+                                static_cast<qint64>(pkt.size()), target, kRadioPort);
+        m_socket->writeDatagram(reinterpret_cast<const char*>(pkt1.data()),
+                                static_cast<qint64>(pkt1.size()), target, kRadioPort);
+    }
 }
 
 void AnanDiscovery::onSweepTimer()
@@ -437,7 +503,25 @@ void AnanDiscovery::onReadyRead()
         // Build 723: a Hermes-Lite 2 speaks only Protocol 1 -- no need to say it.
         info.name     = (protocol1 && reply->boardId != kBoardIdHermesLite)
                             ? info.model + QStringLiteral(" (Protocol 1)") : info.model;
-        info.serial   = stableSerial(reply->mac, reply->boardId);
+        // Build 1079: a second radio of the same board type at another
+        // address, both answering now -> they are told apart by address from
+        // now on (radioIdentity). The plain entry is dropped; both come back
+        // under their new names with their next replies.
+        const QString baseSerial = stableSerial(reply->mac, reply->boardId);
+        if (!identityIsSplit(baseSerial)) {
+            const auto other = m_seen.find(baseSerial);
+            if (other != m_seen.end() && other.value().missedSweeps == 0
+                && other.value().info.address != dg.senderAddress()) {
+                qCWarning(lcDiscovery).noquote()
+                    << "ANAN discovery: two radios of one board type answer (" << baseSerial << "at"
+                    << other.value().info.address.toString() << "and" << dg.senderAddress().toString()
+                    << ") -- from now on each is known by its address";
+                markIdentitySplit(baseSerial);
+                m_seen.erase(other);
+                emit radioLost(baseSerial);
+            }
+        }
+        info.serial   = radioIdentity(baseSerial, dg.senderAddress());
         info.nickname = effectiveNickname(QStringLiteral("anan"), info.serial, info.model);
         info.version  = QString::number(reply->firmwareVer);
         // A bare integer is not self-describing in a status bar -- and this

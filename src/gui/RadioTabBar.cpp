@@ -8,6 +8,7 @@
 #include <QFontMetricsF>
 #include <QFocusEvent>
 #include <QFrame>
+#include <QHostAddress>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -1049,6 +1050,11 @@ void RadioTabBar::setAddButtonHidden(bool hidden)
     updateGeometry();
 }
 
+void RadioTabBar::setManualAddresses(const QStringList& addresses)
+{
+    m_manualAddresses = addresses;
+}
+
 bool RadioTabBar::isDiscoveryPopoverVisible() const
 {
     return m_popover && m_popover->isVisible();
@@ -1079,13 +1085,47 @@ void RadioTabBar::showDiscoveryPopover()
     auto* search = new QLineEdit(popover->panel());
     search->setObjectName(QStringLiteral("radioSwitcherSearch"));
     search->setAccessibleName(tr("Search radios"));
-    search->setPlaceholderText(tr("Search name, address, or status"));
+    search->setPlaceholderText(tr("Search, or type a radio's IP address"));
     search->setClearButtonEnabled(true);
     ThemeManager::instance().applyStyleSheet(search, QStringLiteral(
         "QLineEdit { background: {{color.background.0}}; color: {{color.text.primary}};"
         " border: 1px solid {{color.border.strong}}; border-radius: 4px; padding: 7px; }"
         "QLineEdit:focus { border-color: {{color.border.accent}}; }"));
     rows->addWidget(search);
+
+    // ANAN fork build 1079: a radio the discovery broadcast does not reach
+    // (Thetis finds it when its address is typed in): an IPv4 address typed
+    // here offers "Look for a radio at ..." -- discovery then asks that
+    // address directly every sweep. An address already asked offers "Stop".
+    auto* direct = new QPushButton(popover->panel());
+    direct->setObjectName(QStringLiteral("radioSwitcherDirectAddress"));
+    ThemeManager::instance().applyStyleSheet(direct, rowStyleTemplate());
+    direct->setVisible(false);
+    rows->addWidget(direct);
+    connect(search, &QLineEdit::textChanged, direct, [this, direct](const QString& text) {
+        const QString ip = text.trimmed();
+        QHostAddress address;
+        const bool valid = ip.count(QLatin1Char('.')) == 3 && address.setAddress(ip)
+            && address.protocol() == QAbstractSocket::IPv4Protocol;
+        if (!valid) {
+            direct->setVisible(false);
+            return;
+        }
+        const QString canonical = address.toString();
+        direct->setProperty("radioAddress", canonical);
+        direct->setText(m_manualAddresses.contains(canonical)
+                            ? tr("Stop looking for a radio at %1").arg(canonical)
+                            : tr("Look for a radio at %1").arg(canonical));
+        direct->setAccessibleName(direct->text());
+        direct->setVisible(true);
+    });
+    connect(direct, &QPushButton::clicked, this, [this, direct]() {
+        const QString ip = direct->property("radioAddress").toString();
+        if (m_popover)
+            m_popover->close();
+        if (!ip.isEmpty())
+            emit manualAddressRequested(ip);
+    });
 
     auto* scroller = new QScrollArea(popover->panel());
     scroller->setObjectName(QStringLiteral("radioSwitcherScroller"));

@@ -151,6 +151,9 @@ public:
     // Rows offered by the "+" popover — discovery's current view, which is a
     // superset of the tab strip while a radio is still unconfigured.
     void setDiscoveredRadios(const QList<RadioTabEntry>& radios);
+    // ANAN fork build 1079: the addresses discovery asks directly (typed in
+    // the "+" popover's search box); one typed again is offered for removal.
+    void setManualAddresses(const QStringList& addresses);
 
     // Animated glow on the active tab's dot.  Follows the operator's existing
     // "Blink status indicator" preference so one switch governs every
@@ -199,6 +202,9 @@ signals:
     void rescanRequested();
     void discoveryPopoverRequested();
     void connectManuallyRequested();
+    // Build 1079: an IPv4 address typed in the "+" popover -- look for a
+    // radio there (or stop, if it is already in the list).
+    void manualAddressRequested(const QString& address);
 
 private:
     void rebuild();
@@ -226,6 +232,7 @@ private:
     QHBoxLayout*         m_tabsLayout{nullptr};
     QList<RadioTabEntry> m_radios;
     QList<RadioTabEntry> m_discovered;
+    QStringList          m_manualAddresses;   // build 1079
     QList<RadioTab*>     m_tabs;
     QAbstractButton*     m_addButton{nullptr};
     QWidget*             m_popover{nullptr};
