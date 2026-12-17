@@ -1336,9 +1336,21 @@ RadioSetupDialog::RadioSetupDialog(RadioModel* model, AudioEngine* audio,
     m_hl2HardwarePageIndex = m_pageIndexes.value(QStringLiteral("ANAN Hardware"));
     m_hl2HardwareItem = hwItem;
     setNavigationItemHidden(hwItem, !declaresHl2Extension());
-    connect(m_model, &RadioModel::connectionStateChanged, this, [this, hwItem] {
+    // Build 1095 (operator, 17.12: "ANAN Hardware turns into Odyssey only when
+    // clicked, and goes back once the window is closed"): the page is named
+    // after the connected radio's model from the start, not only once the
+    // page has been built (its hw.get reply renamed it until now).
+    const auto nameHardwarePage = [this, hwItem]() {
+        const QString model = m_model->isConnected() && declaresHl2Extension()
+            ? m_model->backendCapabilities().model : QString();
+        if (!model.isEmpty())
+            hwItem->setText(0, model);
+    };
+    nameHardwarePage();
+    connect(m_model, &RadioModel::connectionStateChanged, this, [this, hwItem, nameHardwarePage] {
         settleNavigationLayout(m_navigation,
                                setNavigationItemHidden(hwItem, !declaresHl2Extension()));
+        nameHardwarePage();   // build 1095
         // A different radio may now be connected — re-read ITS options, or the
         // next click would write the previous radio's settings into this one.
         if (m_hl2HardwareReseed)
