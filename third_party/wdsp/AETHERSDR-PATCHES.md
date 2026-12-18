@@ -1482,3 +1482,17 @@ mask between floor and ceiling, as in AetherSDR.
 `m_nfres->quality`, `c_nfres->quality` and `s_nfres->quality` of the last
 calculation, read under `calcc.cs_update`. The host logs the `NF_FIT_BAD_*`
 bits next to "fit quality bad" (ANAN fork build 1098). Behaviour unchanged.
+
+## Patch 37 — the applied PureSignal curves are flat left of the data and clipped on every update
+
+`nurbs_spline.c` / `nurbs_spline.h`: `curve_ema_update_left()` -- as
+`curve_ema_update()`, but left of `x_left` the curve takes the fit's value
+at `x_left` (flat), and every new value is clipped to `[y_clip_lo,
+y_clip_hi]` (upstream clips only the first update). `calcc.c`: the three
+curve EMAs are updated with it; `x_left` is the input amplitude below which
+fewer than `PS_NF_MIN_PTS_PER_CTRL` collected samples lie
+(`aether_data_left_x`, 0 when there is no such point or it lies above 0.5).
+Reason (ANAN fork build 1100): with a two-tone the fit had no data below
+x ~0.1 and swung the magnitude correction to about 8x at x = 0.04; the EMA
+kept the swing in the applied correction (iqc). The fitted splines, scheck
+and the display of the raw fit are unchanged.

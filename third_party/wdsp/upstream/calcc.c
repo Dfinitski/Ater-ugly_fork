@@ -875,6 +875,32 @@ static double top_bucket_useful_frac(const CurveEMA* m, double bottom)
 	return frac_top_bucket;
 }
 
+// AetherSDR patch 37: the input amplitude from which the collected data
+// supports the fit -- the PS_NF_MIN_PTS_PER_CTRL-th smallest x (0 when there
+// are not that many, i.e. no flat part).
+static int aether_cmp_double (const void* p, const void* q)
+{
+	const double a = *(const double*)p, b = *(const double*)q;
+	return (a > b) - (a < b);
+}
+
+static double aether_data_left_x (CALCC a)
+{
+	const int k = PS_NF_MIN_PTS_PER_CTRL;
+	if (!a->x || a->nsamps <= k)
+		return 0.0;
+	double* tmp = (double*)malloc(a->nsamps * sizeof(double));
+	if (!tmp)
+		return 0.0;
+	memcpy(tmp, a->x, a->nsamps * sizeof(double));
+	qsort(tmp, a->nsamps, sizeof(double), aether_cmp_double);
+	double v = tmp[k - 1];
+	free(tmp);
+	if (!(v >= 0.0) || v > 0.5)   // NaN, or data missing far up: keep the fit as it is
+		return 0.0;
+	return v;
+}
+
 static void size_calcc (CALCC a)
 {
 	a->nsamps = a->ps_colct->nsamps;
@@ -1723,11 +1749,17 @@ static void calc (CALCC a)
 		goto cleanup;
 	}
 
-	curve_ema_update(&a->m_calavg, a->m_spline);
-	a->m_prev_y = a->m_calavg.ys[0];
-	curve_ema_update(&a->c_calavg, a->c_spline);
-	a->c_prev_y = a->c_calavg.ys[0];
-	curve_ema_update(&a->s_calavg, a->s_spline);
+	// AetherSDR patch 37: the applied curves follow the fit only where the
+	// data is (from the input amplitude below which fewer than
+	// PS_NF_MIN_PTS_PER_CTRL samples lie), flat to its left.
+	{
+		const double x_left = aether_data_left_x(a);
+		curve_ema_update_left(&a->m_calavg, a->m_spline, x_left);
+		a->m_prev_y = a->m_calavg.ys[0];
+		curve_ema_update_left(&a->c_calavg, a->c_spline, x_left);
+		a->c_prev_y = a->c_calavg.ys[0];
+		curve_ema_update_left(&a->s_calavg, a->s_spline, x_left);
+	}
 	a->s_prev_y = a->s_calavg.ys[0];
 
 	EnterCriticalSection (&a->disp.cs_disp);

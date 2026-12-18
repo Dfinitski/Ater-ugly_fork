@@ -127,6 +127,8 @@ void curve_ema_init2(CurveEMA *e,
 double curve_ema_get_y(const CurveEMA *e, double x);
 
 void curve_ema_update(CurveEMA *e, const NS_Spline *s);
+// AetherSDR patch 37: flat left of x_left, every value clipped.
+void curve_ema_update_left(CurveEMA *e, const NS_Spline *s, double x_left);
 
 void curve_ema_enforce_monotone(CurveEMA *e, double x_start);
 

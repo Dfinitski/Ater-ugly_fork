@@ -899,6 +899,66 @@ void curve_ema_update(CurveEMA *e, const NS_Spline *s)
 
     e->count++;
 }
+// AetherSDR patch 37: curve_ema_update() with the curve held flat left of
+// x_left (the lowest input amplitude the data supports) and every new value
+// clipped to [y_clip_lo, y_clip_hi], not only the first. Left of the data
+// the fitted spline is free; with a two-tone, whose envelope passes through
+// the low amplitudes quickly, it swung to a magnitude correction of ~8x at
+// x = 0.04 (ANAN fork build 1100). The EMA's slow low-x alpha kept such a
+// swing in the applied correction for many calibrations.
+void curve_ema_update_left(CurveEMA *e, const NS_Spline *s, double x_left)
+{
+    if (!s) return;
+    double bnd   = e->x_alpha_boundary;
+    double width = (bnd > 0.0) ? fmax(0.02, bnd * 0.20) : 0.0;
+    double y_left = NAN;
+
+    for (int i = 0; i < CURVE_EMA_PTS; i++) {
+        double xi = e->xs[i];
+        double local_alpha;
+        if (bnd <= 0.0 || e->alpha_lo == e->alpha) {
+            local_alpha = e->alpha;
+        } else {
+            double lo_edge = bnd - width * 0.5;
+            double hi_edge = bnd + width * 0.5;
+            if (xi <= lo_edge) {
+                local_alpha = e->alpha_lo;
+            } else if (xi >= hi_edge) {
+                local_alpha = e->alpha;
+            } else {
+                double t = (xi - lo_edge) / (hi_edge - lo_edge);
+                double blend = 0.5 * (1.0 - cos(t * 3.14159265358979323846));
+                local_alpha = e->alpha_lo + blend * (e->alpha - e->alpha_lo);
+            }
+        }
+        if (e->warmup_cycles > 0 && e->count > 0 && e->count <= e->warmup_cycles)
+            local_alpha = e->alpha;
+
+        double new_y;
+        if (xi < x_left) {
+            if (isnan(y_left)) {
+                y_left = ns_eval_near_clamped(s, x_left, 1.0);
+                if (isnan(y_left)) y_left = 1.0;
+                y_left = fmax(e->y_clip_lo, fmin(e->y_clip_hi, y_left));
+            }
+            new_y = y_left;
+        } else {
+            double prev_y = (i > 0) ? e->ys[i-1] : 1.0;
+            new_y = ns_eval_near_clamped(s, xi, prev_y);
+            if (isnan(new_y)) new_y = 1.0;
+            new_y = fmax(e->y_clip_lo, fmin(e->y_clip_hi, new_y));
+        }
+
+        if (e->count == 0) {
+            e->ys[i] = new_y;
+        } else {
+            e->ys[i] = local_alpha * new_y + (1.0 - local_alpha) * e->ys[i];
+        }
+    }
+
+    e->count++;
+}
+
 void curve_ema_enforce_monotone(CurveEMA *e, double x_start)
 {
     for (int i = CURVE_EMA_PTS - 2; i >= 0; i--) {
