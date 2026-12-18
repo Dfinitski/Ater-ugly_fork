@@ -3399,15 +3399,22 @@ void P2Transport::setTxDriveLevel(int level)
         return;
     m_drive = level;
     m_driveAtomic.store(level, std::memory_order_relaxed);
-    // The feedback amplitude is proportional to the drive (the drive byte
-    // scales the DAC output): a change of D dB is met by D dB more feedback
-    // attenuation, in whole dB once it reaches 1 dB.
+    // The feedback amplitude follows the drive: a change of D dB is met by
+    // slope x D dB more feedback attenuation, in whole dB once it reaches
+    // 1 dB. Build 1098 (operator, 17.12, PureSignal dropping its correction):
+    // the slope was taken as 1 (feedback proportional to the drive byte), but
+    // the radio's output is not -- drive 8 -> 70 (+18.8 dB) put the
+    // attenuator 5 -> 23 dB while the feedback rose only ~8 dB (13 dB was
+    // right): the feedback fell to 51 ("Low FB Level") and calcc dropped the
+    // correction. The slope is now learnt from settled levels
+    // (AnanPureSignal::learnAttSlope), starting at 0.5.
     bool attChanged = false;
     if (m_psAttFollowDrive && m_psEnabled && level > 0) {
         if (m_psDriveRef <= 0.0) {
             m_psDriveRef = level;
         } else {
-            const double predDb = 20.0 * std::log10(double(level) / m_psDriveRef);
+            const double slope = std::clamp(m_psAttSlope.load(std::memory_order_relaxed), 0.2, 1.0);
+            const double predDb = slope * 20.0 * std::log10(double(level) / m_psDriveRef);
             if (std::abs(predDb) >= 1.0) {
                 const int step = int(std::lround(predDb));
                 const int newAtt = std::clamp(m_psAttDb + step, 0, 31);
@@ -3415,7 +3422,7 @@ void P2Transport::setTxDriveLevel(int level)
                 // moved -- at 0 or 31 dB the rest is owed, so coming back the
                 // attenuator does not undershoot (kept across pauses now, a
                 // clamped step would otherwise stay wrong for good).
-                m_psDriveRef *= std::pow(10.0, (newAtt - m_psAttDb) / 20.0);
+                m_psDriveRef *= std::pow(10.0, (newAtt - m_psAttDb) / (20.0 * slope));
                 if (newAtt != m_psAttDb) {
                     m_psAttDb = newAtt;
                     m_psAttNow.store(newAtt, std::memory_order_relaxed);

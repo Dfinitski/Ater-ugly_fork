@@ -319,6 +319,11 @@ public:
     // Build 838: the next drive becomes the PS attenuator's reference.
     Q_INVOKABLE void resetPsDriveRef();
     int psAttNow() const { return m_psAttNow.load(std::memory_order_relaxed); }
+    // Build 1098: dB of feedback per dB of drive (20 log of the drive byte)
+    // for the attenuator's feed-forward; learnt by AnanPureSignal from its
+    // settled levels. Any thread.
+    void setPsAttDriveSlope(double s) { m_psAttSlope.store(s, std::memory_order_relaxed); }
+    double psAttDriveSlope() const { return m_psAttSlope.load(std::memory_order_relaxed); }
     // Firmware test (01.11): DDC0 on the TX DAC like DDC1 (ADC index 2), so
     // the synchronised pair must match sample for sample.
     Q_INVOKABLE void setPsLoopbackTest(bool on);
@@ -666,6 +671,7 @@ private:
     int m_psAdc = 0;   // feedback ADC index (0 / 1)
     int m_psAttDb = 0;
     bool m_psAttFollowDrive = false;
+    std::atomic<double> m_psAttSlope{0.5};   // build 1098, see setPsAttDriveSlope
     double m_psDriveRef = 0.0;         // the drive the present m_psAttDb belongs to (0 = next); kept across pauses (build 837)
     std::atomic<int> m_psAttNow{0};
     std::function<void(const double*, const double*, int, double)> m_psSink;

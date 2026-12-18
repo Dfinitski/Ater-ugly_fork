@@ -1475,3 +1475,10 @@ smoothTau)`; 0.05 .. 100, 0 = upstream's 10000), kept in `aether_gmax` across
 the finished mask to it again (the Trained method's binary decision and the AE
 filter come after the laws' clamp) and keeps the floor not above it -- the
 mask between floor and ceiling, as in AetherSDR.
+
+## Patch 36 — `GetPSFitQuality()`: which fit check rejected a calibration (diagnostics only)
+
+`calcc.c` (upstream engine only): a `PORT` accessor returning
+`m_nfres->quality`, `c_nfres->quality` and `s_nfres->quality` of the last
+calculation, read under `calcc.cs_update`. The host logs the `NF_FIT_BAD_*`
+bits next to "fit quality bad" (ANAN fork build 1098). Behaviour unchanged.

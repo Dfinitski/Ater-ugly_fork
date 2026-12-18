@@ -70,7 +70,7 @@ constexpr int kScheckMode = 2;
 // learning).
 constexpr double kHeatTauS = 42.0;
 constexpr double kCoolTauS = 90.0;
-constexpr double kHeatDelayNs = 1205.0;
+[[maybe_unused]] constexpr double kHeatDelayNs = 1205.0;   // build 1098: not applied
 constexpr double kHeatRefDrive = 108.0;
 constexpr double kHeatApplyStepNs = 10.0;
 // Drive feed-forward: P2Transport::setTxDriveLevel (anan160) moves the
@@ -1118,6 +1118,8 @@ void AnanPureSignal::setTransport(QObject* transport)
 {
     m_transport = transport;
     m_p2 = qobject_cast<P2Transport*>(transport);
+    if (m_p2)
+        m_p2->setPsAttDriveSlope(m_attSlope);   // build 1098: what was learnt so far
 }
 
 void AnanPureSignal::setFeedbackAdc(int adc)
@@ -1290,7 +1292,10 @@ bool AnanPureSignal::restorePreviousDelay()
 
 double AnanPureSignal::effectiveDelayNs() const
 {
-    return m_s.ampDelayNs + kHeatDelayNs * (m_heat - m_heatAtMeas);
+    // Build 1098 (operator, 17.12: "I changed the amplifier's thermal
+    // compensation, the power is stable now, there is no need to follow the
+    // heating"): the amp delay is the band's measured one, no heat drift.
+    return m_s.ampDelayNs;
 }
 
 // The heat state, every tick (50 ms); the WDSP delay follows it in 10 ns
@@ -1321,14 +1326,41 @@ void AnanPureSignal::heatTick()
         m_delayAppliedNs = eff;
         SetPSTXDelay(m_channel, 1.0e-9 * eff);
     }
-    if (m_keyed && now - m_heatLogMs >= 10000) {
-        m_heatLogMs = now;
-        qCInfo(lcAnanPs).nospace() << "PureSignal heat delay: heat " << QString::number(m_heat, 'f', 2)
-                                   << " (measured at " << QString::number(m_heatAtMeas, 'f', 2) << "), amp delay "
-                                   << m_s.ampDelayNs << " + " << QString::number(eff - m_s.ampDelayNs, 'f', 0)
-                                   << " = " << QString::number(eff, 'f', 0) << " ns, drive "
-                                   << (m_p2 ? m_p2->driveLevel() : -1);
+    // Build 1098: no heat drift of the delay, so no heat delay line either.
+}
+
+// ANAN fork build 1098 (operator, 17.12: "what exactly is bad for
+// PureSignal, that it keeps recalibrating"). The attenuator's drive
+// feed-forward (P2Transport::setDrive) took the feedback as proportional to
+// the drive byte and overshot (drive 8 -> 70: att 5 -> 23 dB where 13 dB was
+// right). Each settled level in the window gives a point: the drive in dB
+// and the attenuation that would hold the 152 target there. Two points at
+// least 3 dB of drive apart give the slope (dB of attenuation per dB of
+// drive), averaged and clamped to 0.2..1.0, and handed to the transport.
+void AnanPureSignal::learnAttSlope(int drive, int attDb, int fb)
+{
+    const double dDb = 20.0 * std::log10(double(drive));
+    const double aDb = double(attDb) + 20.0 * std::log10(double(fb) / kFbTarget);
+    if (!std::isfinite(dDb) || !std::isfinite(aDb))
+        return;
+    if (!std::isfinite(m_slopePtDriveDb) || std::abs(dDb - m_slopePtDriveDb) < 3.0) {
+        m_slopePtDriveDb = dDb;   // the same drive (or the first point): the latest level
+        m_slopePtAttDb = aDb;
+        return;
     }
+    const double k = std::clamp((aDb - m_slopePtAttDb) / (dDb - m_slopePtDriveDb), 0.2, 1.0);
+    const double before = m_attSlope;
+    m_attSlope = 0.5 * m_attSlope + 0.5 * k;
+    if (m_p2)
+        m_p2->setPsAttDriveSlope(m_attSlope);
+    qCInfo(lcAnanPs).nospace() << "PureSignal auto-attenuate: drive slope " << QString::number(k, 'f', 2)
+                               << " dB/dB measured (drive " << QString::number(m_slopePtDriveDb, 'f', 1)
+                               << " -> " << QString::number(dDb, 'f', 1) << " dB, att for 152 "
+                               << QString::number(m_slopePtAttDb, 'f', 1) << " -> " << QString::number(aDb, 'f', 1)
+                               << " dB), used " << QString::number(before, 'f', 2) << " -> "
+                               << QString::number(m_attSlope, 'f', 2);
+    m_slopePtDriveDb = dDb;
+    m_slopePtAttDb = aDb;
 }
 
 void AnanPureSignal::setAutoAttenuate(bool on)
@@ -1915,7 +1947,34 @@ void AnanPureSignal::tick()
                                        << kStNames[std::clamp(m_info[15], 0, 9)] << ", last good calibration "
                                        << m_info[5] << ", correcting " << m_info[14] << ", feedback "
                                        << m_info[4] << ", att " << m_s.attDb << " dB, amp delay "
-                                       << m_s.ampDelayNs << " ns";
+                                       << m_s.ampDelayNs << " ns, drive " << (m_p2 ? m_p2->driveLevel() : -1);
+#if !AETHER_WDSP_PS_CLASSIC
+            // Build 1098 (operator, 17.12: "what exactly is bad for
+            // PureSignal, that it keeps recalibrating"): which NURBS fit
+            // check rejected the curve (WDSP patch 36).
+            if (m_info[1] || m_info[2] || m_info[3]) {
+                int q[3] = {0, 0, 0};
+                GetPSFitQuality(m_channel, q);
+                const auto bits = [](int v) {
+                    QStringList n;
+                    if (v & 0x10) n << QStringLiteral("CONDNUM");
+                    if (v & 0x20) n << QStringLiteral("NOCONV");
+                    if (v & 0x40) n << QStringLiteral("RANGE");
+                    if (v & 0x80) n << QStringLiteral("TOOFEW");
+                    if (v & 0x100) n << QStringLiteral("OVERFIT");
+                    if (v & 0x200) n << QStringLiteral("BOUNDS");
+                    if (v & 0x1) n << QStringLiteral("outliers");
+                    if (v & 0x2) n << QStringLiteral("adapted");
+                    if (v & 0x8) n << QStringLiteral("cv-marginal");
+                    if (v & 0x40000) n << QStringLiteral("nonmonotone");
+                    return n.isEmpty() ? QStringLiteral("ok") : n.join(QLatin1Char('+'));
+                };
+                qCInfo(lcAnanPs).noquote() << "PureSignal: fit quality flags -- AM/AM" << bits(q[0])
+                                           << "| AM/PM cos" << bits(q[1]) << "| AM/PM sin" << bits(q[2])
+                                           << QStringLiteral("(0x%1 0x%2 0x%3)").arg(q[0], 0, 16)
+                                                  .arg(q[1], 0, 16).arg(q[2], 0, 16);
+            }
+#endif
         }
 #if !AETHER_WDSP_PS_CLASSIC
         // Which point of which curve broke scheck (WDSP patch, every failure
@@ -2165,6 +2224,11 @@ void AnanPureSignal::tick()
             const bool levelOff = attemptsChanged && settled && needRecal;
             if (attemptsChanged && settled && !needRecal && fb > 0)
                 m_fbEma = m_fbEma > 0.0 ? m_fbEma + 0.3 * (double(fb) - m_fbEma) : double(fb);
+            // Build 1098: a settled level in the window teaches the
+            // attenuator's drive feed-forward its slope.
+            if (m_s.autoAttenuate && attemptsChanged && settled && !fbOverload && m_keyed && !m_cw
+                && m_measStep < 0 && fb >= kFbWinLow && fb <= kFbWinHigh && m_p2 && m_p2->driveLevel() > 0)
+                learnAttSlope(m_p2->driveLevel(), m_s.attDb, fb);
             if (m_s.autoAttenuate && attemptsChanged && settled && !needRecal && !fbOverload
                 && m_measStep < 0 && m_fbEma > 0.0
                 && (m_fbEma > kFbWinHigh || (m_fbEma < kFbWinLow && m_s.attDb > 0))) {

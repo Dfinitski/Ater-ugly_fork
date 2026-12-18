@@ -447,10 +447,7 @@ void PsAmpViewDialog::refresh()
              .arg(QStringLiteral(" (") + (st.band.isEmpty() ? QString() : st.band.toHtmlEscaped() + QStringLiteral(", "))
                   + QStringLiteral("ADC%1)").arg(ps->settings().feedbackAdc + 1))
              .arg(st.effDelayNs, 0, 'f', 0)
-             .arg(delayNote + tr(" (measured %1 + heat drift %2 ns, heat %3)")
-                                  .arg(ps->settings().ampDelayNs, 0, 'f', 0)
-                                  .arg(st.heatDriftNs, 0, 'f', 0)
-                                  .arg(st.heat, 0, 'f', 2));
+             .arg(delayNote);   // build 1098: no heat drift any more
     t += tr("IMD3 sent <b>%1</b> / DAC <b>%2</b> / output <b>%3</b> dBc")
              .arg(num(st.imd3Host), num(st.imd3Ref), num(st.imd3Fb));
     // calcc health this transmission: failed calibrations and the corrections

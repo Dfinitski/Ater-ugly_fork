@@ -22,6 +22,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -268,6 +269,11 @@ private:
     long long m_hwLastUsedMs = 0;
     bool m_singleRunning = false;
     void finishResetWhileOff(int attempt);   // build 1097
+    // Build 1098: the attenuator's drive feed-forward slope, learnt.
+    void learnAttSlope(int drive, int attDb, int fb);
+    double m_attSlope = 0.5;
+    double m_slopePtDriveDb = std::numeric_limits<double>::quiet_NaN();
+    double m_slopePtAttDb = 0.0;
     static constexpr int kBlock = 1024;
     std::vector<double> m_accTx, m_accRx;
     std::vector<double> m_flipTx, m_flipRx;   // raw-DDC A/B copies (I/O thread)

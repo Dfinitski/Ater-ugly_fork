@@ -2241,6 +2241,21 @@ void GetPSScheckDiag (int channel, double* diag)
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
 }
 
+// AetherSDR patch 36 (diagnostics only): the NURBS fit quality flags of the
+// last calculation -- magnitude (m), cos (c), sin (s) -- so the host can say
+// which NF_FIT_BAD_* bit rejected a calibration.
+PORT
+void GetPSFitQuality (int channel, int* q3)
+{
+	CALCC a;
+	EnterCriticalSection (&txa[channel].calcc.cs_update);
+	a = txa[channel].calcc.p;
+	q3[0] = a->m_nfres ? a->m_nfres->quality : 0;
+	q3[1] = a->c_nfres ? a->c_nfres->quality : 0;
+	q3[2] = a->s_nfres ? a->s_nfres->quality : 0;
+	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+}
+
 PORT
 void SetPSReset (int channel, int reset)
 {

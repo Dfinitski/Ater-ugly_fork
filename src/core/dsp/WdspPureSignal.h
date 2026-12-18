@@ -40,6 +40,8 @@ void SetPSScheckOff(int channel, int off);
 // Patch 28: 0 upstream, 1 off (logged only), 2 as Thetis classic (compare
 // from x = 0.25 up, reject a negative magnitude correction).
 void SetPSScheckMode(int channel, int mode);
+// Patch 36: the NURBS fit quality flags of the last calculation (m, c, s).
+void GetPSFitQuality(int channel, int* q3);
 #endif
 void PSSaveCorr(int channel, char* filename);
 void PSRestoreCorr(int channel, char* filename);
