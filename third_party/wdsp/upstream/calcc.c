@@ -255,7 +255,8 @@ void print_EQ_Samples(CALCC a);
 #define PS_NF_ORDERING_MODE       NF_ORDER_BY_X         
 #define PS_NF_SPEARMAN_THRESH     0.85             
 #define PS_NF_MAG_PREFILT_XMIN    0.04                    
-#define PS_NF_MAG_PREFILT_YMAX    1.8                     
+#define PS_NF_MAG_PREFILT_YMAX    3.0   /* AetherSDR patch 38: was 1.8 */
+#define PS_MAG_CLIP_HI            3.0   /* AetherSDR patch 38: applied magnitude correction ceiling, was 2.0 */
 #define PS_NF_PHS_PREFILT_XMIN    0.02                  
 #define PS_NF_PHS_PREFILT_YMAX    0.0                         
 
@@ -972,7 +973,7 @@ static void size_calcc (CALCC a)
 	a->c_anchor_valid = 0;
 	a->s_anchor_valid = 0;
 
-	curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, 2.0);
+	curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, PS_MAG_CLIP_HI);
 	curve_ema_init2(&a->c_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
 	curve_ema_init2(&a->s_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
 
@@ -1754,6 +1755,10 @@ static void calc (CALCC a)
 	// PS_NF_MIN_PTS_PER_CTRL samples lie), flat to its left.
 	{
 		const double x_left = aether_data_left_x(a);
+		// Patch 38: a correction restored from a file keeps the ceiling it
+		// was saved with (2.0 before this patch).
+		if (a->m_calavg.y_clip_hi < PS_MAG_CLIP_HI)
+			a->m_calavg.y_clip_hi = PS_MAG_CLIP_HI;
 		curve_ema_update_left(&a->m_calavg, a->m_spline, x_left);
 		a->m_prev_y = a->m_calavg.ys[0];
 		curve_ema_update_left(&a->c_calavg, a->c_spline, x_left);
@@ -1997,7 +2002,7 @@ void pscc (int channel, int size, double* tx, double* rx)
 					nf_curve_free(a->s_nurb); a->s_nurb = NULL;
 				}
 				a->m_prev_y = 1.0; a->c_prev_y = 1.0; a->s_prev_y = 0.0;
-				curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, 2.0);
+				curve_ema_init2(&a->m_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND,  0.1, PS_MAG_CLIP_HI);
 				curve_ema_init2(&a->c_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
 				curve_ema_init2(&a->s_calavg, PS_NS_EMA_ALPHA, PS_NS_EMA_ALPHA_LO, PS_NS_EMA_X_BND, -1.1, 1.1);
 				a->m_fold_prev      = 0;

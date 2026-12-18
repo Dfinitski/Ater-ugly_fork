@@ -1496,3 +1496,15 @@ Reason (ANAN fork build 1100): with a two-tone the fit had no data below
 x ~0.1 and swung the magnitude correction to about 8x at x = 0.04; the EMA
 kept the swing in the applied correction (iqc). The fitted splines, scheck
 and the display of the raw fit are unchanged.
+
+## Patch 38 — PureSignal magnitude: samples and applied correction up to 3.0
+
+`calcc.c`: `PS_NF_MAG_PREFILT_YMAX` 1.8 -> 3.0 (the magnitude fit's
+pre-filter dropped every sample needing more than 1.8x) and the applied
+magnitude curve's ceiling (`m_calavg` clip) 2.0 -> 3.0 (`PS_MAG_CLIP_HI`,
+also raised on a curve restored from a file saved with 2.0). Reason (ANAN
+fork build 1101): an ANAN-100D at drive 70 needed 1.45..4.2x at input
+amplitudes below 0.2; the pre-filter left those amplitudes nearly empty and
+the fit failed (CONDNUM, spline error > 50x noise), dropping the correction
+every few seconds. The operator chose 3.0 over 4.5.
+
