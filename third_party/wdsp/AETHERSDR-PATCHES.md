@@ -1508,3 +1508,23 @@ amplitudes below 0.2; the pre-filter left those amplitudes nearly empty and
 the fit failed (CONDNUM, spline error > 50x noise), dropping the correction
 every few seconds. The operator chose 3.0 over 4.5.
 
+## Patch 39 — PureSignal fits with the points it has and keeps the correction on failures
+
+`calcc.c` (ANAN fork build 1102; operator: "let it fit with the points it
+has -- a simpler but correct curve -- and never drop the correction"):
+
+- `aether_fit_retry()`: the magnitude, cos and sin NURBS fits are tried with
+  `PS_NF_N_CTRL` (20) control points, then 12, then 8, until one passes the
+  `NF_FIT_BAD` checks; the last attempt is returned as before otherwise.
+  Fewer control points leave no knot span without samples where the data is
+  thin (low input amplitudes of a two-tone), which made the fine fit
+  ill-conditioned (CONDNUM).
+- The control-point averages (`m/c/s_ctrl_ema`) start again when the
+  control count changes; `m/c/s_ctrl_n` now hold the averaged count (they
+  were overwritten with the configured count before each fit).
+- The magnitude start pin and the cold-start left limit follow patch 38's
+  ceiling (`PS_MAG_CLIP_HI`, were 2.0 and 1.8).
+- `LCALC`: a failed calculation keeps the correction in force and collects
+  again; only `PS_KEEP_FAILS_MAX` (30, about 10 s) failures in a row reset.
+  Upstream reset after 3. The deadlock reset (top bucket) is unchanged.
+

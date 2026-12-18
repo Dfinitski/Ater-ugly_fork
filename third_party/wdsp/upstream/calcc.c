@@ -257,6 +257,7 @@ void print_EQ_Samples(CALCC a);
 #define PS_NF_MAG_PREFILT_XMIN    0.04                    
 #define PS_NF_MAG_PREFILT_YMAX    3.0   /* AetherSDR patch 38: was 1.8 */
 #define PS_MAG_CLIP_HI            3.0   /* AetherSDR patch 38: applied magnitude correction ceiling, was 2.0 */
+#define PS_KEEP_FAILS_MAX         30    /* AetherSDR patch 39: consecutive failed calculations before a reset, was 3 */
 #define PS_NF_PHS_PREFILT_XMIN    0.02                  
 #define PS_NF_PHS_PREFILT_YMAX    0.0                         
 
@@ -902,6 +903,28 @@ static double aether_data_left_x (CALCC a)
 	return v;
 }
 
+// AetherSDR patch 39 (operator, ANAN fork build 1102: "let it fit with the
+// points it has -- a simpler but correct curve -- and never drop the
+// correction"): a fit rejected by its quality checks, or not made at all, is
+// tried again with fewer control points (PS_NF_N_CTRL, then 12, then 8): a
+// coarse curve over the data present instead of an ill-conditioned fine one
+// (CONDNUM where a knot span has no samples). The last attempt is returned
+// as it is, so the callers' checks see what they saw before.
+static NF_Curve* aether_fit_retry (NF_WS ws, const NF_Point2* pts, int n, NF_Config* cfg, NF_FitResult* res)
+{
+	static const int tries[3] = { PS_NF_N_CTRL, 12, 8 };
+	NF_Curve* c = NULL;
+	for (int t = 0; t < 3; t++)
+	{
+		if (c) { nf_curve_free(c); c = NULL; }
+		cfg->n_ctrl = tries[t];
+		c = nf_fit(ws, pts, n, cfg, res);
+		if (c && !(res->quality & NF_FIT_BAD))
+			break;
+	}
+	return c;
+}
+
 static void size_calcc (CALCC a)
 {
 	a->nsamps = a->ps_colct->nsamps;
@@ -1312,7 +1335,7 @@ static void calc (CALCC a)
 			a->x, a->ym, a->nsamps, EXTP0_PIN_X_LO, EXTP0_PIN_X_HEAD_MAX);
 		double y_pin_raw = pin_res.y_at_1;
 		if (y_pin_raw < 0.1) y_pin_raw = 0.1;
-		if (y_pin_raw > 2.0) y_pin_raw = 2.0;
+		if (y_pin_raw > PS_MAG_CLIP_HI) y_pin_raw = PS_MAG_CLIP_HI;	// AetherSDR patch 39: was 2.0
 		if (!a->m_y_pin_valid)
 		{
 			a->m_y_pin_try   = y_pin_raw;
@@ -1367,10 +1390,11 @@ static void calc (CALCC a)
 	a->m_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
 	a->m_config->y_min               = PS_NF_MAG_YMIN;
 	a->m_config->y_max               = PS_NF_MAG_YMAX;
-	a->m_ctrl_n = a->m_config->n_ctrl;
+	// AetherSDR patch 39: m_ctrl_n is the count the control-point average holds (set at its start).
 
-	if (eq_used) a->m_nurb = nf_fit(a->m_nf_ws, a->m_eqd,  a->eq_n,   a->m_config, a->m_nfres);
-	else         a->m_nurb = nf_fit(a->m_nf_ws, a->m_data, a->nsamps, a->m_config, a->m_nfres);
+	// AetherSDR patch 39: fewer control points when the fine fit fails.
+	if (eq_used) a->m_nurb = aether_fit_retry(a->m_nf_ws, a->m_eqd,  a->eq_n,   a->m_config, a->m_nfres);
+	else         a->m_nurb = aether_fit_retry(a->m_nf_ws, a->m_data, a->nsamps, a->m_config, a->m_nfres);
 
 	if (a->m_nurb == NULL)
 	{
@@ -1445,10 +1469,11 @@ static void calc (CALCC a)
 	a->c_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
 	a->c_config->y_min               = PS_NF_PHS_YMIN;
 	a->c_config->y_max               = PS_NF_PHS_YMAX;
-	a->c_ctrl_n = a->c_config->n_ctrl;
+	// AetherSDR patch 39: c_ctrl_n is the count the control-point average holds (set at its start).
 
-	if (eq_used) a->c_nurb = nf_fit(a->c_nf_ws, a->c_eqd, a->eq_n, a->c_config, a->c_nfres);
-	else         a->c_nurb = nf_fit(a->c_nf_ws, a->c_data, a->nsamps, a->c_config, a->c_nfres);
+	// AetherSDR patch 39: fewer control points when the fine fit fails.
+	if (eq_used) a->c_nurb = aether_fit_retry(a->c_nf_ws, a->c_eqd,  a->eq_n,   a->c_config, a->c_nfres);
+	else         a->c_nurb = aether_fit_retry(a->c_nf_ws, a->c_data, a->nsamps, a->c_config, a->c_nfres);
 
 	if (a->c_nurb == NULL)
 	{
@@ -1523,10 +1548,11 @@ static void calc (CALCC a)
 	a->s_config->irls_epsilon        = PS_NF_IRLS_EPSILON;
 	a->s_config->y_min               = PS_NF_PHS_YMIN;
 	a->s_config->y_max               = PS_NF_PHS_YMAX;
-	a->s_ctrl_n = a->s_config->n_ctrl;
+	// AetherSDR patch 39: s_ctrl_n is the count the control-point average holds (set at its start).
 
-	if (eq_used) a->s_nurb = nf_fit(a->s_nf_ws, a->s_eqd, a->eq_n, a->s_config, a->s_nfres);
-	else         a->s_nurb = nf_fit(a->s_nf_ws, a->s_data, a->nsamps, a->s_config, a->s_nfres);
+	// AetherSDR patch 39: fewer control points when the fine fit fails.
+	if (eq_used) a->s_nurb = aether_fit_retry(a->s_nf_ws, a->s_eqd,  a->eq_n,   a->s_config, a->s_nfres);
+	else         a->s_nurb = aether_fit_retry(a->s_nf_ws, a->s_data, a->nsamps, a->s_config, a->s_nfres);
 
 	if (a->s_nurb == NULL)
 	{
@@ -1551,9 +1577,11 @@ static void calc (CALCC a)
 	{
 		const double alpha = 0.10;
 		int nc = a->m_nurb->n_ctrl;
+		if (nc != a->m_ctrl_n)
+			a->m_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
 		if (!a->m_ctrl_ema_valid)
 		{
-			const double COLD_START_LEFT_MAX = 1.8;
+			const double COLD_START_LEFT_MAX = PS_MAG_CLIP_HI;	// AetherSDR patch 39: was 1.8
 			double left_val = ns_eval_near_clamped(a->m_spline, 0.04,
 				a->m_calavg.ys[0]);
 			if (left_val > COLD_START_LEFT_MAX)
@@ -1589,6 +1617,8 @@ static void calc (CALCC a)
 	{
 		const double alpha = 0.10;
 		int nc = a->c_nurb->n_ctrl;
+		if (nc != a->c_ctrl_n)
+			a->c_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
 		if (!a->c_ctrl_ema_valid)
 		{
 			const double COLD_START_COS_MAX = 1.1;
@@ -1627,6 +1657,8 @@ static void calc (CALCC a)
 	{
 		const double alpha = 0.10;
 		int nc = a->s_nurb->n_ctrl;
+		if (nc != a->s_ctrl_n)
+			a->s_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
 		if (!a->s_ctrl_ema_valid)
 		{
 			const double COLD_START_SIN_MAX = 1.1;
@@ -2137,7 +2169,11 @@ void pscc (int channel, int size, double* tx, double* rx)
 							a->ctrl.state = LDELAY;
 						}
 					}
-					else if (++(a->ctrl.bs_count) >= 3)
+					// AetherSDR patch 39: failed calculations keep the correction
+					// in force and collect again; only a long run of them
+					// (PS_KEEP_FAILS_MAX, ~10 s) still resets. Upstream reset
+					// after 3, dropping a good correction for a noisy fit.
+					else if (++(a->ctrl.bs_count) >= PS_KEEP_FAILS_MAX)
 						a->ctrl.state = LRESET;
 					else if (InterlockedAnd (&a->mox, 1))
 						a->ctrl.state = LSETUP;
