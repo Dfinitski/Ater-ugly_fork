@@ -1958,6 +1958,26 @@ void AnanPureSignal::tick()
     GetPSInfo(m_channel, m_info.data());
     const bool changed = m_info != m_oldInfo;
     correctionStoreTick();   // build 834
+#if !AETHER_WDSP_PS_CLASSIC
+    // Build 1103 (operator, 17.12: "at full power it reached -50, but
+    // not fast"): after a drive change of 1.5 dB or more, Auto averages its
+    // next 8 calibrations with heavier weights (WDSP patch 40), so the
+    // correction reaches the new operating point in seconds, not 10-15 s.
+    if (m_s.enabled && m_keyed && !m_cw && m_p2 && m_s.mode == Mode::Auto && m_measStep < 0) {
+        const int d = m_p2->driveLevel();
+        if (d > 0) {
+            if (m_fastDriveRef <= 0) {
+                m_fastDriveRef = d;
+            } else if (std::abs(20.0 * std::log10(double(d) / double(m_fastDriveRef))) >= 1.5) {
+                SetPSFastAdapt(m_channel, kFastAdaptCals);
+                qCInfo(lcAnanPs).nospace() << "PureSignal: drive " << m_fastDriveRef << " -> " << d
+                                           << ", fast averaging for the next " << kFastAdaptCals
+                                           << " calibrations";
+                m_fastDriveRef = d;
+            }
+        }
+    }
+#endif
     // calcc health (02.11: "continuous recalibration after re-measuring the
     // delay"; the calibration line only appears for a SUCCESSFUL calcc --
     // binfo[5] counts those -- so failures and calcc's own resets were

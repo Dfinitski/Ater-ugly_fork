@@ -42,6 +42,8 @@ void SetPSScheckOff(int channel, int off);
 void SetPSScheckMode(int channel, int mode);
 // Patch 36: the NURBS fit quality flags of the last calculation (m, c, s).
 void GetPSFitQuality(int channel, int* q3);
+// Patch 40: the next n successful calibrations average with heavier weights.
+void SetPSFastAdapt(int channel, int n);
 #endif
 void PSSaveCorr(int channel, char* filename);
 void PSRestoreCorr(int channel, char* filename);

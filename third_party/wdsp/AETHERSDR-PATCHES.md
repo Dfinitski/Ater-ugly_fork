@@ -1528,3 +1528,14 @@ has -- a simpler but correct curve -- and never drop the correction"):
   again; only `PS_KEEP_FAILS_MAX` (30, about 10 s) failures in a row reset.
   Upstream reset after 3. The deadlock reset (top bucket) is unchanged.
 
+## Patch 40 — `SetPSFastAdapt()`: fast averaging for a few calibrations after a drive change
+
+`calcc.c` (ANAN fork build 1103; operator: "at full power it reached -50,
+but not fast"): a field `aether_fast` and a `PORT` setter
+`SetPSFastAdapt(channel, n)`. While it is above zero the control-point
+averages use `PS_FAST_CTRL_ALPHA` (0.50, normally 0.10) and the three curve
+averages at least `PS_FAST_CURVE_ALPHA` (0.60, normally 0.30); each
+successful calibration counts it down. The host sets it to 8 after a drive
+change of 1.5 dB or more. At drive 70 the correction took 10-15 s to settle
+at -50 dBc with the usual weights.
+

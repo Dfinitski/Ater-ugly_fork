@@ -269,6 +269,8 @@ private:
     long long m_hwLastUsedMs = 0;
     bool m_singleRunning = false;
     void finishResetWhileOff(int attempt);   // build 1097
+    int m_fastDriveRef = 0;                   // build 1103: drive at the last fast-averaging request
+    static constexpr int kFastAdaptCals = 8;  // build 1103
     // Build 1098: the attenuator's drive feed-forward slope, learnt.
     void learnAttSlope(int drive, int attDb, int fb);
     double m_attSlope = 0.5;

@@ -147,6 +147,8 @@ typedef struct _calcc
 	// solution whose magnitude correction goes negative (classic 0x10,
 	// "corrected drive < 0"). The negative check is active in modes 1 and 2.
 	int     scheck_off;
+	// AetherSDR patch 40: calibrations left with fast averaging (SetPSFastAdapt).
+	volatile long aether_fast;
 
 	struct _ctrl
 	{
@@ -257,6 +259,8 @@ void print_EQ_Samples(CALCC a);
 #define PS_NF_MAG_PREFILT_XMIN    0.04                    
 #define PS_NF_MAG_PREFILT_YMAX    3.0   /* AetherSDR patch 38: was 1.8 */
 #define PS_MAG_CLIP_HI            3.0   /* AetherSDR patch 38: applied magnitude correction ceiling, was 2.0 */
+#define PS_FAST_CTRL_ALPHA        0.50  /* AetherSDR patch 40: control-point average weight while fast (normally 0.10) */
+#define PS_FAST_CURVE_ALPHA       0.60  /* AetherSDR patch 40: curve average weight while fast (normally PS_NS_EMA_ALPHA) */
 #define PS_KEEP_FAILS_MAX         30    /* AetherSDR patch 39: consecutive failed calculations before a reset, was 3 */
 #define PS_NF_PHS_PREFILT_XMIN    0.02                  
 #define PS_NF_PHS_PREFILT_YMAX    0.0                         
@@ -1575,7 +1579,7 @@ static void calc (CALCC a)
 	}
 
 	{
-		const double alpha = 0.10;
+		const double alpha = (a->aether_fast > 0) ? PS_FAST_CTRL_ALPHA : 0.10;	// AetherSDR patch 40
 		int nc = a->m_nurb->n_ctrl;
 		if (nc != a->m_ctrl_n)
 			a->m_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
@@ -1615,7 +1619,7 @@ static void calc (CALCC a)
 	}
 
 	{
-		const double alpha = 0.10;
+		const double alpha = (a->aether_fast > 0) ? PS_FAST_CTRL_ALPHA : 0.10;	// AetherSDR patch 40
 		int nc = a->c_nurb->n_ctrl;
 		if (nc != a->c_ctrl_n)
 			a->c_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
@@ -1655,7 +1659,7 @@ static void calc (CALCC a)
 	}
 
 	{
-		const double alpha = 0.10;
+		const double alpha = (a->aether_fast > 0) ? PS_FAST_CTRL_ALPHA : 0.10;	// AetherSDR patch 40
 		int nc = a->s_nurb->n_ctrl;
 		if (nc != a->s_ctrl_n)
 			a->s_ctrl_ema_valid = 0;	// AetherSDR patch 39: another control count, start the average again
@@ -1791,11 +1795,34 @@ static void calc (CALCC a)
 		// was saved with (2.0 before this patch).
 		if (a->m_calavg.y_clip_hi < PS_MAG_CLIP_HI)
 			a->m_calavg.y_clip_hi = PS_MAG_CLIP_HI;
+		// Patch 40: after a drive change the host asks for a few
+		// calibrations with heavier weights, so the correction reaches the
+		// new operating point in seconds; the usual smoothing then resumes.
+		const int fast = a->aether_fast > 0;
+		CurveEMA* emas[3] = { &a->m_calavg, &a->c_calavg, &a->s_calavg };
+		double keep_alpha[3], keep_alpha_lo[3];
+		for (int e = 0; e < 3; e++)
+		{
+			keep_alpha[e] = emas[e]->alpha;
+			keep_alpha_lo[e] = emas[e]->alpha_lo;
+			if (fast)
+			{
+				emas[e]->alpha    = fmax(emas[e]->alpha,    PS_FAST_CURVE_ALPHA);
+				emas[e]->alpha_lo = fmax(emas[e]->alpha_lo, PS_FAST_CURVE_ALPHA);
+			}
+		}
 		curve_ema_update_left(&a->m_calavg, a->m_spline, x_left);
 		a->m_prev_y = a->m_calavg.ys[0];
 		curve_ema_update_left(&a->c_calavg, a->c_spline, x_left);
 		a->c_prev_y = a->c_calavg.ys[0];
 		curve_ema_update_left(&a->s_calavg, a->s_spline, x_left);
+		for (int e = 0; e < 3; e++)
+		{
+			emas[e]->alpha    = keep_alpha[e];
+			emas[e]->alpha_lo = keep_alpha_lo[e];
+		}
+		if (fast)
+			InterlockedDecrement(&a->aether_fast);
 	}
 	a->s_prev_y = a->s_calavg.ys[0];
 
@@ -2326,6 +2353,18 @@ void GetPSFitQuality (int channel, int* q3)
 	q3[0] = a->m_nfres ? a->m_nfres->quality : 0;
 	q3[1] = a->c_nfres ? a->c_nfres->quality : 0;
 	q3[2] = a->s_nfres ? a->s_nfres->quality : 0;
+	LeaveCriticalSection (&txa[channel].calcc.cs_update);
+}
+
+// AetherSDR patch 40: the next n successful calibrations average with
+// heavier weights (PS_FAST_CTRL_ALPHA, PS_FAST_CURVE_ALPHA); 0 ends it.
+PORT
+void SetPSFastAdapt (int channel, int n)
+{
+	CALCC a;
+	EnterCriticalSection (&txa[channel].calcc.cs_update);
+	a = txa[channel].calcc.p;
+	InterlockedExchange(&a->aether_fast, n > 0 ? n : 0);
 	LeaveCriticalSection (&txa[channel].calcc.cs_update);
 }
 
