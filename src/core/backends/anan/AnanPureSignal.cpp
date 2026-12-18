@@ -1188,6 +1188,28 @@ void AnanPureSignal::loadBandDelay()
     bool okH = false;
     const double h = st.value(delayKey("AnanPsDelayHeat_", k), QString()).toString().toDouble(&okH);
     m_heatAtMeas = (m_delayMeasured && okH) ? std::clamp(h, 0.0, 4.0) : 0.0;
+    // Build 1099 (operator, 17.12: "remember it"): the attenuator's drive
+    // slope learnt on this band and feedback ADC; a band without one starts
+    // from the last slope learnt anywhere, then 0.5.
+    {
+        bool okS = false;
+        double sl = st.value(delayKey("AnanPsAttSlope_", k), QString()).toString().toDouble(&okS);
+        const char* from = "this band";
+        if (!okS || !std::isfinite(sl)) {
+            sl = st.value(delayKey("AnanPsAttSlope_", QStringLiteral("last")), QString()).toString().toDouble(&okS);
+            from = "the last band learnt";
+        }
+        if (!okS || !std::isfinite(sl)) {
+            sl = 0.5;
+            from = "default";
+        }
+        m_attSlope = std::clamp(sl, 0.2, 1.0);
+        m_slopePtDriveDb = std::numeric_limits<double>::quiet_NaN();   // points of another band do not pair
+        if (m_p2)
+            m_p2->setPsAttDriveSlope(m_attSlope);
+        qCInfo(lcAnanPs).nospace() << "PureSignal: attenuator drive slope " << QString::number(m_attSlope, 'f', 2)
+                                   << " dB/dB (" << from << ")";
+    }
     m_measResult.clear();
     qCInfo(lcAnanPs).nospace() << "PureSignal: band " << m_band << ", feedback ADC" << m_s.feedbackAdc + 1
                                << ", amp delay " << m_s.ampDelayNs << " ns ("
@@ -1353,6 +1375,15 @@ void AnanPureSignal::learnAttSlope(int drive, int attDb, int fb)
     m_attSlope = 0.5 * m_attSlope + 0.5 * k;
     if (m_p2)
         m_p2->setPsAttDriveSlope(m_attSlope);
+    // Build 1099: kept for the band (and as the start for bands not learnt yet).
+    {
+        auto& st = AppSettings::instance();
+        const QString v = QString::number(m_attSlope, 'f', 3);
+        if (!m_band.isEmpty())
+            st.setValue(delayKey("AnanPsAttSlope_", bandKey(m_band)), v);
+        st.setValue(delayKey("AnanPsAttSlope_", QStringLiteral("last")), v);
+        st.save();
+    }
     qCInfo(lcAnanPs).nospace() << "PureSignal auto-attenuate: drive slope " << QString::number(k, 'f', 2)
                                << " dB/dB measured (drive " << QString::number(m_slopePtDriveDb, 'f', 1)
                                << " -> " << QString::number(dDb, 'f', 1) << " dB, att for 152 "
