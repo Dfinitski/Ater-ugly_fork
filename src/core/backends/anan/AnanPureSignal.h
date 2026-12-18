@@ -267,6 +267,7 @@ private:
     void checkSessionHwPeak();
     long long m_hwLastUsedMs = 0;
     bool m_singleRunning = false;
+    void finishResetWhileOff(int attempt);   // build 1097
     static constexpr int kBlock = 1024;
     std::vector<double> m_accTx, m_accRx;
     std::vector<double> m_flipTx, m_flipRx;   // raw-DDC A/B copies (I/O thread)

@@ -588,14 +588,11 @@ void AnanPureSignal::setEnabled(bool on)
         }
 #endif
         control(1, 0, 0, 0);
-        // The reset only takes effect while pscc runs (deskHPSDR): feed a few
-        // blocks of zeros when nothing else is feeding.
-        const wdsp::TxaShared txaHold;   // see WdspTxaGuard.h
-        if (txaHold && m_channel >= 0 && !m_feedOk.load()) {
-            std::vector<double> zero(2 * kBlock, 0.0);
-            for (int i = 0; i < 7; ++i)
-                pscc(m_channel, kBlock, zero.data(), zero.data());
-        }
+        // The reset only takes effect while pscc runs (deskHPSDR): feed
+        // blocks of zeros when nothing else is feeding -- build 1097: until
+        // the reset has gone through (finishResetWhileOff).
+        if (!m_feedOk.load())
+            finishResetWhileOff(0);
         // Build 1025: the two-tone (2 Tone, or TUNE's Two Tone) is no longer
         // stopped here -- PureSignal can be switched off and on under it to
         // compare the signal with and without the correction.
@@ -617,19 +614,54 @@ void AnanPureSignal::setEnabled(bool on)
             updateFeedGate();
             // Unkeyed within those 200 ms (the gate closed already): the
             // zeros of the receive-side switch-off, so the reset runs anyway.
-            if (!m_s.enabled && !m_feedOk.load(std::memory_order_acquire)) {
-                const wdsp::TxaShared txaHold;   // see WdspTxaGuard.h
-                if (txaHold && m_channel >= 0) {
-                    std::vector<double> zero(2 * kBlock, 0.0);
-                    for (int i = 0; i < 7; ++i)
-                        pscc(m_channel, kBlock, zero.data(), zero.data());
-                }
-            }
+            if (!m_s.enabled && !m_feedOk.load(std::memory_order_acquire))
+                finishResetWhileOff(0);   // build 1097: until it has gone through
         });
     } else {
         updateFeedGate();
     }
     emit statusChanged();
+}
+
+// ANAN fork build 1097 (operator, 17.12: "PureSignal switched off, then
+// 2 Tone on its applet: a picket fence of lines instead of two -- either
+// PureSignal is still applied though off, or another error"). OUR ERROR:
+// switched off, the reset was given seven blocks of zeros at once. calcc
+// carries it out only from a state that looks at it, and a calculation
+// still running (LCALC) holds it until the calculation ends -- after the
+// seven blocks, with nothing feeding pscc any more. The reset waited, the
+// predistortion (iqc) stayed on, and the TX panorama (the wire samples while
+// PS is off) showed its products. Now zeros are fed every 20 ms until calcc
+// reports the reset done (state LRESET, correction off: info[15] == 0,
+// info[14] == 0), for at most 2 s.
+void AnanPureSignal::finishResetWhileOff(int attempt)
+{
+    if (m_s.enabled || m_feedOk.load(std::memory_order_acquire))
+        return;   // on again, or the live feed carries the reset
+    bool done = false;
+    {
+        const wdsp::TxaShared txaHold;   // see WdspTxaGuard.h
+        if (!txaHold || m_channel < 0)
+            return;
+        std::vector<double> zero(2 * kBlock, 0.0);
+        for (int i = 0; i < 7; ++i)
+            pscc(m_channel, kBlock, zero.data(), zero.data());
+        std::array<int, 16> info{};
+        GetPSInfo(m_channel, info.data());
+        done = info[15] == 0 && info[14] == 0;
+    }
+    if (done) {
+        if (attempt > 0)
+            qCInfo(lcAnanPs) << "PureSignal: switched off, the reset went through after"
+                             << attempt * 20 << "ms (a calculation was running)";
+        return;
+    }
+    if (attempt >= 100) {
+        qCWarning(lcAnanPs) << "PureSignal: switched off, but calcc has not carried out the reset in 2 s"
+                               " -- the correction may still be applied";
+        return;
+    }
+    QTimer::singleShot(20, this, [this, attempt]() { finishResetWhileOff(attempt + 1); });
 }
 
 void AnanPureSignal::setMode(Mode mode)
