@@ -59,6 +59,9 @@ public:
     void setCwSilent(bool on) { m_cwSilent.store(on, std::memory_order_relaxed); }
     void setMonitorWanted(bool on) { m_monWanted.store(on, std::memory_order_relaxed); }
     void setFdvTxRunning(bool on) { m_fdvTx.store(on, std::memory_order_relaxed); }
+    // Build 1096: a two-tone TUNE -- the modulator is run on silence in step
+    // with the radio's clock, so its generator has blocks to fill.
+    void setTwoToneFeed(bool on) { m_twoToneFeed.store(on, std::memory_order_relaxed); }
     void setContext(const TxCoordinator::Context& ctx)
     {
         std::lock_guard<std::mutex> lock(m_ctxMutex);
@@ -106,6 +109,8 @@ private:
     std::atomic<bool> m_testTone{false};
     std::atomic<float> m_micGain{1.0f};
     std::atomic<bool> m_keyed{false};
+    std::atomic<bool> m_twoToneFeed{false};   // build 1096
+    std::vector<float> m_silence24;           // build 1096, TX thread
     std::atomic<bool> m_cwSilent{false};
     std::atomic<bool> m_monWanted{false};
     std::atomic<bool> m_fdvTx{false};

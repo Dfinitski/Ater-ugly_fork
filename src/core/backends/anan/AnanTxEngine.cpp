@@ -158,6 +158,26 @@ void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
             ctx = m_ctx;
         }
         micChain(m_scratch, keyed, ctx);
+    } else if (!fromRadio && !clientAudio && !s48.empty()
+               && m_twoToneFeed.load(std::memory_order_relaxed)
+               && m_keyed.load(std::memory_order_relaxed)) {
+        // Build 1096 (operator, 17.12: "Two Tone chosen in the TUNE button's
+        // menu -- and nothing is transmitted"): the two-tone is the TXA's
+        // generator, which only runs when the modulator is given audio. With
+        // the computer's microphone nothing reaches the modulator under a
+        // TUNE (the PC audio goes only to a MOX), so the radio's I/Q stayed
+        // at zero. Silence instead, in step with this packet (64 frames at
+        // 48 kHz = 32 at 24 kHz); the generator replaces it with the tones.
+        m_silence24.assign(s48.size() / 2, 0.0f);
+        TxCoordinator::Context ctx;
+        {
+            std::lock_guard<std::mutex> lock(m_ctxMutex);
+            ctx = m_ctx;
+        }
+        if (ctx.permitsDispatch(TxCoordinator::monotonicMs())) {
+            m_transport->setTxPrimeSamples(1536);
+            m_txDsp->processAudioBlock(m_silence24, TxAudioSource::EngineGenerated, ctx);
+        }
     }
     // The radio's clock: this packet is 64 frames at 48 kHz = 256 DUC
     // samples at 192 kHz. After the modulation above, so its IQ is queued.

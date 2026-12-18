@@ -11118,6 +11118,10 @@ void Hl2Backend::submitTxAudio(const QByteArray& int16Stereo, int sampleRateHz,
     // transmit thread (AnanTxEngine), and nothing may be mixed into it.
     if (m_ftxMicHoldIo.load(std::memory_order_relaxed))
         return;
+    // Build 1096: a two-tone TUNE -- AnanTxEngine feeds the modulator silence
+    // for the generator; no computer microphone or client audio beside it.
+    if (m_tuneTwoToneIo.load(std::memory_order_relaxed))
+        return;
     // Sticky per transmission until #5647 gives it a job in TxAudioSource
     // (see Hl2Backend.h). Assumes sources never interleave within one
     // transmission. EngineGenerated's only producer, startWsprPump(), is
@@ -11301,6 +11305,11 @@ void Hl2Backend::ananTuneTwoTone(bool on)
     if (on == m_tuneTwoToneActive)
         return;
     m_tuneTwoToneActive = on;
+    // Build 1096: the modulator runs on silence for the generator (AnanTxEngine),
+    // and nothing else is mixed into it (submitTxAudio).
+    m_tuneTwoToneIo.store(on, std::memory_order_relaxed);
+    if (m_txEngine)
+        m_txEngine->setTwoToneFeed(on);
     if (m_ps) {
         m_ps->setTwoTone(on);
     } else if (m_txDsp) {

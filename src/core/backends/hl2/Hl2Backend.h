@@ -2142,6 +2142,7 @@ private:
     // two-tone (PureSignal's settings, 700 + 1900 Hz) instead of the carrier.
     bool m_tuneTwoTone = false;
     bool m_tuneTwoToneActive = false;   // this TUNE turned the two-tone on
+    std::atomic<bool> m_tuneTwoToneIo{false};   // build 1096: the same, for the audio threads
     void ananTuneTwoTone(bool on);
     // Last setTxPower() drive, restored after TUNE. Seeded to TransmitModel's
     // rfPower default so an early TUNE restores something sane.
