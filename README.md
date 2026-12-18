@@ -10,8 +10,9 @@
 **What the fork adds**
 
 - openHPSDR Protocol 2 and Protocol 1 backend for the ANAN radios: up to 4 receivers, TX, drive, attenuators, LNA, Alex filters
-- PureSignal (WDSP calcc) with feedback attenuator auto-ranging, drive feed-forward,
-  manual per-band TX delay measurement with thermal drift compensation, Thetis-style scheck
+- PureSignal (WDSP calcc) with feedback attenuator auto-ranging, drive feed-forward with a
+  learnt slope, manual per-band TX delay measurement, Thetis-style scheck; the correction is
+  kept through failed calculations and settles in seconds after a drive change
 - HW Diag, RGMII tune, PS amplifier view and wideband monitor dialogs
 - S-meter calibration (correction, ATT and LNA compensation)
 - Noise floor shown in dBm / 500 Hz at the ADC, independent of the sample rate, FFT size and zoom
@@ -83,6 +84,24 @@ One receiver at 48 kHz with its sound through the sound card; the panorama is th
 band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the RF Gain slider
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
+
+## Build 1103
+
+Full notes: [docs/release-notes-build-1103.md](docs/release-notes-build-1103.md).
+
+- **PureSignal:** the correction is no longer dropped by failed calculations (a simpler curve
+  over the samples there are); it settles in seconds after a drive change; no spike at small
+  amplitudes; correction up to 3.0; the feedback attenuator follows the drive by a learnt slope,
+  kept per band; switching PureSignal off really removes the correction.
+- **Transmit:** TUNE with Two Tone works with the computer's microphone; TCI digital modes no
+  longer follow the microphone sliders; SSB power no longer low at start; microphone bias sent
+  at every connect.
+- **Connecting:** a copy claims its radio before connecting and keeps it on link loss; radios of
+  one board told apart by IP; look for a radio at a typed IP ("+"); Radio Setup → Network shows
+  the connection and the radios found.
+- **Windows:** HW Diag with ADC data line LEDs (Odyssey-3) and a height that follows its content;
+  Flex leftovers and GPS gone from Radio Setup; shortcut for the detached applet panel; the "+"
+  no longer cut; logo click → GitHub page; macOS disk image with an installer.
 
 ## Build 1076
 
