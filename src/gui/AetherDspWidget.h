@@ -163,6 +163,11 @@ private:
 
     AudioEngine*    m_audio;
     QStackedWidget* m_dspStack{nullptr};
+    // ANAN fork build 1117 (operator, 18.12: "the applet's height must follow
+    // its content after every switch of the noise reduction"): in compact
+    // (applet) mode the stack is as tall as the page shown, not the tallest.
+    bool m_compactFit{false};
+    void fitCompactStack();
     std::array<QPushButton*, NumDsps> m_dspBtns{};
 
     // NNR controls. The six advanced ones are uniform -- a slider, its value

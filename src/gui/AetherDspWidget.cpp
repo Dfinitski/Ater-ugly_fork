@@ -710,6 +710,52 @@ void AetherDspWidget::setCompactMode(bool on)
     // the applet would rather spend the width on the text.
     if (m_gainStrip) m_gainStrip->setMinimumWidth(on ? 70 : 120);
     if (m_gainLabel) m_gainLabel->setVisible(!on);
+
+    // ANAN fork build 1117 (operator, 18.12: "the applet is a copy of the
+    // Aetherial window, but an applet is something else"): no explanatory
+    // text in the applet (the methods' descriptions and the post-processing
+    // note stay in the AetherRX dialog), and its height follows the page of
+    // the method shown.
+    for (QLabel* lbl : findChildren<QLabel*>()) {
+        if (lbl->objectName() == QLatin1String("aetherDspExplanation")
+            || lbl->objectName() == QLatin1String("postProcessingNote"))
+            lbl->setVisible(!on);
+    }
+    m_compactFit = on;
+    if (m_dspStack) {
+        static const char* kFitProperty = "aetherCompactFitConnected";
+        if (!m_dspStack->property(kFitProperty).toBool()) {
+            m_dspStack->setProperty(kFitProperty, true);
+            connect(m_dspStack, &QStackedWidget::currentChanged, this, [this](int) { fitCompactStack(); });
+        }
+    }
+    fitCompactStack();
+}
+
+void AetherDspWidget::fitCompactStack()
+{
+    if (!m_dspStack)
+        return;
+    // QStackedLayout sizes itself to the largest page whose size policy is
+    // not Ignored: the hidden pages are Ignored in compact mode, so the stack
+    // -- and the applet with it -- is as tall as the page shown.
+    const int current = m_dspStack->currentIndex();
+    for (int i = 0; i < m_dspStack->count(); ++i) {
+        QWidget* page = m_dspStack->widget(i);
+        if (!page)
+            continue;
+        const bool ignore = m_compactFit && i != current;
+        page->setSizePolicy(ignore ? QSizePolicy::Ignored : QSizePolicy::Preferred,
+                            ignore ? QSizePolicy::Ignored : QSizePolicy::Preferred);
+    }
+    m_dspStack->updateGeometry();
+    m_dspStack->adjustSize();
+    updateGeometry();
+    for (QWidget* w = parentWidget(); w; w = w->parentWidget()) {
+        w->updateGeometry();
+        if (w->isWindow())
+            break;
+    }
 }
 
 void AetherDspWidget::setDialogMode(bool on)
@@ -1561,6 +1607,7 @@ QWidget* AetherDspWidget::buildMnrPage()
 
     auto* info = new QLabel("Smoothed minimum-statistics tracking learns steady background noise,\n"
                             "then applies a shared Wiener mask that preserves stereo balance.");
+    info->setObjectName(QStringLiteral("aetherDspExplanation"));   // build 1117: not in the applet
     info->setWordWrap(true);
     AetherSDR::ThemeManager::instance().applyStyleSheet(info, "QLabel { color: {{color.text.secondary}}; font-size: 11px; }");
     body->addSpacing(8);
@@ -1593,6 +1640,7 @@ QWidget* AetherDspWidget::buildRn2Page()
         "RNNoise — open-source recurrent neural-network voice denoiser. "
         "Removes stationary background noise (fans, hum, white-noise floor) "
         "while preserving speech.  Lightweight and CPU-only.");
+    lbl->setObjectName(QStringLiteral("aetherDspExplanation"));   // build 1117: not in the applet
     lbl->setWordWrap(true);
     lbl->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     AetherSDR::ThemeManager::instance().applyStyleSheet(lbl, "QLabel { color: {{color.text.secondary}}; font-size: 12px; }");
@@ -1808,6 +1856,7 @@ QWidget* AetherDspWidget::buildBnrPage()
 
     auto* info = new QLabel("GPU-accelerated AI noise removal (NVIDIA Maxine) — "
                             "runs in-process on a local NVIDIA GPU.");
+    info->setObjectName(QStringLiteral("aetherDspExplanation"));   // build 1117: not in the applet
     info->setWordWrap(true);
     AetherSDR::ThemeManager::instance().applyStyleSheet(info, "QLabel { color: {{color.text.secondary}}; font-size: 12px; }");
     body->addWidget(info);
@@ -2134,6 +2183,7 @@ QWidget* AetherDspWidget::buildNnrPage()
         "floor as is practical. An AGC riding the noise floor moves the level "
         "faster than this model's own 2-second level tracker follows, and the "
         "result sounds worse than no noise reduction at all.");
+    info->setObjectName(QStringLiteral("aetherDspExplanation"));   // build 1117: not in the applet
     info->setWordWrap(true);
     AetherSDR::ThemeManager::instance().applyStyleSheet(
         info, "QLabel { color: {{color.text.secondary}}; font-size: 12px; }");
@@ -2344,7 +2394,9 @@ QWidget* AetherDspWidget::buildDfnrPage()
 
     auto* info = new QLabel("AI-powered speech enhancement — higher fidelity than RNNoise "
                             "in high-noise HF environments. CPU-only, 10 ms latency, 48 kHz.");
+    info->setObjectName(QStringLiteral("aetherDspExplanation"));   // build 1117: not in the applet
 #ifndef HAVE_DFNR
+    info->setObjectName(QStringLiteral("aetherDspUnavailable"));   // a state, not an explanation: stays
     info->setText("DFNR is unavailable in this build. Set up the platform "
                   "DeepFilterNet library and rebuild AetherSDR to enable it.");
     info->setToolTip(kDfnrUnavailableToolTip);
