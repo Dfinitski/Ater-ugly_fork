@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QStandardPaths>
+#include <QCoreApplication>   // build 1107
+#include <QFileInfo>
 #include <QPointer>
 #include <algorithm>
 #include <cstring>
@@ -79,6 +81,12 @@ QString DeepFistCwModel::modelDirectory()
 {
     // Development override: a local verified bundle instead of the download.
     const QString overridePath = qEnvironmentVariable("AETHER_DEEPFIST_MODEL_DIR");
+    // ANAN fork build 1107: the model ships with the program (models/deepfist
+    // next to the executable); still checked by size and SHA-256.
+    const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/models/deepfist");
+    if (overridePath.isEmpty() && QFileInfo::exists(bundled + QStringLiteral("/deepfist.onnx"))
+        && QFileInfo(bundled).isWritable())
+        return bundled;
     return overridePath.isEmpty()
         ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
             + QStringLiteral("/models/deepfist-20260715-6d2d4e3d66f9") : overridePath;

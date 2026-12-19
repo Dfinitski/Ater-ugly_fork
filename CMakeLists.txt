@@ -3357,6 +3357,20 @@ if(ORT_FOUND)
             "${CMAKE_SOURCE_DIR}/third_party/deeprtty/LICENSE"
             "$<TARGET_FILE_DIR:AetherSDR>/models/deeprtty"
         COMMENT "Copying the DeepRTTY model to the build directory")
+    # ANAN fork build 1107: the CW models ship with the program too.
+    add_custom_command(TARGET AetherSDR POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deepcw"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/deepcw-model/model.onnx"
+            "${CMAKE_SOURCE_DIR}/third_party/deepcw-model/LICENSE"
+            "$<TARGET_FILE_DIR:AetherSDR>/models/deepcw"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deepfist"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/deepfist.onnx"
+            "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/deepfist.onnx.json"
+            "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/LICENSE"
+            "$<TARGET_FILE_DIR:AetherSDR>/models/deepfist"
+        COMMENT "Copying the DeepCW and DeepFist models to the build directory")
     # Give aetherasr the same ONNX Runtime so SileroVad can run the learned VAD
     # (the segmenter falls back to energy VAD when this isn't built).
     if(TARGET aetherasr)

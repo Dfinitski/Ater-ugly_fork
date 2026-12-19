@@ -783,9 +783,11 @@ download-only ASR entries above, this has TWO distinct AGPL-3.0 obligations:
      affects hosting the combined work as a network service — desktop use is
      unaffected, and AetherSDR source is already public).
 
-  b) Model weights (NOT bundled). Downloaded on first enable of the DeepCW
-     backend (source: the e04/deepcw-engine repository), SHA-256-verified,
-     cached under the user's data dir. Run by ONNX Runtime (entry 11).
+  b) Model weights. ANAN fork build 1107: bundled (third_party/deepcw-model,
+     shipped as models/deepcw next to the executable with the AGPL-3.0
+     LICENSE), SHA-256-verified; downloaded from the e04/deepcw-engine
+     repository only when the bundled copy is missing. Run by ONNX Runtime
+     (entry 11).
 
   Attribution: "deepcw-engine" by e04.
   License: AGPL-3.0-or-later (both the ported code and the model)
@@ -794,8 +796,10 @@ download-only ASR entries above, this has TWO distinct AGPL-3.0 obligations:
 
 33. DeepFist — CW model weights (download-on-demand)
 -------------------------------------------------------------------------------
-The exp27_bt-champion model (deepfist.onnx and deepfist.onnx.json) is downloaded
-on first selection, never bundled or mirrored by AetherSDR. Size and SHA-256
+The exp27_bt-champion model (deepfist.onnx and deepfist.onnx.json). ANAN fork
+build 1107: bundled with its LICENSE (third_party/deepfist-model, shipped as
+models/deepfist next to the executable); downloaded only when the bundled copy
+is missing. Size and SHA-256
 are pinned in src/core/CwModelAssets.cpp. The accompanying LICENSE is fetched
 from the release tag's resolved source revision, not a historical MIT revision.
 The native helpers' separate historical MIT notice above remains in effect.

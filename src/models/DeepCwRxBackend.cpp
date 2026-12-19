@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QMutexLocker>
 #include <QStandardPaths>
+#include <QCoreApplication>   // build 1107
+#include <QFileInfo>
 #include <QThread>
 
 namespace AetherSDR {
@@ -26,6 +28,12 @@ QVector<CwModelAssets::Asset> deepCwManifest()
 QString DeepCwRxBackend::modelDirectory()
 {
     const QString overridePath = qEnvironmentVariable("AETHER_DEEPCW_MODEL_DIR");
+    // ANAN fork build 1107: the model ships with the program (models/deepcw
+    // next to the executable); still checked by size and SHA-256.
+    const QString bundled = QCoreApplication::applicationDirPath() + QStringLiteral("/models/deepcw");
+    if (overridePath.isEmpty() && QFileInfo::exists(bundled + QStringLiteral("/model.onnx"))
+        && QFileInfo(bundled).isWritable())
+        return bundled;
     return overridePath.isEmpty()
         ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
             + QStringLiteral("/models/deepcw-9185d5da") : overridePath;

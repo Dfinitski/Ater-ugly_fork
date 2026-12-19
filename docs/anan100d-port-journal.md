@@ -18616,6 +18616,18 @@ WDSP патч 39 (`third_party/wdsp/upstream/calcc.c`, `AETHERSDR-PATCHES.md`):
 - Для справки: в CW модели DeepCW и DeepFist по-прежнему скачиваются при первом выборе в папку данных программы, в релиз они не входят. Их не трогал.
 - THIRD_PARTY_LICENSES, пункт 34: модель теперь в комплекте.
 
+### Сборка 1107 — модели CW (DeepCW, DeepFist) в комплекте (18.12)
+
+Оператор: «да, сделай так тоже» (положить модели CW в релиз, как DeepRTTY в 1106).
+
+- Модели скачаны с тех же закреплённых адресов, с которых их качала программа. Размеры и SHA-256 совпали с манифестами программы:
+  - `third_party/deepcw-model/`: model.onnx (15 139 839 байт, ef120799…), LICENSE (AGPL-3.0), README;
+  - `third_party/deepfist-model/`: deepfist.onnx (13 051 998 байт, 6d2d4e3d…), deepfist.onnx.json (840ceb8d…), LICENSE (GPL-3.0-or-later, d8dcabd2…), README.
+- CMakeLists, POST_BUILD: модели и лицензии копируются рядом с программой в `models/deepcw/` и `models/deepfist/`.
+- `DeepCwRxBackend::modelDirectory()` и `DeepFistCwModel::modelDirectory()`: если рядом с программой есть `models/deepcw/model.onnx` или `models/deepfist/deepfist.onnx` и в папку можно писать, используется она. CwModelAssets по-прежнему проверяет размер и SHA-256, находит файлы целыми и сразу сообщает «готово», без скачивания. Писать в папку нужно ради файла блокировки CwModelAssets. Если комплекта нет, работает старый путь (папка данных программы и скачивание). Переменные окружения AETHER_DEEPCW_MODEL_DIR и AETHER_DEEPFIST_MODEL_DIR по-прежнему важнее.
+- THIRD_PARTY_LICENSES, пункты 32 и 33: модели теперь в комплекте.
+- В папку релиза положены `models/deepcw/` и `models/deepfist/`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
