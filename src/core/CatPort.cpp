@@ -247,6 +247,19 @@ void CatPort::openSerial()
         });
     }
     m_serialSilence->start();
+    // Build 1110: PTT by the logger's RTS / DTR, polled every 20 ms (as the
+    // bridge script a user sent: pyserial's cts, GetCommModemStatus).
+    m_pttLast = -1;
+    if (m_pttLine != PttLine::None) {
+        if (!m_pttPoll) {
+            m_pttPoll = new QTimer(this);
+            m_pttPoll->setInterval(20);
+            connect(m_pttPoll, &QTimer::timeout, this, &CatPort::pollPttLine);
+        }
+        m_pttPoll->start();
+        qCWarning(lcCat).noquote() << "CatPort: serial" << m_serialName << "PTT by the logger's"
+                                   << (m_pttLine == PttLine::Rts ? "RTS (our CTS)" : "DTR (our DSR)");
+    }
     if (m_dialect == CatDialect::Rigctld) {
         m_serialRigctl = new RigctlProtocol(m_model);
         m_serialRigctl->setSliceIndex(m_vfoA);
@@ -272,6 +285,12 @@ void CatPort::closeSerial()
 #ifdef HAVE_SERIALPORT
     if (m_serialRetry) m_serialRetry->stop();
     if (m_serialSilence) m_serialSilence->stop();
+    if (m_pttPoll) m_pttPoll->stop();   // build 1110
+    releaseLinePtt();
+    if (m_pttProducer.valid()) {
+        m_pttProducer.invalidate();
+        m_pttProducer = TxCoordinator::Producer{};
+    }
     // The session first: its destructor releases a CAT-held PTT.
     delete m_serialSession;
     m_serialSession = nullptr;
@@ -292,6 +311,49 @@ void CatPort::closeSerial()
         emit serialStateChanged(false, {});
     }
 #endif
+}
+
+void CatPort::pollPttLine()
+{
+#ifdef HAVE_SERIALPORT
+    if (!m_serial || !m_serial->isOpen() || m_pttLine == PttLine::None || !m_model)
+        return;
+    const QSerialPort::PinoutSignals pins = m_serial->pinoutSignals();
+    const bool on = (m_pttLine == PttLine::Rts) ? pins.testFlag(QSerialPort::ClearToSendSignal)
+                                                : pins.testFlag(QSerialPort::DataSetReadySignal);
+    const int now = on ? 1 : 0;
+    if (m_pttLast < 0) {
+        // The state at the open is receive, whatever it is (a logger may hold
+        // DTR / RTS up all the time); only a change keys.
+        m_pttLast = now;
+        return;
+    }
+    if (now == m_pttLast)
+        return;
+    m_pttLast = now;
+    if (on) {
+        if (!m_pttProducer.valid())
+            m_pttProducer = m_model->registerTxProducer();
+        if (!m_pttRequest.valid())
+            m_pttRequest = m_pttProducer.request();
+        // PttSource::Dax as the CAT TX command (SmartCatProtocol::cmdTX): a
+        // generated-audio key, no local voice-mode interlock.
+        (void)m_model->setProducerTransmit(m_pttRequest, true, TransmitModel::PttSource::Dax);
+        qCInfo(lcCat) << "CatPort: serial" << m_serialName << "PTT on (line)";
+    } else {
+        releaseLinePtt();
+        qCInfo(lcCat) << "CatPort: serial" << m_serialName << "PTT off (line)";
+    }
+#endif
+}
+
+void CatPort::releaseLinePtt()
+{
+    if (!m_pttRequest.valid() || !m_model)
+        return;
+    const TxCoordinator::Request request = m_pttRequest;
+    m_pttRequest = {};
+    (void)m_model->setProducerTransmit(request, false, TransmitModel::PttSource::Dax);
 }
 
 void CatPort::onSerialData()

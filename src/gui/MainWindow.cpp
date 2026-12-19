@@ -9240,6 +9240,12 @@ void MainWindow::applyCatPortCount()
             catPort(i)->setVfoA(s.value(prefix + "VfoA", "0").toInt());
             catPort(i)->setVfoB(s.value(prefix + "VfoB", "-1").toInt());
             catPort(i)->setSerialPort(serial, s.value(prefix + "SerialBaud", "9600").toInt());
+            {   // build 1110: PTT by the logger's RTS / DTR
+                const QString ptt = s.value(prefix + "SerialPtt", "Off").toString();
+                catPort(i)->setPttLine(ptt == QLatin1String("RTS") ? CatPort::PttLine::Rts
+                                       : ptt == QLatin1String("DTR") ? CatPort::PttLine::Dtr
+                                                                     : CatPort::PttLine::None);
+            }
             catPort(i)->start(tcpOk ? static_cast<quint16>(portNum) : quint16(0));
         } else if (!shouldRun && catPort(i)->isRunning()) {
             catPort(i)->stop();

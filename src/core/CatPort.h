@@ -1,5 +1,6 @@
 #pragma once
 
+#include "TxCoordinator.h"   // build 1110
 #include <QObject>
 #include <QList>
 #include <QString>
@@ -87,6 +88,16 @@ public:
     QString serialError() const    { return m_serialError; }
     static bool serialSupported();  // false when built without Qt SerialPort
 
+    // ANAN fork build 1110 (a user's MMTTY_PTT_Bridge.py): PTT by a control
+    // line of the logger's end of the serial pair. Over a virtual null-modem
+    // pair (com0com, VSPE) the logger's RTS arrives here as CTS and its DTR
+    // as DSR (a real cable wired the same way does the same). Only a CHANGE
+    // keys: the line's state when the port opens is taken as receive.
+    // Effective only when stopped.
+    enum class PttLine { None, Rts, Dtr };
+    void    setPttLine(PttLine line) { m_pttLine = line; }
+    PttLine pttLine() const          { return m_pttLine; }
+
     // Config (effective only when stopped)
     void       setDialect(CatDialect d) { m_dialect = d; }
     CatDialect dialect() const          { return m_dialect; }
@@ -155,6 +166,14 @@ private:
     // "nothing received" check (logged at warning level: on by default).
     quint64                 m_serialRxBytes = 0;
     QTimer*                 m_serialSilence = nullptr;
+    // Build 1110: PTT by the logger's RTS / DTR (see setPttLine).
+    PttLine                 m_pttLine{PttLine::None};
+    QTimer*                 m_pttPoll{nullptr};
+    int                     m_pttLast{-1};          // -1: not read yet since the open
+    TxCoordinator::Producer m_pttProducer;
+    TxCoordinator::Request  m_pttRequest;
+    void pollPttLine();
+    void releaseLinePtt();
     quint64                 m_ptyRxBytes = 0;   // Linux PTY: bytes from the logger (build 219)
 
     // PTY (non-Windows only)

@@ -337,6 +337,31 @@ void CatControlApplet::setFloating(bool on)
             scroll->setWidget(rowContainer);
             floatingRoot->addWidget(scroll);
 
+            // Build 1110: how a program on this PC gets to the CAT and the PTT
+            // (a user expected a virtual port to appear by itself).
+#ifdef Q_OS_WIN
+            const char* infoHow =
+                "<b>A program on this PC</b> (logger, MMTTY, N1MM...): Windows has no virtual COM port "
+                "of its own, and no program can create one without a driver. Install a virtual "
+                "null-modem pair once (<b>com0com</b> or VSPE), e.g. COM10 &harr; COM11. Here: Serial "
+                "<b>COM11</b>; in the program: <b>COM10</b>, radio Kenwood TS-2000 (dialect TS-2000, "
+                "Flex or Thetis). <b>PTT</b>: the line the program keys with (MMTTY: RTS) -- no "
+                "bridge script is needed. Over TCP: Hamlib NET rigctl, 127.0.0.1 and the Port. ";
+#else
+            const char* infoHow =
+                "<b>A program on this PC</b>: the PTY at the right is a virtual serial port made by "
+                "this program -- choose it in the program (Kenwood TS-2000, or Hamlib NET rigctl over "
+                "TCP). <b>PTT</b> by RTS / DTR works on a real serial port. ";
+#endif
+            auto* info = new QLabel(QString::fromLatin1(infoHow) + QStringLiteral(
+                "<b>RTTY through the sound card</b> (MMTTY AFSK): use DIGU -- in the RTTY mode the "
+                "transmitter sends the built-in RTTY keyboard's signal, not the sound card's."));
+            info->setWordWrap(true);
+            info->setTextFormat(Qt::RichText);
+            ThemeManager::instance().applyStyleSheet(info,
+                "QLabel { color: {{color.text.label}}; font-size: 10px; }");
+            floatingRoot->addWidget(info);
+
             m_rootLayout->addWidget(m_floatingPage);
         }
 
@@ -428,6 +453,7 @@ void CatControlApplet::buildTableRows()
     addHdr("VFO B",    42, hcol++, Qt::AlignHCenter | Qt::AlignVCenter);
     addHdr("Serial",  130, hcol++);
     addHdr("Baud",     62, hcol++);
+    addHdr("PTT",      50, hcol++);   // build 1110
     addHdr("",         14, hcol++);  // serial port state dot
 #ifndef Q_OS_WIN
     const int ptyCol = hcol;
@@ -545,6 +571,26 @@ void CatControlApplet::buildTableRows()
             QSignalBlocker b(row.baudCombo);
             row.baudCombo->setCurrentIndex(idx >= 0 ? idx : 1);
         }
+        // Build 1110 (a user's MMTTY_PTT_Bridge.py): PTT by the line the
+        // program on the other end of the pair keys -- its RTS is our CTS,
+        // its DTR our DSR.
+        row.pttCombo = new QComboBox;
+        ThemeManager::instance().applyStyleSheet(row.pttCombo, kComboStyle);
+        row.pttCombo->setFixedWidth(50);
+        row.pttCombo->addItem(QStringLiteral("Off"), QStringLiteral("Off"));
+        row.pttCombo->addItem(QStringLiteral("RTS"), QStringLiteral("RTS"));
+        row.pttCombo->addItem(QStringLiteral("DTR"), QStringLiteral("DTR"));
+        row.pttCombo->setToolTip(QStringLiteral(
+            "PTT by a control line of the program on the other end of the serial\n"
+            "pair: RTS (MMTTY and most loggers) or DTR, whichever it keys with.\n"
+            "Transmit follows the line; its state when the port opens counts as receive.\n"
+            "No PTT bridge script is needed. Serial ports only (not TCP / PTY)."));
+        {
+            const QString ptt = settings.value(prefix + "SerialPtt", "Off").toString();
+            const int idx = row.pttCombo->findData(ptt);
+            QSignalBlocker b(row.pttCombo);
+            row.pttCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+        }
         row.serialState = new QLabel("—");
         ThemeManager::instance().applyStyleSheet(row.serialState, kDimLabel);
         row.serialState->setFixedWidth(14);
@@ -629,6 +675,7 @@ void CatControlApplet::buildTableRows()
         m_grid->addWidget(row.vfoBCombo,    i+1, col++);
         m_grid->addWidget(row.serialCombo,  i+1, col++);
         m_grid->addWidget(row.baudCombo,    i+1, col++);
+        m_grid->addWidget(row.pttCombo,     i+1, col++);
         m_grid->addWidget(row.serialState,  i+1, col++, Qt::AlignHCenter);
 #ifndef Q_OS_WIN
         m_grid->addWidget(row.ptyLabel,     i+1, col++);
@@ -685,6 +732,12 @@ void CatControlApplet::buildTableRows()
                     emit configChanged();
                 });
 
+        connect(row.pttCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+                this, [this, capturedI](int) {
+                    applyRowToSettings(capturedI);
+                    emit configChanged();
+                });
+
         m_rows.append(row);
         updateRowLocked(i);
     }
@@ -736,6 +789,8 @@ void CatControlApplet::updateRowLocked(int row)
     r.vfoBCombo->setEnabled(!locked && supportsVfoB);
     r.serialCombo->setEnabled(!locked && CatPort::serialSupported());
     r.baudCombo->setEnabled(!locked && CatPort::serialSupported());
+    if (r.pttCombo)
+        r.pttCombo->setEnabled(!locked && CatPort::serialSupported());
 }
 
 // Restore the row's VFO B selector to the saved value when the (new) dialect
@@ -772,6 +827,8 @@ void CatControlApplet::applyRowToSettings(int row)
     s.setValue(prefix + "Port",    r.portEdit->text());
     s.setValue(prefix + "Serial",  r.serialCombo->currentData().toString());
     s.setValue(prefix + "SerialBaud", QString::number(r.baudCombo->currentData().toInt()));
+    if (r.pttCombo)
+        s.setValue(prefix + "SerialPtt", r.pttCombo->currentData().toString());   // build 1110
 
     const auto dialect = static_cast<CatDialect>(r.dialectCombo->currentData().toInt());
     const QString dialectKey = catDialectKey(dialect);

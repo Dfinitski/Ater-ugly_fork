@@ -69,6 +69,7 @@ private:
         QComboBox* vfoBCombo{nullptr};
         QComboBox* serialCombo{nullptr};   // build 191: COM (Windows) / tty (Linux)
         QComboBox* baudCombo{nullptr};
+        QComboBox* pttCombo{nullptr};      // build 1110: PTT by the logger's RTS / DTR
         QLabel*    serialState{nullptr};
         QLabel*    ptyLabel{nullptr};
         QLabel*    clientLabel{nullptr};
