@@ -181,7 +181,17 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     };
     connect(&tm, &TransmitModel::moxChanged, keyer, [follow](bool) { follow(); });
     connect(&tm, &TransmitModel::transmittingChanged, keyer, [follow](bool) { follow(); });
-    updateKeyerAvailability();
+    // Build 1112: OUR ERROR (1109) -- this ran updateKeyerAvailability(),
+    // and the first call comes while the main window is still being built
+    // (the first panadapter routes the RTTY decoder before the status-bar
+    // indicators exist): m_cwxIndicator->setEnabled() on null, a crash at
+    // start (access violation reading 0x8 in Qt6Widgets). Only this
+    // keyboard's own shortcuts are set here; updateKeyerAvailability() keeps
+    // them right from then on.
+    {
+        const SliceModel* tx = m_radioModel.txSlice();
+        keyer->setShortcutsEnabled(tx && tx->mode() == QLatin1String("RTTY") && m_radioModel.isConnected());
+    }
     return keyer;
 }
 
