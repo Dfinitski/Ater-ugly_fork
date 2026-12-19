@@ -818,10 +818,10 @@ The optional neural RTTY decode path (src/core/DeepRttyEngine.{h,cpp}): a C++
 port of the spectrogram build, greedy-CTC decode, overlap merge and ITA2
 mapping of e04/DeepRTTY's Python streaming example. The model (model.onnx,
 14035612 bytes, SHA-256
-84b80f2cdea5b8bc21564ab2aa42839ee81d25b614a98309d9bef0ef1230bfa7) is NOT
-bundled: it is downloaded on first use from the pinned commit below,
-SHA-256-verified and cached under the user's data dir. Run by ONNX Runtime
-(entry 11).
+84b80f2cdea5b8bc21564ab2aa42839ee81d25b614a98309d9bef0ef1230bfa7) IS
+bundled: third_party/deeprtty/, shipped next to the executable as
+models/deeprtty/ with its LICENSE, SHA-256-verified on load, never
+downloaded. Run by ONNX Runtime (entry 11).
 
   Copyright: Copyright (c) 2026 e04
   License:   MIT

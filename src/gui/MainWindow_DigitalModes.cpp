@@ -33,11 +33,10 @@
 #include "PanadapterStack.h"
 #include "RttyDecodeSettings.h"
 #include "core/DeepRttyEngine.h"   // build 1105
-#ifdef HAVE_ONNX
-#include "core/CwModelAssets.h"
-#endif
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
 #include <QPointer>
-#include <QStandardPaths>
 #include <QThread>
 #include "models/CwDecodeSettings.h"
 #include "SpectrumOverlayMenu.h"
@@ -155,79 +154,67 @@ QString MainWindow::deepRttyStatusText() const
 #endif
 }
 
-// Build 1105: DeepRTTY's model -- e04/DeepRTTY at a pinned commit, checked by
-// size and SHA-256 -- is fetched once into the app data folder, loaded on a
-// worker thread and handed to the RTTY decoder.
+// Build 1106 (operator, 18.12: "like CW, download nothing, ship it in the
+// release"): the DeepRTTY model ships next to the executable as
+// models/deeprtty/model.onnx (copied there by the build). It is checked by
+// size and SHA-256 and loaded on a worker thread, then handed to the decoder.
 void MainWindow::ensureDeepRtty()
 {
     const bool wanted = RttyDecodeSettings::deep();
     m_rttyDecoder.setDeepWanted(wanted);
 #ifdef HAVE_ONNX
-    if (!wanted || m_deepRttyEngine || m_deepRttyAssets || m_deepRttyLoading
-        || m_deepRttyGaveUp) {
+    if (!wanted || m_deepRttyEngine || m_deepRttyLoading || m_deepRttyGaveUp) {
         refreshRttyInputStatus();
         return;
     }
-    static constexpr auto kCommit = "9cc243b730f96ac1804386e21b8fc96b869c4df9";
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/models/deeprtty-9cc243b7");
-    const QString baseUrl = QStringLiteral("https://raw.githubusercontent.com/e04/DeepRTTY/%1/")
-        .arg(QLatin1String(kCommit));
-    const QVector<CwModelAssets::Asset> manifest = {
-        {QStringLiteral("model.onnx"), 14035612,
-         "84b80f2cdea5b8bc21564ab2aa42839ee81d25b614a98309d9bef0ef1230bfa7"}};
-    auto* assets = new CwModelAssets(dir, baseUrl, manifest, nullptr, this);
-    m_deepRttyAssets = assets;
-    m_deepRttyStatus = tr("DeepRTTY: checking the model…");
-    connect(assets, &CwModelAssets::progress, this, [this](qint64 got, qint64 total) {
-        m_deepRttyStatus = tr("DeepRTTY: downloading %1%").arg(total > 0 ? got * 100 / total : 0);
-        refreshRttyInputStatus();
-    });
-    connect(assets, &CwModelAssets::failed, this, [this, assets](const QString& reason) {
-        qCWarning(lcDsp) << "DeepRTTY: model unavailable:" << reason;
-        m_deepRttyStatus = tr("Classic decoder (DeepRTTY model unavailable)");
-        m_deepRttyGaveUp = true;          // tried again on the next start
-        if (m_deepRttyAssets == assets)
-            m_deepRttyAssets = nullptr;
-        assets->deleteLater();
-        refreshRttyInputStatus();
-    });
-    connect(assets, &CwModelAssets::ready, this, [this, assets, dir]() {
-        if (m_deepRttyAssets == assets)
-            m_deepRttyAssets = nullptr;
-        assets->deleteLater();
-        m_deepRttyLoading = true;
-        m_deepRttyStatus = tr("DeepRTTY: loading…");
-        refreshRttyInputStatus();
-        const QString path = dir + QStringLiteral("/model.onnx");
-        QPointer<MainWindow> self(this);
-        QThread* loader = QThread::create([self, path]() {
-            auto engine = std::make_shared<DeepRttyEngine>();
-            const bool ok = engine->loadModel(path.toStdString());
+    m_deepRttyLoading = true;
+    m_deepRttyStatus = tr("DeepRTTY: loading…");
+    refreshRttyInputStatus();
+    const QString path = QCoreApplication::applicationDirPath()
+        + QStringLiteral("/models/deeprtty/model.onnx");
+    QPointer<MainWindow> self(this);
+    QThread* loader = QThread::create([self, path]() {
+        QString problem;
+        {
+            QFile file(path);
+            if (!file.open(QIODevice::ReadOnly)) {
+                problem = QStringLiteral("not found");
+            } else if (file.size() != 14035612) {
+                problem = QStringLiteral("wrong size");
+            } else {
+                QCryptographicHash hash(QCryptographicHash::Sha256);
+                if (!hash.addData(&file) || hash.result().toHex()
+                        != QByteArrayLiteral("84b80f2cdea5b8bc21564ab2aa42839ee81d25b614a98309d9bef0ef1230bfa7"))
+                    problem = QStringLiteral("damaged (SHA-256 mismatch)");
+            }
+        }
+        std::shared_ptr<DeepRttyEngine> engine;
+        if (problem.isEmpty()) {
+            engine = std::make_shared<DeepRttyEngine>();
+            if (!engine->loadModel(path.toStdString()))
+                problem = QStringLiteral("failed to load");
+        }
+        if (!self)
+            return;
+        QMetaObject::invokeMethod(self.data(), [self, engine, problem, path]() {
             if (!self)
                 return;
-            QMetaObject::invokeMethod(self.data(), [self, engine, ok]() {
-                if (!self)
-                    return;
-                self->m_deepRttyLoading = false;
-                if (ok) {
-                    self->m_deepRttyEngine = engine;
-                    self->m_rttyDecoder.setDeepEngine(engine);
-                    self->m_deepRttyStatus.clear();
-                    qCInfo(lcDsp) << "DeepRTTY: model loaded";
-                } else {
-                    self->m_deepRttyGaveUp = true;
-                    self->m_deepRttyStatus = MainWindow::tr("Classic decoder (DeepRTTY model failed to load)");
-                    qCWarning(lcDsp) << "DeepRTTY: model failed to load";
-                }
-                self->refreshRttyInputStatus();
-            }, Qt::QueuedConnection);
-        });
-        connect(loader, &QThread::finished, loader, &QObject::deleteLater);
-        loader->start();
+            self->m_deepRttyLoading = false;
+            if (problem.isEmpty()) {
+                self->m_deepRttyEngine = engine;
+                self->m_rttyDecoder.setDeepEngine(engine);
+                self->m_deepRttyStatus.clear();
+                qCInfo(lcDsp) << "DeepRTTY: model loaded from" << path;
+            } else {
+                self->m_deepRttyGaveUp = true;   // classic until restart
+                self->m_deepRttyStatus = MainWindow::tr("Classic decoder (DeepRTTY model %1)").arg(problem);
+                qCWarning(lcDsp) << "DeepRTTY: model" << problem << path;
+            }
+            self->refreshRttyInputStatus();
+        }, Qt::QueuedConnection);
     });
-    refreshRttyInputStatus();
-    assets->ensure();
+    connect(loader, &QThread::finished, loader, &QObject::deleteLater);
+    loader->start();
 #else
     refreshRttyInputStatus();
 #endif
@@ -464,6 +451,9 @@ void MainWindow::routeRttyDecoderOutput()
         disconnect(m_rttyDecoderApplet, &PanadapterApplet::rttyReverseChanged,
                    &m_rttyDecoder, &RttyDecoder::setReversePolarity);
     }
+    for (const QMetaObject::Connection& c : std::as_const(m_rttyAppletConns))
+        disconnect(c);
+    m_rttyAppletConns.clear();
 
     m_rttyDecoderApplet = target;
 
@@ -482,10 +472,13 @@ void MainWindow::routeRttyDecoderOutput()
                 &m_rttyDecoder, &RttyDecoder::setReversePolarity);
         // Build 1105: the input line says whether DeepRTTY applies.
         PanadapterApplet* applet = m_rttyDecoderApplet;
-        connect(applet, &PanadapterApplet::rttyBaudChanged, this,
-                [this, applet](float) { if (m_rttyDecoderApplet == applet) refreshRttyInputStatus(); });
-        connect(applet, &PanadapterApplet::rttyShiftHzChanged, this,
-                [this, applet](int) { if (m_rttyDecoderApplet == applet) refreshRttyInputStatus(); });
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyBaudChanged, this,
+                [this, applet](float) { if (m_rttyDecoderApplet == applet) refreshRttyInputStatus(); }));
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyShiftHzChanged, this,
+                [this, applet](int) { if (m_rttyDecoderApplet == applet) refreshRttyInputStatus(); }));
+        // Build 1106: the panel's decoder selector.
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyEngineChanged, this,
+                [this, applet](bool) { if (m_rttyDecoderApplet == applet) ensureDeepRtty(); }));
     }
     refreshRttyInputStatus();
 }

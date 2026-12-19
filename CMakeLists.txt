@@ -3348,6 +3348,15 @@ if(ORT_FOUND)
                 COMMENT "Copying ONNX Runtime DLL to build directory")
         endforeach()
     endif()
+    # ANAN fork build 1106: the DeepRTTY model ships with the program
+    # (models/deeprtty next to the executable); nothing is downloaded.
+    add_custom_command(TARGET AetherSDR POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deeprtty"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/third_party/deeprtty/model.onnx"
+            "${CMAKE_SOURCE_DIR}/third_party/deeprtty/LICENSE"
+            "$<TARGET_FILE_DIR:AetherSDR>/models/deeprtty"
+        COMMENT "Copying the DeepRTTY model to the build directory")
     # Give aetherasr the same ONNX Runtime so SileroVad can run the learned VAD
     # (the segmenter falls back to energy VAD when this isn't built).
     if(TARGET aetherasr)

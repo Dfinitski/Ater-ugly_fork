@@ -1491,12 +1491,12 @@ private:
     CwDecoder         m_cwDecoderTx;
     CwCallsignSpotter m_cwCallsignSpotter;
     RttyDecoder       m_rttyDecoder;
-    // Build 1105: DeepRTTY model / engine state (see ensureDeepRtty()).
-    QObject*          m_deepRttyAssets{nullptr};   // a CwModelAssets while preparing
+    // Build 1105/1106: DeepRTTY model / engine state (see ensureDeepRtty()).
     std::shared_ptr<DeepRttyEngine> m_deepRttyEngine;
     QString           m_deepRttyStatus;
     bool              m_deepRttyLoading{false};
     bool              m_deepRttyGaveUp{false};    // failed once: classic until restart
+    QList<QMetaObject::Connection> m_rttyAppletConns;   // build 1106: applet -> this lambdas
     std::unique_ptr<DecoderAudioModel> m_rttyAudio;
     DxClusterClient*   m_dxCluster{nullptr};
     DxClusterClient*   m_rbnClient{nullptr};

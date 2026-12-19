@@ -587,6 +587,28 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     });
     rttyBar->addWidget(m_rttyRevBtn);
 
+#ifdef HAVE_ONNX
+    // ANAN fork build 1106: receive decoder, as the CW pane's selector --
+    // DeepRTTY (neural, 45.45 Bd / 170 Hz) or the classic one.
+    m_rttyEngineCombo = new QComboBox;
+    m_rttyEngineCombo->setObjectName(QStringLiteral("rttyRxEngine"));
+    m_rttyEngineCombo->setAccessibleName(QStringLiteral("RTTY receive decoder"));
+    m_rttyEngineCombo->setStyleSheet(comboStyle);
+    m_rttyEngineCombo->setFixedWidth(78);
+    m_rttyEngineCombo->addItem(QStringLiteral("DeepRTTY"), true);
+    m_rttyEngineCombo->addItem(QStringLiteral("Classic"), false);
+    m_rttyEngineCombo->setCurrentIndex(RttyDecodeSettings::deep() ? 0 : 1);
+    m_rttyEngineCombo->setToolTip(QStringLiteral(
+        "Receive decoder. DeepRTTY: neural, far better on weak and fading signals,\n"
+        "45.45 Bd / 170 Hz only, text about 4-6 s late. Classic: any speed and shift."));
+    connect(m_rttyEngineCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        const bool deep = m_rttyEngineCombo->currentData().toBool();
+        RttyDecodeSettings::setDeep(deep);
+        emit rttyEngineChanged(deep);
+    });
+    rttyBar->addWidget(m_rttyEngineCombo);
+#endif
+
     // Sensitivity slider — drops low-confidence characters so noise between
     // transmissions is not rendered (#5028).  Mirrors the CW pane's control.
     auto* rttySensLabel = new QLabel("Sens:");

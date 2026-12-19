@@ -155,6 +155,7 @@ signals:
     void rttyShiftHzChanged(int hz);
     void rttyBaudChanged(float baud);
     void rttyReverseChanged(bool rev);
+    void rttyEngineChanged(bool deep);   // build 1106: DeepRTTY / classic
     void rttyPanelCloseRequested();
 
 protected:
@@ -254,6 +255,7 @@ private:
     QComboBox*    m_rttyShiftCombo{nullptr};
     QComboBox*    m_rttyBaudCombo{nullptr};
     QPushButton*  m_rttyRevBtn{nullptr};
+    QComboBox*    m_rttyEngineCombo{nullptr};   // build 1106
     QSlider*      m_rttySensSlider{nullptr};
     float         m_rttyConfThreshold{0.5f};   // slider default 0 = the confidence floor: never drops
 };

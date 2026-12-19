@@ -3845,27 +3845,9 @@ QWidget* RadioSetupDialog::buildRxTab()
         });
         grid->addWidget(rttyBtn, 1, 1, Qt::AlignLeft);
 
-        // ANAN fork build 1105: the RTTY decoder -- DeepRTTY (neural, e04)
-        // where it applies, or the classic one only.
-        auto* rttyEngLbl = new QLabel("RTTY Decoder:");
-        applyLabelStyle(rttyEngLbl);
-        grid->addWidget(rttyEngLbl, 2, 0);
-        auto* rttyEngBtn = mkTogBtn(RttyDecodeSettings::deep() ? "DeepRTTY" : "Classic",
-                                    RttyDecodeSettings::deep());
-        rttyEngBtn->setObjectName("rttyDecodeDeep");
-        rttyEngBtn->setAccessibleName("RTTY Decoder");
-        rttyEngBtn->setToolTip("DeepRTTY: the neural decoder (e04/DeepRTTY), far better on weak and "
-                               "fading signals, for 45.45 Bd / 170 Hz shift; its model (14 MB) is "
-                               "downloaded once. Other speeds and shifts use the classic decoder.");
-        connect(rttyEngBtn, &QPushButton::toggled, this, [rttyEngBtn](bool on) {
-            RttyDecodeSettings::setDeep(on);
-            rttyEngBtn->setText(on ? "DeepRTTY" : "Classic");
-        });
-        grid->addWidget(rttyEngBtn, 2, 1, Qt::AlignLeft);
-
         auto* hint = new QLabel("Changes take effect when this window is closed.");
         setTone(hint, Tone::Hint);
-        grid->addWidget(hint, 3, 0, 1, 3);
+        grid->addWidget(hint, 2, 0, 1, 3);
         vbox->addWidget(group);
     }
 
