@@ -2173,6 +2173,16 @@ MainWindow::MainWindow(QWidget* parent)
             this, updateAetherDspPolicy);
     connect(m_audio, &AudioEngine::nvAfxEnabledChanged,
             this, updateAetherDspPolicy);
+    // ANAN fork build 1119: a post-processing method switches off the own
+    // method of every receiver (the engine does only the selected one's).
+    const auto dropReceiversNr = [this](bool on) {
+        if (on)
+            ananDropAllReceiverNr();
+    };
+    connect(m_audio, &AudioEngine::nr4EnabledChanged, this, dropReceiversNr);
+    connect(m_audio, &AudioEngine::mnrEnabledChanged, this, dropReceiversNr);
+    connect(m_audio, &AudioEngine::rn2EnabledChanged, this, dropReceiversNr);
+    connect(m_audio, &AudioEngine::nvAfxEnabledChanged, this, dropReceiversNr);
     // Start the CW-sidetone record pump on the audio thread (#2539): queued so
     // its QTimer is created + started on m_audio's thread after the move.
     QMetaObject::invokeMethod(m_audio, [ae = m_audio]() { ae->startCwRecordPump(); },
@@ -2669,6 +2679,8 @@ MainWindow::MainWindow(QWidget* parent)
             return;
         const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
         AetherSDR::anan_rxdsp::setNr(owner, on, AetherSDR::anan_rxdsp::nrMethod(owner));
+        if (on)
+            ananReceiverNrChosen();   // build 1119
         ananRxNrApply();
         m_appletPanel->rxApplet()->refreshRxDspButtons();
     });
@@ -2680,6 +2692,8 @@ MainWindow::MainWindow(QWidget* parent)
             return;
         const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
         AetherSDR::anan_rxdsp::setNr(owner, AetherSDR::anan_rxdsp::nrOn(owner), method);
+        if (AetherSDR::anan_rxdsp::nrOn(owner))
+            ananReceiverNrChosen();   // build 1119
         ananRxNrApply();
         m_appletPanel->rxApplet()->refreshRxDspButtons();
     });
@@ -11887,6 +11901,8 @@ void MainWindow::ananSetReceiverNr(int sliceId, bool on)
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(id);
     AetherSDR::anan_rxdsp::setNr(owner, on, AetherSDR::anan_rxdsp::nrMethod(owner));
+    if (on)
+        ananReceiverNrChosen();   // build 1119: also for a receiver not selected
     // The selected receiver also switches the engine's proxies; every
     // receiver gets its own stage from the push.
     if (m_activeSliceId >= 0 && AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId) == owner)
@@ -11914,9 +11930,43 @@ void MainWindow::ananCycleReceiverNr()
         AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
     else
         AetherSDR::anan_rxdsp::setNr(owner, true, methods.at(idx + 1));
+    if (AetherSDR::anan_rxdsp::nrOn(owner))
+        ananReceiverNrChosen();   // build 1119
     ananRxNrApply();
     if (m_appletPanel && m_appletPanel->rxApplet())
         m_appletPanel->rxApplet()->refreshRxDspButtons();
+}
+
+// ANAN fork build 1119 (operator, 18.12: "each receiver must still be able
+// to have its own noise reduction"): the receivers' own methods (NR2 / NNR /
+// DFNR, one per receiver) and the post-processing one of the common audio
+// (NR4 / MNR / RN2 / BNR) exclude each other.
+void MainWindow::ananDropAllReceiverNr()
+{
+    if (m_radioModel.usesFlexCommandPlane())
+        return;
+    bool changed = false;
+    for (int owner = 0; owner < 4; ++owner) {
+        if (!AetherSDR::anan_rxdsp::nrOn(owner))
+            continue;
+        AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
+        changed = true;
+    }
+    if (!changed)
+        return;
+    ananEmnrPushAll();
+    if (m_appletPanel && m_appletPanel->rxApplet())
+        m_appletPanel->rxApplet()->refreshRxDspButtons();
+}
+
+void MainWindow::ananReceiverNrChosen()
+{
+    // The mode policy must not bring a post-processing method back later
+    // over the receiver's own one.
+    m_aetherDspModePolicy.noteUserOverride();
+    const QString post = ananPostProcessingMethod();
+    if (!post.isEmpty())
+        setAetherDspMethodEnabled(post, false);
 }
 
 QString MainWindow::ananRxOwnMethod() const
@@ -11990,8 +12040,16 @@ void MainWindow::ananRxNrSyncFromEngine()
     {
         // Build 589: always (ANAN radios only), connected or not; the
         // engine's NR2 is the radio's from the start (AudioEngine).
-        for (AetherDspWidget* w : findChildren<AetherDspWidget*>())
+        // Build 1119: and whose method the window shows.
+        QString rxName;
+        if (m_activeSliceId >= 0 && m_radioModel.isConnected()
+            && !m_radioModel.usesFlexCommandPlane())
+            rxName = QStringLiteral("Receiver %1").arg(QChar(QLatin1Char('A').unicode()
+                + AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId)));
+        for (AetherDspWidget* w : findChildren<AetherDspWidget*>()) {
             w->setWdspNr2Mode(true);
+            w->setReceiverName(rxName);
+        }
     }
     if (!m_audio || m_activeSliceId < 0 || !m_radioModel.isConnected()
         || m_radioModel.usesFlexCommandPlane()

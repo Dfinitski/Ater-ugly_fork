@@ -78,6 +78,10 @@ public:
     // the speech-presence threshold; build 985: Reduction too (patch 35, the
     // mask ceiling).
     void setWdspNr2Mode(bool on);
+    // ANAN fork build 1119: the selected receiver ("Receiver B"); the status
+    // strip says whose method runs -- that receiver's own (NR2 / NNR / DFNR)
+    // or the common audio's (NR4 / MNR / RN2 / BNR). Empty: no prefix.
+    void setReceiverName(const QString& name);
 
 signals:
     // Explicit operator action, emitted before the engine request. Mode-based
@@ -167,6 +171,7 @@ private:
     // its content after every switch of the noise reduction"): in compact
     // (applet) mode the stack is as tall as the page shown, not the tallest.
     bool m_compactFit{false};
+    QString m_receiverName;   // build 1119
     void fitCompactStack();
     std::array<QPushButton*, NumDsps> m_dspBtns{};
 

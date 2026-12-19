@@ -619,6 +619,13 @@ void AetherDspWidget::refreshStatusStrip()
         text = QStringLiteral("No method running");
         break;
     }
+    // ANAN fork build 1119: whose method it is.
+    if (!m_receiverName.isEmpty()) {
+        if (active == NR4 || active == MNR || active == RN2 || active == BNR)
+            text = QStringLiteral("Common audio · ") + text;
+        else
+            text = m_receiverName + QStringLiteral(" · ") + text;
+    }
 
     m_statusValue->setText(text);
     m_statusValue->setAccessibleDescription(text);
@@ -796,6 +803,14 @@ void AetherDspWidget::selectTab(const QString& name)
 }
 
 // ── NR2 Tab ──────────────────────────────────────────────────────────────────
+
+void AetherDspWidget::setReceiverName(const QString& name)
+{
+    if (m_receiverName == name)
+        return;
+    m_receiverName = name;
+    refreshStatusStrip();
+}
 
 void AetherDspWidget::setWdspNr2Mode(bool on)
 {

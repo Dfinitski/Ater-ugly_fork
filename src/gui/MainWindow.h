@@ -1256,6 +1256,12 @@ private:
     // ANAN fork build 587: NR2 on an ANAN is WDSP's EMNR in each receiver
     // (as Thetis), not the client NR2: pushes every main receiver's state.
     void ananEmnrPushAll();
+    // ANAN fork build 1119 (operator, 18.12): one noise reduction at a time,
+    // each receiver keeping its own -- a post-processing method switches off
+    // the own method of every receiver, a receiver's own method switches off
+    // the post-processing one.
+    void ananDropAllReceiverNr();
+    void ananReceiverNrChosen();
     // Build 591: the selected receiver's own method as the engine's switches
     // say (NR2 / NNR / DFNR, or empty), and the post-processing method that
     // runs on the mixed audio (NR4 / MNR / RN2 / BNR, or empty).
