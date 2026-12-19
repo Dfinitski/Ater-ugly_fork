@@ -5383,8 +5383,21 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         .arg(static_cast<int>(hz % 1000), 3, 10, QChar('0'));
     QString number;
     QString sUnits;
+    // ANAN fork build 1120 (operator, 18.12: "with Show Max in Filter on, a
+    // third line on the marker: the difference of the bubble's and the
+    // marker's levels, with a minus when the marker is lower"): against the
+    // strongest bubble (m_ananBlobs is sorted strongest first).
+    QString diffText;
     if (ananMarkerLevelParts(cy, &number, &sUnits)) {   // build 1113: the scale at the cross
         m_ananMarkerText = QStringLiteral("%1 dBm  %2").arg(number, sUnits);
+        double markerDbm = 0.0;
+        if (AetherSDR::anan::AnanUiState::instance().panMaxInFilter && !m_ananBlobs.isEmpty()
+            && ananMarkerLevelDbm(cy, &markerDbm)) {
+            double diff = markerDbm - m_ananBlobs.first().db;
+            if (std::abs(diff) < 0.05)
+                diff = 0.0;   // no "-0.0"
+            diffText = QStringLiteral("\u0394 %1 dB").arg(diff, 0, 'f', 1);
+        }
     } else {
         m_ananMarkerText.clear();
         number = QStringLiteral("---");
@@ -5404,11 +5417,13 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
     const int levelW = numFieldW + unitW + sFieldW;
     // Right of the cross, left-aligned; flipped to the left of it at the
     // content edge, right-aligned.
-    const bool left = cx + gap + std::max(freqW, levelW) > rightEdge;
+    const int diffW = fm.horizontalAdvance(diffText);   // build 1120
+    const bool left = cx + gap + std::max({freqW, levelW, diffW}) > rightEdge;
     int top = cy - lh;
     if (top < topInset)
         top = topInset;
-    top = std::min(top, std::max(0, height() - 2 * lh));
+    const int lines = diffText.isEmpty() ? 2 : 3;   // build 1120
+    top = std::min(top, std::max(0, height() - lines * lh));
     p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
     if (left) {
         const int xr = cx - gap;
@@ -5418,6 +5433,8 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         p.drawText(QRect(x0 + numFieldW, top + lh, unitW, lh), Qt::AlignLeft | Qt::AlignVCenter, unitText);
         p.drawText(QRect(x0 + numFieldW + unitW, top + lh, sFieldW, lh), Qt::AlignRight | Qt::AlignVCenter,
                    sUnits);
+        if (!diffText.isEmpty())
+            p.drawText(QRect(xr - diffW, top + 2 * lh, diffW, lh), Qt::AlignRight | Qt::AlignVCenter, diffText);
     } else {
         const int x0 = cx + gap;
         p.drawText(QRect(x0, top, freqW, lh), Qt::AlignLeft | Qt::AlignVCenter, freqText);
@@ -5425,6 +5442,8 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         p.drawText(QRect(x0 + numFieldW, top + lh, unitW, lh), Qt::AlignLeft | Qt::AlignVCenter, unitText);
         p.drawText(QRect(x0 + numFieldW + unitW, top + lh, sFieldW, lh), Qt::AlignLeft | Qt::AlignVCenter,
                    sUnits);
+        if (!diffText.isEmpty())
+            p.drawText(QRect(x0, top + 2 * lh, diffW, lh), Qt::AlignLeft | Qt::AlignVCenter, diffText);
     }
     p.restore();
 }
