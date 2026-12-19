@@ -25,6 +25,7 @@ inline const QStringList& knownModeStrings() noexcept
         QStringLiteral("FM"),  QStringLiteral("NFM"), QStringLiteral("AM"),
         QStringLiteral("DIGU"), QStringLiteral("DIGL"), QStringLiteral("SAM"),
         QStringLiteral("DRM"), QStringLiteral("WBFM"), QStringLiteral("WFM"),
+        QStringLiteral("RTTY"),   // ANAN fork build 1104
     };
     return kKnown;
 }
@@ -42,6 +43,7 @@ inline const QStringList& publishedModeStrings() noexcept
         QStringLiteral("CWL"), QStringLiteral("CW"),  QStringLiteral("FM"),
         QStringLiteral("AM"),  QStringLiteral("SAM"),
         QStringLiteral("DIGU"), QStringLiteral("DIGL"),
+        QStringLiteral("RTTY"),   // ANAN fork build 1104: receive, with the RTTY decoder
     };
     return kPublished;
 }

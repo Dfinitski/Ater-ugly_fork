@@ -243,6 +243,12 @@ WdspChannel::Mode modeFromString(const QString& mode) noexcept
     if (u == QLatin1String("AM"))   return WdspChannel::Mode::Am;
     if (u == QLatin1String("DIGU")) return WdspChannel::Mode::Digu;
     if (u == QLatin1String("DIGL")) return WdspChannel::Mode::Digl;
+    // ANAN fork build 1104: RTTY as a Flex radio has it -- the slice
+    // frequency is the mark; an upper-sideband detector with its zero
+    // kRttyMarkAudioHz below the mark (cwBfoOffsetHz) puts the mark at that
+    // audio pitch and the space (shift below the mark) under it, where the
+    // RTTY decoder looks for them.
+    if (u == QLatin1String("RTTY")) return WdspChannel::Mode::Digu;
     if (u == QLatin1String("SAM"))  return WdspChannel::Mode::Sam;
     if (u == QLatin1String("DRM"))  return WdspChannel::Mode::Drm;
     if (u == QLatin1String("WBFM") || u == QLatin1String("WFM")) return WdspChannel::Mode::Wbfm;
@@ -253,7 +259,8 @@ WdspChannel::Mode modeFromString(const QString& mode) noexcept
 bool isDigitalDataMode(const QString& mode) noexcept
 {
     return mode.compare(QLatin1String("DIGU"), Qt::CaseInsensitive) == 0
-           || mode.compare(QLatin1String("DIGL"), Qt::CaseInsensitive) == 0;
+           || mode.compare(QLatin1String("DIGL"), Qt::CaseInsensitive) == 0
+           || mode.compare(QLatin1String("RTTY"), Qt::CaseInsensitive) == 0;   // build 1104
 }
 
 // wdspAgcMode() falls back to medium for unknown strings, so the restore
@@ -302,6 +309,10 @@ std::pair<int, int> defaultPassbandForMode(const QString& mode) noexcept
     if (u == QLatin1String("LSB"))  return {-2900, -100};
     if (u == QLatin1String("DIGU")) return {150, 3000};
     if (u == QLatin1String("DIGL")) return {-3000, -150};
+    // Build 1104: RTTY, mark-relative (the slice frequency is the mark): 500 Hz
+    // around the middle of mark (0) and space (-170), as the RTTY filter
+    // presets place it.
+    if (u == QLatin1String("RTTY")) return {-335, 165};
     // CW: 500 Hz centred on the carrier; the pitch offset is in the BFO
     // (cwBfoHz), so CWU and CWL share this entry. Matches VfoWidget's
     // {-w/2, +w/2} presets and FlexLib Slice.cs (cuts clamped to
@@ -355,9 +366,15 @@ constexpr double kAnanTuningMaxHz = 55'000'000.0;
 // ends, so neither the needle nor the trace shows the transient.
 constexpr qint64 kAnanUnkeyGuardMs = 350;
 
+// Build 1104: the audio pitch of an RTTY mark (SliceModel's default
+// rtty_mark; the RTTY decoder's "Auto" reads it from the slice).
+constexpr int kRttyMarkAudioHz = 2125;
+
 double cwBfoOffsetHz(const QString& mode, int pitchHz) noexcept
 {
     const QString u = mode.toUpper();
+    if (u == QLatin1String("RTTY"))   // build 1104: the mark at 2125 Hz of audio
+        return static_cast<double>(kRttyMarkAudioHz);
     if (u == QLatin1String("CWU") || u == QLatin1String("CW"))
         return static_cast<double>(pitchHz);
     if (u == QLatin1String("CWL"))
@@ -4431,7 +4448,7 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
         {QStringLiteral("USB"), QStringLiteral("LSB"), QStringLiteral("DSB"),
          QStringLiteral("DIGU"), QStringLiteral("DIGL"), QStringLiteral("AM"),
          QStringLiteral("SAM"), QStringLiteral("CW"), QStringLiteral("CWL"),
-         QStringLiteral("FM")}};
+         QStringLiteral("FM"), QStringLiteral("RTTY")}};   // RTTY: build 1104
     // Conservative carrier-relative subdomains of the existing WDSP passband.
     c.receiveFilterControl = ReceiveFilterControl{SliceFrequencyControl::Authority::Engine, {
         {QStringLiteral("USB"), 0, 11990, 10, 12000, 10, 12000},
@@ -4463,7 +4480,10 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
     // refuseKeyInReceiveOnlyMode() compares the slice's string. The list also
     // refuses TUNE in these modes: it has no per-activity granularity.
     c.receiveOnlyModes = {QStringLiteral("SAM"),  QStringLiteral("WBFM"),
-                          QStringLiteral("WFM"),  QStringLiteral("DRM")};
+                          QStringLiteral("WFM"),  QStringLiteral("DRM"),
+                          // Build 1104 (operator, 18.12: "RTTY mode for ANAN,
+                          // no RTTY transmit yet"): receive and decode only.
+                          QStringLiteral("RTTY")};
     // AM, DSB and FM (NFM is the same TXA mode) are modulated by the TXA build
     // only. The phasing modulator only distinguishes sidebands and would send
     // them as USB, so that build keeps refusing them.
