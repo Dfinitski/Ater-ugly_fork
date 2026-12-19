@@ -5298,8 +5298,9 @@ void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
     f.setPointSize(9);
     p.setFont(f);
     const QFontMetrics fm(f);
-    // Thetis' colours: a chartreuse ring and text.
-    const QColor colour(127, 255, 0);
+    // Build 1115 (operator, 18.12): the marker data's text colour for the
+    // ring and the text (Thetis' chartreuse until then).
+    const QColor colour = AetherSDR::ThemeManager::instance().color("color.text.primary");
     QPen pen(colour);
     pen.setWidthF(1.5);
     for (const AnanPeakBlob& b : std::as_const(m_ananBlobs)) {
@@ -5307,7 +5308,7 @@ void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
         const double y = std::clamp(frac, 0.0, 1.0) * specH;
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
-        p.drawEllipse(QPointF(b.x, y), 5.0, 5.0);
+        p.drawEllipse(QPointF(b.x, y), 3.75, 3.75);   // build 1115: 25 % smaller than Thetis' 5
         const QString text = QStringLiteral("%1 dBm").arg(b.db, 0, 'f', 1);
         const int tw = fm.horizontalAdvance(text);
         int tx = static_cast<int>(b.x) + 8;
