@@ -1269,10 +1269,11 @@ private:
     int ananAgcLineY(int specH, int* rxOut = nullptr) const;
     double ananAgcGateShownDbm(int rx) const;          // build 301
     // Build 1018: Appearance > Meters > Show Markers Data -- the frequency
-    // and the S-meter's reading of the signal at the cross cursor.
-    bool ananMarkerLevelDbm(int x, double* dbm) const;
-    bool ananMarkerLevelParts(int x, QString* number, QString* sUnits) const;   // build 1020
-    [[nodiscard]] QString ananMarkerLevelText(int x) const;
+    // and the level at the cross cursor; build 1113: the panadapter scale's
+    // value at the cross's height `y` (spectrum area only).
+    bool ananMarkerLevelDbm(int y, double* dbm) const;
+    bool ananMarkerLevelParts(int y, QString* number, QString* sUnits) const;   // build 1020
+    [[nodiscard]] QString ananMarkerLevelText(int y) const;
     [[nodiscard]] bool ananMarkerDataShown() const;
     void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
     [[nodiscard]] static QColor scaleFigureColor();   // build 1019

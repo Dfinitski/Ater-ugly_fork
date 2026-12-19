@@ -2099,7 +2099,7 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         // Build 1018: the marker's level follows the signal while the cursor
         // stands still, at most four times a second.
         if (ananMarkerDataShown()) {
-            const QString mt = ananMarkerLevelText(m_cursorPos.x());
+            const QString mt = ananMarkerLevelText(m_cursorPos.y());   // build 1113: the scale at the cross
             if (mt != m_ananMarkerText
                 && (!m_ananMarkerClock.isValid() || m_ananMarkerClock.elapsed() >= 250)) {
                 m_ananMarkerClock.restart();
@@ -5110,10 +5110,8 @@ double SpectrumWidget::ananAgcGateShownDbm(int rx) const
 
 // Build 1018 (operator, 08.12): Appearance > Meters > Show Markers Data.
 // Next to the cross cursor on the panadapter: the frequency above, and below
-// the level the S-meter would read on the signal under it -- the strongest
-// point within 3 pixels of the cursor, taken back from the trace's ruler to
-// a carrier's power on the S-meter's scale (the backend's terms in
-// AnanUiState: panRulerDb, panPointToCarrierDb, panAttLnaDb).
+// the level of the cross's height on the panadapter's dBm scale (build 1113;
+// until then the S-meter's reading of the signal under the cross).
 bool SpectrumWidget::ananMarkerDataShown() const
 {
     if (!AetherSDR::anan::AnanUiState::instance().panShowMarkerData || !m_overlayMenu
@@ -5123,35 +5121,28 @@ bool SpectrumWidget::ananMarkerDataShown() const
     return spectrumDefaultsToCrosshairAt(m_cursorPos);
 }
 
-bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
+bool SpectrumWidget::ananMarkerLevelDbm(int y, double* dbm) const
 {
-    if (!m_overlayMenu || !dbm)
+    // ANAN fork build 1113 (operator, 18.12: "the marker shows the level of
+    // the bin under it, but it should simply show the level of its own
+    // position on the panadapter's scale"): the scale's value at the cross's
+    // height -- the same linear axis drawDbmScaleLabels() draws (m_refLevel
+    // at the top of the spectrum, m_refLevel - m_dynamicRange at its foot).
+    // Below the spectrum (the waterfall) there is no level.
+    if (!dbm || m_dynamicRange <= 0.0f)
         return false;
-    const auto& ui = AetherSDR::anan::AnanUiState::instance();
-    const int rx = ui.rxForPan(m_overlayMenu->panId());
-    if (rx < 0 || rx > 3)
+    const int specH = spectrumPixelHeight();
+    if (y < 0 || y >= specH)
         return false;
-    const QVector<float> bins = croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));
-    const int n = static_cast<int>(bins.size());
-    const int cw = contentWidth();
-    if (n < 2 || cw <= 0 || x < 0 || x >= cw)
-        return false;
-    const double perPx = static_cast<double>(n) / static_cast<double>(cw);
-    const int i0 = std::clamp(static_cast<int>(std::floor((x - 3) * perPx)), 0, n - 1);
-    const int i1 = std::clamp(static_cast<int>(std::ceil((x + 4) * perPx)) - 1, i0, n - 1);
-    float peak = bins[i0];
-    for (int i = i0 + 1; i <= i1; ++i)
-        peak = std::max(peak, bins[i]);
-    if (!std::isfinite(peak))
-        return false;
-    *dbm = static_cast<double>(peak) - ui.panRulerDb[rx] + ui.panPointToCarrierDb[rx] + ui.panAttLnaDb[rx];
+    const double frac = static_cast<double>(y) / static_cast<double>(specH);
+    *dbm = static_cast<double>(m_refLevel) - frac * static_cast<double>(m_dynamicRange);
     return true;
 }
 
-bool SpectrumWidget::ananMarkerLevelParts(int x, QString* number, QString* sUnits) const
+bool SpectrumWidget::ananMarkerLevelParts(int y, QString* number, QString* sUnits) const
 {
     double dbm = 0.0;
-    if (!ananMarkerLevelDbm(x, &dbm))
+    if (!ananMarkerLevelDbm(y, &dbm))
         return false;
     // The S unit reached, as the S-meter (SMeterWidget::sUnitsTextFor): S9 at
     // -73 dBm, 6 dB a unit, above S9 the overshoot once it rounds to +1 dB.
@@ -5170,11 +5161,11 @@ bool SpectrumWidget::ananMarkerLevelParts(int x, QString* number, QString* sUnit
     return true;
 }
 
-QString SpectrumWidget::ananMarkerLevelText(int x) const
+QString SpectrumWidget::ananMarkerLevelText(int y) const
 {
     QString number;
     QString sUnits;
-    if (!ananMarkerLevelParts(x, &number, &sUnits))
+    if (!ananMarkerLevelParts(y, &number, &sUnits))
         return QString();
     return QStringLiteral("%1 dBm  %2").arg(number, sUnits);
 }
@@ -5208,7 +5199,7 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         .arg(static_cast<int>(hz % 1000), 3, 10, QChar('0'));
     QString number;
     QString sUnits;
-    if (ananMarkerLevelParts(cx, &number, &sUnits)) {
+    if (ananMarkerLevelParts(cy, &number, &sUnits)) {   // build 1113: the scale at the cross
         m_ananMarkerText = QStringLiteral("%1 dBm  %2").arg(number, sUnits);
     } else {
         m_ananMarkerText.clear();
