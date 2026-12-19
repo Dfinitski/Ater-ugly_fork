@@ -4177,6 +4177,16 @@ void MainWindow::ananBandMemTick()
 {
     if (!m_radioModel.isConnected() || m_radioModel.usesFlexCommandPlane())
         return;
+    // ANAN fork build 1108 (operator, 18.12: "the panadapter comes up at
+    // 1536 kHz after a restart"). OUR ERROR, logs 18.12 20:14 / 20:17: a
+    // recall whose rate differs (applyRecallSnapshot) changes the rate first
+    // and tunes 250 ms later. A tick in between saw the receiver still on the
+    // band being left, at the new band's rate and full view, took that as the
+    // band arrived at, and on the next tick stored it as the band left: 20 m,
+    // left at 192 kHz, was remembered at 1536 kHz / 1382.4 kHz (40 m the same
+    // on the way to 6 m). No sample while a recall is being applied.
+    if (m_ananRecallHold.isValid() && m_ananRecallHold.elapsed() < 1000)
+        return;
     for (SliceModel* s : m_radioModel.slices()) {
         if (s && s->sliceId() >= 6)
             continue;   // build 487: a sub receiver is part of its receiver's memory
@@ -4337,6 +4347,10 @@ void MainWindow::applyRecallSnapshot(SliceModel* s, const QJsonObject& mem, bool
         && m_radioModel.backendDeclaresExtension(QStringLiteral("hl2"))) {
         m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.rate"), 0,
                                             QVariant(rate));
+        // Build 1108: until the rest of the recall is applied the receiver
+        // still sits on the band being left, at the NEW band's rate; the band
+        // memory must not sample it (ananBandMemTick).
+        m_ananRecallHold.start();
         QTimer::singleShot(250, this, [this, mem, tuneAndMode, sid] {
             if (SliceModel* x = m_radioModel.slice(sid))
                 applyRecallSnapshot(x, mem, tuneAndMode, 1);

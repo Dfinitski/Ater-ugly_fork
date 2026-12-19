@@ -1224,6 +1224,7 @@ private:
         QJsonObject live;                   // its state, refreshed every 0.5 s
     };
     QHash<int, AnanBandMemSlot> m_ananBandMem;   // by slice id
+    QElapsedTimer m_ananRecallHold;   // build 1108: a recall's rate change in progress
     // ANAN fork builds 531 / 543 / 544: the state each receiver (slice 0..3)
     // had when it was last closed -- what a quick-memory button stores,
     // without the sub receiver; AppSettings "AnanLastSession". Stored where a
