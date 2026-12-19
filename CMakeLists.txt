@@ -1150,6 +1150,7 @@ set(CORE_SOURCES
     src/core/QrzClient.cpp
     src/core/CallsignLookupService.cpp
     src/core/RttyDecoder.cpp
+    src/core/DeepRttyEngine.cpp   # ANAN fork build 1105 (ORT parts under HAVE_ONNX)
     src/core/VoiceSignalDetector.cpp
     src/core/SpectrogramBuffer.cpp
     src/core/SignalClassifier.cpp

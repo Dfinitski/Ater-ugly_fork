@@ -26,6 +26,18 @@ public:
         write(o);
     }
 
+    // ANAN fork build 1105: the neural decoder (DeepRTTY) where it applies
+    // (45.45 Bd, 170 Hz shift, model ready); off = the classic decoder only.
+    // Defaults to True.
+    static bool deep() { return readObj().value("deep").toString("True") == "True"; }
+
+    static void setDeep(bool on)
+    {
+        QJsonObject o = readObj();
+        o["deep"] = on ? QStringLiteral("True") : QStringLiteral("False");
+        write(o);
+    }
+
     // Decoded-character confidence filter, 0..100 (see RttyDecoderSensitivity.h
     // for the slider→threshold mapping).  Lives in the same object so a
     // sensitivity edit and an enable/disable never clobber each other.

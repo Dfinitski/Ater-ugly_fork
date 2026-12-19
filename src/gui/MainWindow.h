@@ -898,6 +898,9 @@ private:
     void routeRttyDecoderOutput();
     void refreshRttyDecodeState();
     void refreshRttyInputStatus();
+    // ANAN fork build 1105: DeepRTTY -- model on first use, engine to the decoder.
+    void ensureDeepRtty();
+    QString deepRttyStatusText() const;
     // The RTTY pane's ✕: persist "operator does not want this window" and
     // re-run the refresh, which stops the decoder (#5353).
     void onRttyPanelCloseRequested();
@@ -1488,6 +1491,12 @@ private:
     CwDecoder         m_cwDecoderTx;
     CwCallsignSpotter m_cwCallsignSpotter;
     RttyDecoder       m_rttyDecoder;
+    // Build 1105: DeepRTTY model / engine state (see ensureDeepRtty()).
+    QObject*          m_deepRttyAssets{nullptr};   // a CwModelAssets while preparing
+    std::shared_ptr<DeepRttyEngine> m_deepRttyEngine;
+    QString           m_deepRttyStatus;
+    bool              m_deepRttyLoading{false};
+    bool              m_deepRttyGaveUp{false};    // failed once: classic until restart
     std::unique_ptr<DecoderAudioModel> m_rttyAudio;
     DxClusterClient*   m_dxCluster{nullptr};
     DxClusterClient*   m_rbnClient{nullptr};

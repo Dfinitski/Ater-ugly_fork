@@ -10,8 +10,11 @@
 #include <atomic>
 #include <cmath>
 #include <memory>
+#include <mutex>
 
 namespace AetherSDR {
+
+class DeepRttyEngine;   // ANAN fork build 1105
 
 // Client-side RTTY (Baudot/ITA2) decoder using mark/space bandpass filters.
 // Runs decoding on its existing worker thread. Production RX supplies mono
@@ -38,6 +41,14 @@ public:
     int   shiftHz()        const { return m_shiftHz; }
     float baudRate()       const { return m_baudRate; }
     bool  reversePolarity() const { return m_reverse; }
+
+    // ANAN fork build 1105: the neural decoder. With an engine set (loaded)
+    // and wanted, text at 45.45 Bd / 170 Hz comes from DeepRTTY; the classic
+    // decoder keeps the tuning statistics and decodes everything else.
+    // Any thread.
+    void setDeepEngine(std::shared_ptr<DeepRttyEngine> engine);
+    void setDeepWanted(bool on) { m_deepWanted.store(on); }
+    bool deepActive() const { return m_deepActive.load(); }
 
 public slots:
     void feedAudio(const QByteArray& pcm24kStereoFloat);
@@ -92,6 +103,12 @@ private:
     std::atomic<int>   m_shiftHz{170};
     std::atomic<float> m_baudRate{45.45f};
     std::atomic<bool>  m_reverse{false};
+
+    // Build 1105: DeepRTTY.
+    std::mutex m_deepMutex;
+    std::shared_ptr<DeepRttyEngine> m_deepEngine;
+    std::atomic<bool> m_deepWanted{false};
+    std::atomic<bool> m_deepActive{false};
 
     // Filter state (worker thread only — no atomic needed)
     BiquadCoeffs m_markCoeffs;

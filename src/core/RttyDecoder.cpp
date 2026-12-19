@@ -1,11 +1,116 @@
 #include "RttyDecoder.h"
+#include "DeepRttyEngine.h"
 #include "LogManager.h"
+#include "Resampler.h"
 
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include <vector>
 
 namespace AetherSDR {
+
+namespace {
+// ANAN fork build 1105: the receive audio (24 kHz, the RTTY pair anywhere in
+// the audio band) brought to what DeepRTTY was trained on: 3200 Hz, mark at
+// 715 Hz and space at 885 Hz (space above mark). The pair's centre is mixed
+// to 0 Hz (complex), the result resampled to 3200 Hz and low-passed to
+// +-450 Hz, mirrored when the space lies below the mark in the audio, and
+// mixed up to 800 Hz. Worker-local, not thread-safe.
+class DeepRttyFrontEnd {
+public:
+    void configure(int markHz, int shiftHz, bool spaceAbove)
+    {
+        // spaceAbove: the space tone is the higher one in the receive audio.
+        m_centreHz = spaceAbove ? markHz + shiftHz * 0.5 : markHz - shiftHz * 0.5;
+        m_mirror = !spaceAbove;
+        m_resI = std::make_unique<Resampler>(24000.0, 3200.0);
+        m_resQ = std::make_unique<Resampler>(24000.0, 3200.0);
+        m_phaseIn = 0.0;
+        m_upIndex = 0;
+        m_histI.fill(0.0f);
+        m_histQ.fill(0.0f);
+        m_histPos = 0;
+        if (!m_tapsReady) {
+            // 63-tap Blackman-windowed sinc, cutoff 450 Hz at 3200 Hz.
+            const double fc = 450.0 / 3200.0;
+            double sum = 0.0;
+            for (int n = 0; n < kTaps; ++n) {
+                const double m = n - (kTaps - 1) / 2.0;
+                const double sinc = (m == 0.0) ? 2.0 * fc
+                    : std::sin(2.0 * 3.14159265358979323846 * fc * m) / (3.14159265358979323846 * m);
+                const double w = 0.42 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * n / (kTaps - 1))
+                                 + 0.08 * std::cos(4.0 * 3.14159265358979323846 * n / (kTaps - 1));
+                m_taps[static_cast<std::size_t>(n)] = static_cast<float>(sinc * w);
+                sum += sinc * w;
+            }
+            for (float& t : m_taps)
+                t = static_cast<float>(t / sum);
+            m_tapsReady = true;
+        }
+    }
+
+    // 24 kHz mono in, 3200 Hz model audio appended to out.
+    void process(const float* x, int n, std::vector<float>& out)
+    {
+        if (!m_resI || n <= 0)
+            return;
+        m_i.resize(static_cast<std::size_t>(n));
+        m_q.resize(static_cast<std::size_t>(n));
+        const double step = 2.0 * 3.14159265358979323846 * m_centreHz / 24000.0;
+        for (int k = 0; k < n; ++k) {
+            m_i[static_cast<std::size_t>(k)] = static_cast<float>(x[k] * std::cos(m_phaseIn));
+            m_q[static_cast<std::size_t>(k)] = static_cast<float>(-x[k] * std::sin(m_phaseIn));
+            m_phaseIn += step;
+            if (m_phaseIn > 2.0 * 3.14159265358979323846)
+                m_phaseIn -= 2.0 * 3.14159265358979323846;
+        }
+        const QByteArray bi = m_resI->process(m_i.data(), n);
+        const QByteArray bq = m_resQ->process(m_q.data(), n);
+        const int count = static_cast<int>(std::min(bi.size(), bq.size()) / static_cast<int>(sizeof(float)));
+        const auto* ri = reinterpret_cast<const float*>(bi.constData());
+        const auto* rq = reinterpret_cast<const float*>(bq.constData());
+        for (int k = 0; k < count; ++k) {
+            m_histI[static_cast<std::size_t>(m_histPos)] = ri[k];
+            m_histQ[static_cast<std::size_t>(m_histPos)] = rq[k];
+            float fi = 0.0f, fq = 0.0f;
+            int idx = m_histPos;
+            for (int t = 0; t < kTaps; ++t) {
+                fi += m_taps[static_cast<std::size_t>(t)] * m_histI[static_cast<std::size_t>(idx)];
+                fq += m_taps[static_cast<std::size_t>(t)] * m_histQ[static_cast<std::size_t>(idx)];
+                idx = (idx == 0) ? kTaps - 1 : idx - 1;
+            }
+            m_histPos = (m_histPos + 1) % kTaps;
+            if (m_mirror)
+                fq = -fq;   // conjugate: the spectrum mirrored about the centre
+            // Up to 800 Hz = a quarter of 3200 Hz: e^{j pi/2 k} = 1, j, -1, -j.
+            float y = 0.0f;
+            switch (m_upIndex) {
+            case 0: y = fi; break;
+            case 1: y = -fq; break;
+            case 2: y = -fi; break;
+            default: y = fq; break;
+            }
+            m_upIndex = (m_upIndex + 1) & 3;
+            out.push_back(2.0f * y);
+        }
+    }
+
+private:
+    static constexpr int kTaps = 63;
+    double m_centreHz{2040.0};
+    bool m_mirror{true};
+    double m_phaseIn{0.0};
+    int m_upIndex{0};
+    std::unique_ptr<Resampler> m_resI, m_resQ;
+    std::vector<float> m_i, m_q;
+    std::array<float, kTaps> m_taps{};
+    bool m_tapsReady{false};
+    std::array<float, kTaps> m_histI{}, m_histQ{};
+    int m_histPos{0};
+};
+} // namespace
 
 // Baudot/ITA2 character tables (5-bit code → ASCII)
 static const char kBaudotLtrsTable[32] = {
@@ -64,6 +169,12 @@ void RttyDecoder::stop()
         m_workerThread.reset();
     }
     qCDebug(lcDsp) << "RttyDecoder: stopped";
+}
+
+void RttyDecoder::setDeepEngine(std::shared_ptr<DeepRttyEngine> engine)
+{
+    std::lock_guard<std::mutex> lock(m_deepMutex);
+    m_deepEngine = std::move(engine);
 }
 
 void RttyDecoder::setMarkFreqHz(int hz) {
@@ -254,6 +365,17 @@ void RttyDecoder::decodeLoop()
     double samplesPerBit = kSampleRate / baud;
     quint64 workerGeneration = m_inputGeneration.load();
 
+    // Build 1105: DeepRTTY, worker-local.
+    DeepRttyFrontEnd deepFront;
+    std::shared_ptr<DeepRttyEngine> deepEngine;
+    std::unique_ptr<DeepRttyStream> deepStream;
+    DeepRttyIta2 deepIta2;
+    std::vector<float> deepAudio;
+    int deepMark = -1;
+    int deepShift = -1;
+    bool deepReverse = false;
+    bool deepReset = true;
+
     while (m_running) {
         if (m_paramsChanged.exchange(false)) {
             recalcFilterCoeffs();
@@ -270,6 +392,7 @@ void RttyDecoder::decodeLoop()
             prevBit  = 1;
             curBit   = 1;
             bitClock = 0.0;
+            deepReset = true;   // build 1105
         }
 
         QByteArray chunk;
@@ -298,6 +421,7 @@ void RttyDecoder::decodeLoop()
             bitCount = shiftReg = statsTick = 0;
             figsMode = false;
             bitClock = 0.0;
+            deepReset = true;   // build 1105
         }
         const auto current = [this, generation, source, typed] {
             return m_running && m_inputGeneration.load() == generation
@@ -308,6 +432,63 @@ void RttyDecoder::decodeLoop()
         }
 
         const auto* samples = reinterpret_cast<const float*>(chunk.constData());
+
+        // Build 1105: DeepRTTY decodes the text where it applies (45.45 Bd,
+        // 170 Hz shift, model loaded); the classic path below then only keeps
+        // the mark/space statistics.
+        bool deepNow = false;
+        if (m_deepWanted.load()) {
+            std::shared_ptr<DeepRttyEngine> engine;
+            {
+                std::lock_guard<std::mutex> lock(m_deepMutex);
+                engine = m_deepEngine;
+            }
+            const int mark = m_markFreqHz.load();
+            const int shift = m_shiftHz.load();
+            const bool reverse = m_reverse.load();
+            if (engine && engine->isLoaded() && shift == DeepRttyEngine::kShiftHz
+                && std::abs(baud - DeepRttyEngine::kBaud) < 0.1) {
+                if (deepReset || engine != deepEngine || !deepStream || mark != deepMark
+                    || shift != deepShift || reverse != deepReverse) {
+                    deepStream.reset();   // before the engine it refers to
+                    deepEngine = engine;
+                    deepStream = std::make_unique<DeepRttyStream>(*deepEngine);
+                    deepIta2.reset();
+                    // Rev off: the space lies below the mark in the audio.
+                    deepFront.configure(mark, shift, reverse);
+                    deepMark = mark;
+                    deepShift = shift;
+                    deepReverse = reverse;
+                    deepReset = false;
+                }
+                deepNow = true;
+            }
+        }
+        if (!deepNow && deepStream) {
+            deepStream.reset();
+            deepEngine.reset();
+            deepReset = true;
+        }
+        if (m_deepActive.exchange(deepNow) != deepNow) {
+            qCInfo(lcDsp) << "RttyDecoder:" << (deepNow ? "DeepRTTY decodes" : "classic decoder decodes");
+        }
+        if (deepNow) {
+            deepAudio.clear();
+            deepFront.process(samples, kChunkSamples, deepAudio);
+            const auto tokens = deepStream->push(deepAudio.data(), static_cast<int>(deepAudio.size()));
+            for (const auto& token : tokens) {
+                const std::string text = deepIta2.decode({token});
+                for (char ch : text) {
+                    const QString one(QChar::fromLatin1(ch));
+                    const float conf = token.score;
+                    QMetaObject::invokeMethod(this, [this, current, one, conf] {
+                        if (current()) {
+                            emit textDecoded(one, conf);
+                        }
+                    }, Qt::QueuedConnection);
+                }
+            }
+        }
 
         for (int i = 0; i < kChunkSamples; ++i) {
             if (!current()) {
@@ -364,7 +545,7 @@ void RttyDecoder::decodeLoop()
                             figsMode = true;
                         } else if (shiftReg != kBaudotNull) {
                             char ch = baudotToAscii(shiftReg, figsMode);
-                            if (ch != '\0' && ch != '\a') {
+                            if (!deepNow && ch != '\0' && ch != '\a') {   // build 1105
                                 const double total = m_markEnv + m_spaceEnv;
                                 float conf = 0.5f;
                                 if (total > 1e-8)

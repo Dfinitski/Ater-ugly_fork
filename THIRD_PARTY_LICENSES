@@ -810,3 +810,19 @@ The native helpers' separate historical MIT notice above remains in effect.
   License:   https://raw.githubusercontent.com/n9bc/DeepFist/930bd3cea7d9bf19fd45413acc9064b54c722871/LICENSE
   LICENSE:   35927 bytes; SHA-256
              d8dcabd2c59c9e96be89f094a94474685e3fcd5ee8c4304ae7fbbf6c722df6ab
+
+
+34. DeepRTTY — Neural RTTY Decoder (ported code in-binary + model download-on-demand)
+-------------------------------------------------------------------------------
+The optional neural RTTY decode path (src/core/DeepRttyEngine.{h,cpp}): a C++
+port of the spectrogram build, greedy-CTC decode, overlap merge and ITA2
+mapping of e04/DeepRTTY's Python streaming example. The model (model.onnx,
+14035612 bytes, SHA-256
+84b80f2cdea5b8bc21564ab2aa42839ee81d25b614a98309d9bef0ef1230bfa7) is NOT
+bundled: it is downloaded on first use from the pinned commit below,
+SHA-256-verified and cached under the user's data dir. Run by ONNX Runtime
+(entry 11).
+
+  Copyright: Copyright (c) 2026 e04
+  License:   MIT
+  Source:    https://github.com/e04/DeepRTTY/tree/9cc243b730f96ac1804386e21b8fc96b869c4df9
