@@ -22,6 +22,8 @@
 - ADC overload warning across the panadapter
 - Per-model settings page (Setup → Radio → *your model*): model selection, microphone and
   connector options, PA level and power meter calibration
+- **RTTY** receive and transmit: the DeepRTTY neural decoder (included) or the classic one, an
+  MMTTY-style keyboard with macros
 - **Digital modes built in — FT8, FT4, WSPR and JS8 (FTX)** — worked directly in the program's
   own window: no WSJT-X, JTDX or JS8Call, no virtual audio cable and no CAT link. The decoders
   take the receiver's I/Q, the transmit waveform goes straight to the modulator, and the mode's
@@ -85,6 +87,23 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1120
+
+Full notes: [docs/release-notes-build-1120.md](docs/release-notes-build-1120.md).
+
+- **RTTY:** RTTY mode for the ANAN radios; DeepRTTY neural decoder included, switchable with the
+  classic one in the RTTY pane; RTTY transmit after MMTTY -- a keyboard with F1 ... F12 macros
+  (%c %m %r %t, `\` back to receive), Call field, Pause / Esc.
+- **CW:** DeepCW and DeepFist models included, nothing downloaded.
+- **CAT and PTT:** PTT by the RTS / DTR line of a virtual COM port pair in the CAT applet (no
+  bridge script); the Serial & Controllers PTT input also keys in DIGU / DIGL.
+- **Panadapter:** the marker shows the scale's level at its height; Show Max in Filter bubbles
+  (Peaks, Hold, Drop) and the marker's difference to the strongest one; band memory no longer
+  stores another band's width.
+- **Noise reduction:** the applet's height follows the method; one noise reduction at a time,
+  each receiver with its own (NR2 / NNR / DFNR), the common audio's (NR4 / MNR / RN2 / BNR) only
+  when no receiver has one; the METHOD line says whose method runs.
+
 ## Build 1103
 
 Full notes: [docs/release-notes-build-1103.md](docs/release-notes-build-1103.md).
@@ -122,22 +141,6 @@ Full notes: [docs/release-notes-build-1076.md](docs/release-notes-build-1076.md)
 - **Panadapter:** no cursor readout under windows lying over it.
 - **Applets:** the detached panel stays above the main window, with the close button only;
   floating applets survive closing it; no empty Aetherial Audio windows after a restart.
-
-## Build 1055
-
-Full notes: [docs/release-notes-build-1055.md](docs/release-notes-build-1055.md).
-
-- **Menu and windows (Windows):** the main menu (☰) no longer stops working after AetherMap;
-  the flat map is drawn without OpenGL and is dragged only while the left button is held; the
-  detached applet panel's × closes it, and the detach button stays in both-sides mode.
-- **Panadapter:** the automatic floor settles right after the noise rises; the 500 Hz noise line
-  stays still after an over until the noise is back; the averaged spectrum is remembered for
-  receive and for transmit; in DUP the receive scale comes back at key-up; the level scale strip
-  no longer stretches while resizing; the dead "□" button is gone from the header.
-- **VFO flag:** LOCKED is drawn with all its letters.
-- **Transmit:** MOX is the main button -- releasing TUNE during a MOX over keeps the over on,
-  releasing MOX also turns TUNE off.
-- **FreeDV Reporter:** the station's mode is sent on connect and on every mode change.
 
 Earlier notes: [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
