@@ -3350,29 +3350,34 @@ if(ORT_FOUND)
                 COMMENT "Copying ONNX Runtime DLL to build directory")
         endforeach()
     endif()
-    # ANAN fork build 1106: the DeepRTTY model ships with the program
-    # (models/deeprtty next to the executable); nothing is downloaded.
+    # ANAN fork builds 1106 / 1107: the neural decoders' models ship with the
+    # program (BundledModels.h finds them). Build 1116: in the build tree next
+    # to the executable (Windows / Linux: <exe dir>/models), on macOS in the
+    # bundle's Resources (Contents/MacOS is for code only -- codesign); the
+    # install rules below put them in share/aethersdr/models (AppImage).
+    if(APPLE)
+        set(_aether_models_dir "$<TARGET_FILE_DIR:AetherSDR>/../Resources/models")
+    else()
+        set(_aether_models_dir "$<TARGET_FILE_DIR:AetherSDR>/models")
+    endif()
     add_custom_command(TARGET AetherSDR POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deeprtty"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_aether_models_dir}/deeprtty"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/deeprtty/model.onnx"
             "${CMAKE_SOURCE_DIR}/third_party/deeprtty/LICENSE"
-            "$<TARGET_FILE_DIR:AetherSDR>/models/deeprtty"
-        COMMENT "Copying the DeepRTTY model to the build directory")
-    # ANAN fork build 1107: the CW models ship with the program too.
-    add_custom_command(TARGET AetherSDR POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deepcw"
+            "${_aether_models_dir}/deeprtty"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_aether_models_dir}/deepcw"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/deepcw-model/model.onnx"
             "${CMAKE_SOURCE_DIR}/third_party/deepcw-model/LICENSE"
-            "$<TARGET_FILE_DIR:AetherSDR>/models/deepcw"
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:AetherSDR>/models/deepfist"
+            "${_aether_models_dir}/deepcw"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${_aether_models_dir}/deepfist"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/deepfist.onnx"
             "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/deepfist.onnx.json"
             "${CMAKE_SOURCE_DIR}/third_party/deepfist-model/LICENSE"
-            "$<TARGET_FILE_DIR:AetherSDR>/models/deepfist"
-        COMMENT "Copying the DeepCW and DeepFist models to the build directory")
+            "${_aether_models_dir}/deepfist"
+        COMMENT "Copying the DeepRTTY, DeepCW and DeepFist models next to the program")
     # Give aetherasr the same ONNX Runtime so SileroVad can run the learned VAD
     # (the segmenter falls back to energy VAD when this isn't built).
     if(TARGET aetherasr)
@@ -3798,6 +3803,17 @@ else()
     install(FILES ${CMAKE_CURRENT_BINARY_DIR}/packaging/linux/AetherSDR.desktop
         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/applications
     )
+    # ANAN fork build 1116: the neural decoders' models (AppImage: usr/share/
+    # aethersdr/models; BundledModels.h looks there from usr/bin).
+    if(ORT_FOUND)
+        install(FILES third_party/deeprtty/model.onnx third_party/deeprtty/LICENSE
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/aethersdr/models/deeprtty)
+        install(FILES third_party/deepcw-model/model.onnx third_party/deepcw-model/LICENSE
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/aethersdr/models/deepcw)
+        install(FILES third_party/deepfist-model/deepfist.onnx third_party/deepfist-model/deepfist.onnx.json
+                      third_party/deepfist-model/LICENSE
+            DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/aethersdr/models/deepfist)
+    endif()
     install(FILES docs/assets/logo-circle-256.png
         DESTINATION ${CMAKE_INSTALL_DATAROOTDIR}/icons/hicolor/256x256/apps
         RENAME aethersdr.png

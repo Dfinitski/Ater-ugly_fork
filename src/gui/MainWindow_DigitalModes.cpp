@@ -34,6 +34,7 @@
 #include "RttyDecodeSettings.h"
 #include "core/DeepRttyEngine.h"   // build 1105
 #include "core/RttyTx.h"           // build 1109
+#include "core/BundledModels.h"    // build 1116
 #include "RttyKeyerPanel.h"        // build 1109
 #include <QRegularExpression>
 #include <QCoreApplication>
@@ -255,8 +256,11 @@ void MainWindow::ensureDeepRtty()
     m_deepRttyLoading = true;
     m_deepRttyStatus = tr("DeepRTTY: loading…");
     refreshRttyInputStatus();
-    const QString path = QCoreApplication::applicationDirPath()
-        + QStringLiteral("/models/deeprtty/model.onnx");
+    // Build 1116: found on every system (BundledModels.h: next to the
+    // program, in the macOS bundle's Resources, in share/aethersdr).
+    const QString found = BundledModels::find(QStringLiteral("deeprtty"), QStringLiteral("model.onnx"));
+    const QString path = (found.isEmpty() ? QCoreApplication::applicationDirPath() + QStringLiteral("/models/deeprtty")
+                                          : found) + QStringLiteral("/model.onnx");
     QPointer<MainWindow> self(this);
     QThread* loader = QThread::create([self, path]() {
         QString problem;

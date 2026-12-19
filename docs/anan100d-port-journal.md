@@ -18738,6 +18738,26 @@ PTT по линии в CAT (сборка 1110) снимает оба огран�
 
 - `drawAnanPeakBlobs`: радиус кольца 3,75 px вместо 5 (как у Thetis). Цвет кольца и текста — `color.text.primary`, как у текста данных маркера (`drawAnanMarkerData`), вместо Chartreuse.
 
+### Сборка 1116 — модели нейродекодеров в сборках macOS и Linux (18.12)
+
+Оператор: «всё ли будет хорошо для Mac и Linux сборки на GitHub?». Проверка workflow (`appimage.yml`, `macos-app.yml`) нашла три ошибки сборок 1106 / 1107:
+1. **Linux AppImage** собирается через `cmake --install` в AppDir, а модели копировались только командой POST_BUILD в папку сборки. В AppImage их не было бы: DeepRTTY перешёл бы на классический декодер, DeepCW и DeepFist — на скачивание.
+2. **macOS:** POST_BUILD положил бы модели в `AetherSDR.app/Contents/MacOS`. Эта папка только для кода: там данные ломают codesign (в CMakeLists об этом уже есть заметка про AetherDV.cfg).
+3. **Папка программы только для чтения** (AppImage, пакет .app): DeepCW и DeepFist брали модели из комплекта, только если в папку можно писать (CwModelAssets пишет рядом файл блокировки). Иначе — скачивание.
+
+Сделано:
+- Новый `src/core/BundledModels.h`:
+  - `find(name, file)` ищет модель в `<папка exe>/models/<name>` (Windows, папка сборки), `<папка exe>/../Resources/models/<name>` (macOS), `<папка exe>/../share/aethersdr/models/<name>` (Linux install / AppImage);
+  - `usableDir(name, files, cache)` отдаёт для CwModelAssets саму папку комплекта, если это `<exe>/models` и в неё можно писать (портативная Windows). Иначе один раз копирует файлы комплекта в кэш данных программы (туда же, куда раньше качалось) и отдаёт кэш. Размер и SHA-256 по-прежнему проверяет CwModelAssets, скачивания не будет.
+- `DeepCwRxBackend::modelDirectory()`, `DeepFistCwModel::modelDirectory()` — через `usableDir`. DeepRTTY (`MainWindow::ensureDeepRtty`) — через `find`; ему писать не нужно.
+- CMakeLists:
+  - POST_BUILD кладёт модели в `${_aether_models_dir}`: на macOS `…/AetherSDR.app/Contents/Resources/models`, иначе `<папка exe>/models`;
+  - правила install (не Apple, при ONNX Runtime) ставят их в `share/aethersdr/models/{deeprtty,deepcw,deepfist}` — так они попадают в AppImage;
+  - macOS-пакет берётся из папки сборки, модели в нём есть.
+- Windows ничего не меняет: всё как в 1106 / 1107.
+
+Файлы моделей в git: 14, 15 и 13 МБ, лимит GitHub 100 МБ на файл — LFS не нужен.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
