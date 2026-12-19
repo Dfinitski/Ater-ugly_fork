@@ -2106,6 +2106,21 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
                 markOverlayDirty();
             }
         }
+        // Build 1114: the peak bubbles in the filter, ten times a second.
+        if (ui.panMaxInFilter) {
+            updateAnanPeakBlobs();
+            QString sig;
+            for (const AnanPeakBlob& b : std::as_const(m_ananBlobs))
+                sig += QStringLiteral("%1:%2;").arg(std::lround(b.x)).arg(std::lround(b.db * 10.0));
+            if (sig != m_ananBlobSig) {
+                m_ananBlobSig = sig;
+                markOverlayDirty();
+            }
+        } else if (!m_ananBlobs.isEmpty() || !m_ananBlobSig.isEmpty()) {
+            m_ananBlobs.clear();
+            m_ananBlobSig.clear();
+            markOverlayDirty();
+        }
         const bool stateChanged = stateSig != m_ananOverlayStateSig;
         const bool linesChanged = lineSig != m_ananOverlaySig;
         if (stateChanged || (linesChanged && (!m_ananOverlayLineClock.isValid()
@@ -5137,6 +5152,174 @@ bool SpectrumWidget::ananMarkerLevelDbm(int y, double* dbm) const
     const double frac = static_cast<double>(y) / static_cast<double>(specH);
     *dbm = static_cast<double>(m_refLevel) - frac * static_cast<double>(m_dynamicRange);
     return true;
+}
+
+// ANAN fork build 1114 (operator, 18.12: "Show Max in Filter: a bubble at
+// the strongest bin in the filter's passband with its level; see Thetis, it
+// has many settings for the bubbles"). Thetis' peak blobs (display.cs
+// processMaximums / isOccupied / ResetBlobMaximums, the blob drawing):
+// local maxima of the trace, the strongest first, none within 10 px of a
+// stronger one; with Peak Hold a bubble keeps its peak for the hold time and
+// then goes -- or, with Drop, falls at dB/s until the trace takes it up again.
+// Here inside the active receiver's filter only, levels on the panadapter's
+// scale (the trace's own values).
+void SpectrumWidget::updateAnanPeakBlobs()
+{
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    if (!m_ananBlobClock.isValid())
+        m_ananBlobClock.start();
+    const qint64 now = m_ananBlobClock.elapsed();
+    const double dt = std::clamp(static_cast<double>(now - m_ananBlobLastMs) / 1000.0, 0.0, 1.0);
+    m_ananBlobLastMs = now;
+
+    const SliceOverlay* so = nullptr;
+    for (const SliceOverlay& o : m_sliceOverlays) {
+        if (o.isActive) {
+            so = &o;
+            break;
+        }
+    }
+    if (!so && !m_sliceOverlays.isEmpty())
+        so = &m_sliceOverlays.first();
+    const QVector<float> bins = croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));
+    const int n = static_cast<int>(bins.size());
+    const int cw = contentWidth();
+    if (!so || m_kiwiSdrWaterfallActive || n < 2 || cw <= 0 || m_dynamicRange <= 0.0f) {
+        m_ananBlobs.clear();
+        return;
+    }
+    int xl = mhzToX(so->freqMhz + so->filterLowHz / 1.0e6);
+    int xr = mhzToX(so->freqMhz + so->filterHighHz / 1.0e6);
+    if (xl > xr)
+        std::swap(xl, xr);
+    xl = std::clamp(xl, 0, cw - 1);
+    xr = std::clamp(xr, 0, cw - 1);
+    if (xr <= xl) {
+        m_ananBlobs.clear();
+        return;
+    }
+    // The trace's value per pixel column (its strongest bin), inside the filter.
+    const double perPx = static_cast<double>(n) / static_cast<double>(cw);
+    std::vector<float> col(static_cast<std::size_t>(xr - xl + 1));
+    for (int x = xl; x <= xr; ++x) {
+        const int i0 = std::clamp(static_cast<int>(std::floor(x * perPx)), 0, n - 1);
+        const int i1 = std::clamp(static_cast<int>(std::ceil((x + 1) * perPx)) - 1, i0, n - 1);
+        float v = bins[i0];
+        for (int i = i0 + 1; i <= i1; ++i)
+            v = std::max(v, bins[i]);
+        col[static_cast<std::size_t>(x - xl)] = v;
+    }
+    // Local maxima, strongest first, none within 10 px of a stronger one.
+    constexpr double kRadiusPx = 10.0;
+    const int wanted = ui.panMaxPeaks;
+    std::vector<std::pair<float, int>> cand;
+    const int m = static_cast<int>(col.size());
+    for (int k = 0; k < m; ++k) {
+        const float v = col[static_cast<std::size_t>(k)];
+        if (!std::isfinite(v))
+            continue;
+        const float left = k > 0 ? col[static_cast<std::size_t>(k - 1)] : -1.0e30f;
+        const float right = k + 1 < m ? col[static_cast<std::size_t>(k + 1)] : -1.0e30f;
+        if (v >= left && v >= right)
+            cand.emplace_back(v, xl + k);
+    }
+    std::sort(cand.begin(), cand.end(),
+              [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; });
+    QVector<AnanPeakBlob> peaks;
+    for (const auto& c : cand) {
+        bool tooClose = false;
+        for (const AnanPeakBlob& p : std::as_const(peaks))
+            if (std::abs(p.x - c.second) < kRadiusPx) { tooClose = true; break; }
+        if (tooClose)
+            continue;
+        peaks.append(AnanPeakBlob{static_cast<double>(c.second), static_cast<double>(c.first), now});
+        if (peaks.size() >= wanted)
+            break;
+    }
+    if (!ui.panMaxHold) {
+        m_ananBlobs = peaks;
+        return;
+    }
+    // Peak hold (Thetis processMaximums): a peak within 10 px of a bubble
+    // takes it over when it is as strong or stronger; otherwise it takes a
+    // free place, or the weakest bubble's if it is stronger.
+    for (const AnanPeakBlob& p : std::as_const(peaks)) {
+        int occupied = -1;
+        for (int i = 0; i < m_ananBlobs.size(); ++i)
+            if (std::abs(m_ananBlobs[i].x - p.x) < kRadiusPx) { occupied = i; break; }
+        if (occupied >= 0) {
+            if (p.db >= m_ananBlobs[occupied].db)
+                m_ananBlobs[occupied] = p;
+            continue;
+        }
+        if (m_ananBlobs.size() < wanted) {
+            m_ananBlobs.append(p);
+            continue;
+        }
+        int weakest = 0;
+        for (int i = 1; i < m_ananBlobs.size(); ++i)
+            if (m_ananBlobs[i].db < m_ananBlobs[weakest].db)
+                weakest = i;
+        if (!m_ananBlobs.isEmpty() && p.db > m_ananBlobs[weakest].db)
+            m_ananBlobs[weakest] = p;
+    }
+    // After the hold time: gone, or falling (Drop) down to the scale's foot.
+    const double foot = static_cast<double>(m_refLevel - m_dynamicRange);
+    for (int i = m_ananBlobs.size() - 1; i >= 0; --i) {
+        AnanPeakBlob& b = m_ananBlobs[i];
+        const bool outside = b.x < xl - 0.5 || b.x > xr + 0.5;
+        bool remove = outside;
+        if (!remove && now - b.t > ui.panMaxHoldMs) {
+            if (ui.panMaxDrop) {
+                b.db -= static_cast<double>(ui.panMaxDropDbS) * dt;
+                remove = b.db < foot;
+            } else {
+                remove = true;
+            }
+        }
+        if (remove)
+            m_ananBlobs.removeAt(i);
+    }
+    std::sort(m_ananBlobs.begin(), m_ananBlobs.end(),
+              [](const AnanPeakBlob& a, const AnanPeakBlob& b) { return a.db > b.db; });
+    while (m_ananBlobs.size() > wanted)
+        m_ananBlobs.removeLast();
+}
+
+void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
+{
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    if (!ui.panMaxInFilter || m_ananBlobs.isEmpty() || m_dynamicRange <= 0.0f)
+        return;
+    const int specH = spectrumPixelHeight();
+    p.save();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont f = p.font();
+    f.setPointSize(9);
+    p.setFont(f);
+    const QFontMetrics fm(f);
+    // Thetis' colours: a chartreuse ring and text.
+    const QColor colour(127, 255, 0);
+    QPen pen(colour);
+    pen.setWidthF(1.5);
+    for (const AnanPeakBlob& b : std::as_const(m_ananBlobs)) {
+        const double frac = (static_cast<double>(m_refLevel) - b.db) / static_cast<double>(m_dynamicRange);
+        const double y = std::clamp(frac, 0.0, 1.0) * specH;
+        p.setPen(pen);
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(QPointF(b.x, y), 5.0, 5.0);
+        const QString text = QStringLiteral("%1 dBm").arg(b.db, 0, 'f', 1);
+        const int tw = fm.horizontalAdvance(text);
+        int tx = static_cast<int>(b.x) + 8;
+        if (tx + tw > rightEdge - 2)
+            tx = static_cast<int>(b.x) - 8 - tw;
+        int ty = static_cast<int>(y) - 8;
+        if (ty < 0)
+            ty = static_cast<int>(y) + 6;
+        p.setPen(colour);
+        p.drawText(QRect(tx, ty, tw + 2, fm.height()), Qt::AlignLeft | Qt::AlignTop, text);
+    }
+    p.restore();
 }
 
 bool SpectrumWidget::ananMarkerLevelParts(int y, QString* number, QString* sUnits) const
@@ -17700,6 +17883,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
                     p.drawText(lx + 4, ly + fm.ascent() + 2, label);
                 }
             }
+            drawAnanPeakBlobs(p, w - DBM_STRIP_W);                // build 1114
             drawAnanMarkerData(p, w - DBM_STRIP_W, m_topInset);   // build 1018
 
             drawConnectionAnimation(p, specRect);
@@ -18951,6 +19135,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* ev)
             p.drawText(lx + 4, ly + fm.ascent() + 2, label);
         }
     }
+    drawAnanPeakBlobs(p, contentWidth());                // build 1114
     drawAnanMarkerData(p, contentWidth(), m_topInset);   // build 1018
 
     // dBm strip: 2D draws a linear dBm axis; 3D maps the ticks onto the front

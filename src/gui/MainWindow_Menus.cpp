@@ -1758,13 +1758,77 @@ void MainWindow::buildMenuBar()
         markerData->setObjectName(QStringLiteral("appearanceShowMarkersDataCheck"));
         markerData->setToolTip(QStringLiteral(
             "Next to the cross cursor on the panadapter: the frequency above it, and below it\n"
-            "the level the S-meter would read on the signal under the cursor (dBm and S units),\n"
-            "whatever scale the panadapter is drawn on."));
+            "the level of the cursor's height on the panadapter's dBm scale (and in S units)."));
         markerData->setChecked(AetherSDR::anan::AnanUiState::instance().panShowMarkerData);
         metersLay->addWidget(markerData);
         connect(markerData, &QCheckBox::toggled, this, [](bool on) {
             AetherSDR::anan::AnanUiState::instance().setPanShowMarkerData(on);
         });
+        // Build 1114 (operator, 18.12): bubbles at the strongest bins in the
+        // active receiver's filter, with their level -- Thetis' peak blobs.
+        {
+            const auto& ui = AetherSDR::anan::AnanUiState::instance();
+            auto* maxInFilter = new QCheckBox(QStringLiteral("Show Max in Filter"), meters);
+            maxInFilter->setObjectName(QStringLiteral("appearanceShowMaxInFilterCheck"));
+            maxInFilter->setToolTip(QStringLiteral(
+                "A bubble at the strongest bin in the active receiver's filter, with its level on the\n"
+                "panadapter's scale (as Thetis' peak blobs). Peaks: how many of the strongest (none\n"
+                "within 10 pixels of a stronger one). Hold: each bubble keeps its peak this long, then\n"
+                "goes -- or, with Drop, falls at this rate until the trace takes it up again."));
+            maxInFilter->setChecked(ui.panMaxInFilter);
+            metersLay->addWidget(maxInFilter);
+            auto* row = new QHBoxLayout;
+            row->setContentsMargins(20, 0, 0, 0);
+            row->setSpacing(6);
+            auto* peaksLbl = new QLabel(QStringLiteral("Peaks"), meters);
+            auto* peaks = new QSpinBox(meters);
+            peaks->setObjectName(QStringLiteral("appearanceMaxPeaksSpin"));
+            peaks->setRange(1, 20);
+            peaks->setValue(ui.panMaxPeaks);
+            auto* hold = new QCheckBox(QStringLiteral("Hold"), meters);
+            hold->setObjectName(QStringLiteral("appearanceMaxHoldCheck"));
+            hold->setChecked(ui.panMaxHold);
+            auto* holdMs = new QSpinBox(meters);
+            holdMs->setObjectName(QStringLiteral("appearanceMaxHoldMsSpin"));
+            holdMs->setRange(100, 10000);
+            holdMs->setSingleStep(100);
+            holdMs->setSuffix(QStringLiteral(" ms"));
+            holdMs->setValue(ui.panMaxHoldMs);
+            auto* drop = new QCheckBox(QStringLiteral("Drop"), meters);
+            drop->setObjectName(QStringLiteral("appearanceMaxDropCheck"));
+            drop->setChecked(ui.panMaxDrop);
+            auto* dropRate = new QSpinBox(meters);
+            dropRate->setObjectName(QStringLiteral("appearanceMaxDropRateSpin"));
+            dropRate->setRange(1, 60);
+            dropRate->setSuffix(QStringLiteral(" dB/s"));
+            dropRate->setValue(ui.panMaxDropDbS);
+            row->addWidget(peaksLbl);
+            row->addWidget(peaks);
+            row->addWidget(hold);
+            row->addWidget(holdMs);
+            row->addWidget(drop);
+            row->addWidget(dropRate);
+            row->addStretch(1);
+            metersLay->addLayout(row);
+            const auto apply = [maxInFilter, peaks, hold, holdMs, drop, dropRate, peaksLbl]() {
+                const bool on = maxInFilter->isChecked();
+                peaksLbl->setEnabled(on);
+                peaks->setEnabled(on);
+                hold->setEnabled(on);
+                holdMs->setEnabled(on && hold->isChecked());
+                drop->setEnabled(on && hold->isChecked());
+                dropRate->setEnabled(on && hold->isChecked() && drop->isChecked());
+                AetherSDR::anan::AnanUiState::instance().setPanMaxInFilter(
+                    on, peaks->value(), hold->isChecked(), holdMs->value(), drop->isChecked(), dropRate->value());
+            };
+            apply();
+            connect(maxInFilter, &QCheckBox::toggled, this, [apply](bool) { apply(); });
+            connect(hold, &QCheckBox::toggled, this, [apply](bool) { apply(); });
+            connect(drop, &QCheckBox::toggled, this, [apply](bool) { apply(); });
+            connect(peaks, QOverload<int>::of(&QSpinBox::valueChanged), this, [apply](int) { apply(); });
+            connect(holdMs, QOverload<int>::of(&QSpinBox::valueChanged), this, [apply](int) { apply(); });
+            connect(dropRate, QOverload<int>::of(&QSpinBox::valueChanged), this, [apply](int) { apply(); });
+        }
         connect(showSwr, &QCheckBox::toggled, this, [this](bool on) {
             auto& st = AppSettings::instance();
             st.setValue(QStringLiteral("SMeterShowSwr"), on ? QStringLiteral("True") : QStringLiteral("False"));

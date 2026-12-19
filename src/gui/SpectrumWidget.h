@@ -1276,6 +1276,16 @@ private:
     [[nodiscard]] QString ananMarkerLevelText(int y) const;
     [[nodiscard]] bool ananMarkerDataShown() const;
     void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
+    // Build 1114: Show Max in Filter -- Thetis' peak blobs in the active
+    // receiver's filter (AnanUiState panMax*): updated by the overlay poll,
+    // drawn on the overlay.
+    struct AnanPeakBlob { double x{0.0}; double db{0.0}; qint64 t{0}; };
+    QVector<AnanPeakBlob> m_ananBlobs;
+    QElapsedTimer m_ananBlobClock;
+    qint64 m_ananBlobLastMs{0};
+    QString m_ananBlobSig;
+    void updateAnanPeakBlobs();
+    void drawAnanPeakBlobs(QPainter& p, int rightEdge);
     [[nodiscard]] static QColor scaleFigureColor();   // build 1019
     void publishAnanTraceCols(int cols) const;
     bool ananAgcLineGrabbable(int specH, int y) const;  // build 301

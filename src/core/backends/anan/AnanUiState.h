@@ -79,6 +79,16 @@ public:
                          == QLatin1String("True");
         panShowMarkerData = st.value(QStringLiteral("PanShowMarkerData"), QStringLiteral("False")).toString()
                             == QLatin1String("True");
+        // Build 1114: the peak bubbles in the filter (Appearance > Meters).
+        panMaxInFilter = st.value(QStringLiteral("PanMaxInFilter"), QStringLiteral("False")).toString()
+                         == QLatin1String("True");
+        panMaxPeaks = std::clamp(st.value(QStringLiteral("PanMaxPeaks"), 1).toInt(), 1, 20);
+        panMaxHold = st.value(QStringLiteral("PanMaxHold"), QStringLiteral("False")).toString()
+                     == QLatin1String("True");
+        panMaxHoldMs = std::clamp(st.value(QStringLiteral("PanMaxHoldMs"), 500).toInt(), 100, 10000);
+        panMaxDrop = st.value(QStringLiteral("PanMaxDrop"), QStringLiteral("False")).toString()
+                     == QLatin1String("True");
+        panMaxDropDbS = std::clamp(st.value(QStringLiteral("PanMaxDropDbS"), 6).toInt(), 1, 60);
         // Build 302 (operator, 11.11: "make the lines on by default"): the
         // default was already on, but a setting saved off before stayed off.
         // Once, on this build, both lines are switched on; the checkboxes in
@@ -202,6 +212,35 @@ public:
         auto& st = AppSettings::instance();
         st.setValue(QStringLiteral("PanScaleCarrier"), carrier ? QStringLiteral("True") : QStringLiteral("False"));
         st.setValue(QStringLiteral("PanScaleSMeterAttLna"), attLna ? QStringLiteral("True") : QStringLiteral("False"));
+        st.save();
+    }
+    // ANAN fork build 1114 (operator, 18.12: "Show Max in Filter -- a bubble
+    // at the strongest bin in the filter's passband with its level; see the
+    // bubbles in Thetis, it has many settings"): Thetis' peak blobs
+    // (display.cs: NumberOfPeakBlobs, ShowPeakBlobsInsideFilterOnly,
+    // BlobPeakHold / BlobPeakHoldMS, BlobPeakHoldDrop / PeakBlobFall), inside
+    // the active receiver's filter.
+    bool panMaxInFilter = false;
+    int panMaxPeaks = 1;          // 1..20 bubbles
+    bool panMaxHold = false;      // a bubble keeps its peak ...
+    int panMaxHoldMs = 500;       // ... this long
+    bool panMaxDrop = false;      // then falls (instead of going) ...
+    int panMaxDropDbS = 6;        // ... at this rate
+    void setPanMaxInFilter(bool on, int peaks, bool hold, int holdMs, bool drop, int dropDbS)
+    {
+        panMaxInFilter = on;
+        panMaxPeaks = std::clamp(peaks, 1, 20);
+        panMaxHold = hold;
+        panMaxHoldMs = std::clamp(holdMs, 100, 10000);
+        panMaxDrop = drop;
+        panMaxDropDbS = std::clamp(dropDbS, 1, 60);
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("PanMaxInFilter"), on ? QStringLiteral("True") : QStringLiteral("False"));
+        st.setValue(QStringLiteral("PanMaxPeaks"), panMaxPeaks);
+        st.setValue(QStringLiteral("PanMaxHold"), hold ? QStringLiteral("True") : QStringLiteral("False"));
+        st.setValue(QStringLiteral("PanMaxHoldMs"), panMaxHoldMs);
+        st.setValue(QStringLiteral("PanMaxDrop"), drop ? QStringLiteral("True") : QStringLiteral("False"));
+        st.setValue(QStringLiteral("PanMaxDropDbS"), panMaxDropDbS);
         st.save();
     }
     void setPanShowMarkerData(bool on)
