@@ -3356,7 +3356,19 @@ void MainWindow::wireExternalControllers()
             if (active)
                 return;
         }
-        (void)m_radioModel.setProducerTransmit(input, active, TransmitModel::PttSource::Mox);
+        // ANAN fork build 1111 (operator, 18.12, MMTTY over a virtual pair):
+        // in DIGU / DIGL a MOX is refused ("You cannot transmit voice in
+        // DIGU/DIGL mode"), so a program keying this line -- MMTTY's RTS for
+        // its AFSK -- could not transmit. There the line keys as generated
+        // audio (PttSource::Dax), as the CAT TX command does; voice modes keep
+        // MOX. The release is source-independent.
+        TransmitModel::PttSource source = TransmitModel::PttSource::Mox;
+        if (const SliceModel* tx = m_radioModel.txSlice()) {
+            const QString mode = tx->mode().toUpper();
+            if (mode == QLatin1String("DIGU") || mode == QLatin1String("DIGL"))
+                source = TransmitModel::PttSource::Dax;
+        }
+        (void)m_radioModel.setProducerTransmit(input, active, source);
     });
     connect(m_serialPort, &SerialPortController::cwKeyChanged,
             this, [this](bool down, const TxCoordinator::Request& input) {
