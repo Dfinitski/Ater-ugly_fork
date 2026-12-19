@@ -13499,7 +13499,33 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
         const QRect wfRect(0, wfY, width(), height() - wfY);
         const QRect timeScaleRect = waterfallTimeScaleRect(wfRect);
         const QPoint pos = ev->position().toPoint();
-        if (timeScaleRect.contains(pos)) {
+        // Build 1122: spot labels that did not fit in the spectrum sit on the
+        // waterfall -- the same hand cursor and tooltip as up there.
+        bool overSpot = false;
+        if (m_showSpots && !timeScaleRect.contains(pos)) {
+            for (const auto& hr : m_spotClickRects) {
+                if (!hr.rect.contains(pos))
+                    continue;
+                overSpot = true;
+                if (hr.markerIndex >= 0 && hr.markerIndex < m_spotMarkers.size()) {
+                    m_hoveredSpotKey = hr.callsign + QChar('@')
+                        + QString::number(qRound(hr.freqMhz * 1000.0));
+                    QToolTip::showText(ev->globalPosition().toPoint() + QPoint(0, 20),
+                                       spotMarkerTooltip(m_spotMarkers[hr.markerIndex]),
+                                       this, hr.rect);
+                }
+                break;
+            }
+            if (!overSpot)
+                m_hoveredSpotKey.clear();
+            for (const auto& cluster : m_spotClusters) {
+                if (!overSpot && cluster.rect.contains(pos))
+                    overSpot = true;
+            }
+        }
+        if (overSpot) {
+            setSpectrumCursor(Qt::PointingHandCursor);
+        } else if (timeScaleRect.contains(pos)) {
             setSpectrumCursor(Qt::SizeVerCursor);
         } else {
             setSpectrumCursor(Qt::CrossCursor);
@@ -20009,12 +20035,29 @@ void SpectrumWidget::drawSpotMarkers(QPainter& p, const QRect& specRect)
     // "this many labels stack" rather than shrinking by the gap factor.
     // Fill mode (ANAN fork): as many rows as fit between the start position
     // and the bottom of the spectrum, leaving one row for the "+N" badge.
+    // ANAN fork build 1122 (operator, 19.12: "the spots do not see the
+    // frequency scale and it covers them -- not on the scale, not under it;
+    // what does not fit goes straight to free room on the waterfall"): the
+    // labels stay inside the spectrum (the scale is painted over everything
+    // below specRect), and the ones that do not fit there are laid out from
+    // the top of the waterfall down; only what fits in neither becomes "+N".
+    // The overlay this paints into covers the waterfall too (the slice
+    // markers draw there).
+    const int wfTopY = specRect.bottom() + 1 + DIVIDER_H + freqScaleH() + 2;
+    const int wfLimit = height() - 2;
+    // Room for at least one label row and the "+N" row under it.
+    const bool wfRoom = wfLimit - wfTopY >= 2 * (th + kSpotLabelGap);
+    // In the spectrum the "+N" row is kept only when there is no waterfall
+    // to take it.
+    const int specLimit = specRect.bottom() - 2 - (wfRoom ? 0 : th + 2);
     int spotLevels = m_spotMaxLevels;
     if (m_spotAutoLevels) {
-        const int room = specRect.bottom() - 4 - th - startY;
+        const int room = specLimit - startY;
         spotLevels = std::max(1, room / (th + kSpotLabelGap));
     }
-    const int maxBottom = startY + (th + kSpotLabelGap) * spotLevels;
+    const int maxBottom = std::min(startY + (th + kSpotLabelGap) * spotLevels, specLimit);
+    const int wfMaxBottom = wfLimit - th - 2;          // the "+N" row below
+    const int badgeTop = wfRoom ? wfMaxBottom + 2 : maxBottom + 2;
 
     // Track label positions to avoid overlap and for click detection
     QVector<QRect> placed;
@@ -20053,19 +20096,30 @@ void SpectrumWidget::drawSpotMarkers(QPainter& p, const QRect& specRect)
         // Re-scan from the start after each nudge to handle cases where
         // nudging past label A lands on top of label B.
         QRect labelRect(x - tw / 2, startY, tw, th);
-        bool collision = true;
-        while (collision) {
-            collision = false;
-            for (const auto& r : placed) {
-                if (labelRect.intersects(r.adjusted(0, -kSpotLabelGap, 0, kSpotLabelGap))) {
-                    labelRect.moveTop(r.bottom() + kSpotLabelGap + 1);
-                    collision = true;
-                    break;
+        const int gap = kSpotLabelGap;
+        const auto nudgeDown = [&placed, &labelRect, gap]() {
+            bool collision = true;
+            while (collision) {
+                collision = false;
+                for (const auto& r : placed) {
+                    if (labelRect.intersects(r.adjusted(0, -gap, 0, gap))) {
+                        labelRect.moveTop(r.bottom() + gap + 1);
+                        collision = true;
+                        break;
+                    }
                 }
             }
+        };
+        nudgeDown();
+        // Build 1122: no room left in the spectrum -- the waterfall's top.
+        bool onWaterfall = false;
+        if (labelRect.bottom() > maxBottom && wfRoom) {
+            labelRect.moveTop(wfTopY);
+            nudgeDown();
+            onWaterfall = true;
         }
         // Overflow — collect for cluster badge
-        if (labelRect.bottom() > maxBottom) {
+        if (labelRect.bottom() > (onWaterfall ? wfMaxBottom : maxBottom)) {
             int bin = x / ClusterBinWidth;
             overflowGroups[bin].append(spot);
             ++mIdx;
@@ -20114,7 +20168,10 @@ void SpectrumWidget::drawSpotMarkers(QPainter& p, const QRect& specRect)
         // Draw vertical tick line from bottom of spectrum up to the label
         if (m_spotShowLines) {
             p.setPen(QPen(QColor(col.red(), col.green(), col.blue(), 120), 1, Qt::DotLine));
-            p.drawLine(x, specRect.bottom(), x, labelRect.bottom());
+            if (onWaterfall)   // build 1122: from the waterfall's top down
+                p.drawLine(x, wfTopY - 2, x, labelRect.top());
+            else
+                p.drawLine(x, specRect.bottom(), x, labelRect.bottom());
         }
 
         placed.append(labelRect);
@@ -20172,7 +20229,7 @@ void SpectrumWidget::drawSpotMarkers(QPainter& p, const QRect& specRect)
 
             const QString badgeText = QString("+%1").arg(spots.size());
             const int bw = bfm.horizontalAdvance(badgeText) + 10;
-            QRect badgeRect(avgX - bw / 2, maxBottom + 2, bw, th);
+            QRect badgeRect(avgX - bw / 2, badgeTop, bw, th);   // build 1122
 
             // Nudge horizontally to avoid overlapping other badges/labels
             for (const auto& r : placed) {
