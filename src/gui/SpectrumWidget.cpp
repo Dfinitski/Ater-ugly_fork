@@ -2099,7 +2099,7 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         // Build 1018: the marker's level follows the signal while the cursor
         // stands still, at most four times a second.
         if (ananMarkerDataShown()) {
-            const QString mt = ananMarkerLevelText(m_cursorPos.y());   // build 1113: the scale at the cross
+            const QString mt = ananMarkerLevelText(m_cursorPos.x());   // build 1123: the signal under the cross
             if (mt != m_ananMarkerText
                 && (!m_ananMarkerClock.isValid() || m_ananMarkerClock.elapsed() >= 250)) {
                 m_ananMarkerClock.restart();
@@ -5133,24 +5133,62 @@ bool SpectrumWidget::ananMarkerDataShown() const
         || m_kiwiSdrWaterfallActive || m_hoveredTnfId >= 0
         || m_cursorPos.x() < 0 || m_cursorPos.y() < 0)
         return false;
+    // Build 1123 (operator, 19.12: "carry the hover measurement over to the
+    // waterfall"): on the waterfall too, left of its time strip, off the
+    // spot labels laid out there (build 1122).
+    const int wfY = spectrumPixelHeight() + DIVIDER_H + freqScaleH();
+    if (m_cursorPos.y() >= wfY) {
+        if (m_cursorPos.x() >= width() - DBM_STRIP_W)
+            return false;
+        for (const auto& hr : m_spotClickRects)
+            if (hr.rect.contains(m_cursorPos))
+                return false;
+        return true;
+    }
     return spectrumDefaultsToCrosshairAt(m_cursorPos);
 }
 
-bool SpectrumWidget::ananMarkerLevelDbm(int y, double* dbm) const
+// ANAN fork build 1123 (operator, 19.12: "return the level measurement
+// down from the cross, as it was" -- answered: the signal under the cross):
+// build 1018's reading again (1113 had taken the scale's value at the
+// cross's height): the strongest point of the trace within 3 pixels of the
+// cursor's column, taken back from the trace's ruler to a carrier's power on
+// the S-meter's scale (AnanUiState: panRulerDb, panPointToCarrierDb,
+// panAttLnaDb). Only the column counts, so it reads on the waterfall too
+// (operator: "the level now" there).
+bool SpectrumWidget::ananTracePeakAt(int x, float* value) const
 {
-    // ANAN fork build 1113 (operator, 18.12: "the marker shows the level of
-    // the bin under it, but it should simply show the level of its own
-    // position on the panadapter's scale"): the scale's value at the cross's
-    // height -- the same linear axis drawDbmScaleLabels() draws (m_refLevel
-    // at the top of the spectrum, m_refLevel - m_dynamicRange at its foot).
-    // Below the spectrum (the waterfall) there is no level.
-    if (!dbm || m_dynamicRange <= 0.0f)
+    if (!value)
         return false;
-    const int specH = spectrumPixelHeight();
-    if (y < 0 || y >= specH)
+    const QVector<float> bins = croppedBinsForDisplay(glideShiftedBins(displaySpectrumBins()));
+    const int n = static_cast<int>(bins.size());
+    const int cw = contentWidth();
+    if (n < 2 || cw <= 0 || x < 0 || x >= cw)
         return false;
-    const double frac = static_cast<double>(y) / static_cast<double>(specH);
-    *dbm = static_cast<double>(m_refLevel) - frac * static_cast<double>(m_dynamicRange);
+    const double perPx = static_cast<double>(n) / static_cast<double>(cw);
+    const int i0 = std::clamp(static_cast<int>(std::floor((x - 3) * perPx)), 0, n - 1);
+    const int i1 = std::clamp(static_cast<int>(std::ceil((x + 4) * perPx)) - 1, i0, n - 1);
+    float peak = bins[i0];
+    for (int i = i0 + 1; i <= i1; ++i)
+        peak = std::max(peak, bins[i]);
+    if (!std::isfinite(peak))
+        return false;
+    *value = peak;
+    return true;
+}
+
+bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
+{
+    if (!m_overlayMenu || !dbm)
+        return false;
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    const int rx = ui.rxForPan(m_overlayMenu->panId());
+    if (rx < 0 || rx > 3)
+        return false;
+    float peak = 0.0f;
+    if (!ananTracePeakAt(x, &peak))
+        return false;
+    *dbm = static_cast<double>(peak) - ui.panRulerDb[rx] + ui.panPointToCarrierDb[rx] + ui.panAttLnaDb[rx];
     return true;
 }
 
@@ -5211,7 +5249,7 @@ void SpectrumWidget::updateAnanPeakBlobs()
     }
     // Local maxima, strongest first, none within 10 px of a stronger one.
     constexpr double kRadiusPx = 10.0;
-    const int wanted = ui.panMaxPeaks;
+    const int wanted = std::max(1, ui.panMaxPeaks);   // build 1123: 0 = measured, not drawn
     std::vector<std::pair<float, int>> cand;
     const int m = static_cast<int>(col.size());
     for (int k = 0; k < m; ++k) {
@@ -5289,8 +5327,8 @@ void SpectrumWidget::updateAnanPeakBlobs()
 void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
 {
     const auto& ui = AetherSDR::anan::AnanUiState::instance();
-    if (!ui.panMaxInFilter || m_ananBlobs.isEmpty() || m_dynamicRange <= 0.0f)
-        return;
+    if (!ui.panMaxInFilter || ui.panMaxPeaks <= 0 || m_ananBlobs.isEmpty() || m_dynamicRange <= 0.0f)
+        return;   // build 1123: Peaks 0 -- nothing drawn
     const int specH = spectrumPixelHeight();
     p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
@@ -5323,10 +5361,10 @@ void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
     p.restore();
 }
 
-bool SpectrumWidget::ananMarkerLevelParts(int y, QString* number, QString* sUnits) const
+bool SpectrumWidget::ananMarkerLevelParts(int x, QString* number, QString* sUnits) const
 {
     double dbm = 0.0;
-    if (!ananMarkerLevelDbm(y, &dbm))
+    if (!ananMarkerLevelDbm(x, &dbm))
         return false;
     // The S unit reached, as the S-meter (SMeterWidget::sUnitsTextFor): S9 at
     // -73 dBm, 6 dB a unit, above S9 the overshoot once it rounds to +1 dB.
@@ -5345,11 +5383,11 @@ bool SpectrumWidget::ananMarkerLevelParts(int y, QString* number, QString* sUnit
     return true;
 }
 
-QString SpectrumWidget::ananMarkerLevelText(int y) const
+QString SpectrumWidget::ananMarkerLevelText(int x) const
 {
     QString number;
     QString sUnits;
-    if (!ananMarkerLevelParts(y, &number, &sUnits))
+    if (!ananMarkerLevelParts(x, &number, &sUnits))
         return QString();
     return QStringLiteral("%1 dBm  %2").arg(number, sUnits);
 }
@@ -5387,13 +5425,18 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
     // third line on the marker: the difference of the bubble's and the
     // marker's levels, with a minus when the marker is lower"): against the
     // strongest bubble (m_ananBlobs is sorted strongest first).
+    // Build 1123: the line is there as long as Show Max in Filter is on
+    // ("---" without a bubble or a reading), with Peaks 0 too (the strongest
+    // is still measured, only not drawn). Both on the trace's own scale, so
+    // the ruler and carrier terms of the marker's dBm cancel out.
     QString diffText;
-    if (ananMarkerLevelParts(cy, &number, &sUnits)) {   // build 1113: the scale at the cross
+    if (AetherSDR::anan::AnanUiState::instance().panMaxInFilter)
+        diffText = QStringLiteral("\u0394 --- dB");
+    if (ananMarkerLevelParts(cx, &number, &sUnits)) {   // build 1123: the signal under the cross
         m_ananMarkerText = QStringLiteral("%1 dBm  %2").arg(number, sUnits);
-        double markerDbm = 0.0;
-        if (AetherSDR::anan::AnanUiState::instance().panMaxInFilter && !m_ananBlobs.isEmpty()
-            && ananMarkerLevelDbm(cy, &markerDbm)) {
-            double diff = markerDbm - m_ananBlobs.first().db;
+        float under = 0.0f;
+        if (!diffText.isEmpty() && !m_ananBlobs.isEmpty() && ananTracePeakAt(cx, &under)) {
+            double diff = static_cast<double>(under) - m_ananBlobs.first().db;
             if (std::abs(diff) < 0.05)
                 diff = 0.0;   // no "-0.0"
             diffText = QStringLiteral("\u0394 %1 dB").arg(diff, 0, 'f', 1);
@@ -13499,6 +13542,9 @@ void SpectrumWidget::mouseMoveEvent(QMouseEvent* ev)
         const QRect wfRect(0, wfY, width(), height() - wfY);
         const QRect timeScaleRect = waterfallTimeScaleRect(wfRect);
         const QPoint pos = ev->position().toPoint();
+        // Build 1123: the marker readout follows the cursor here too (the
+        // GPU frame poll already tracks it anywhere in the widget).
+        updateTrackedCursorState(pos, rect().contains(pos));
         // Build 1122: spot labels that did not fit in the spectrum sit on the
         // waterfall -- the same hand cursor and tooltip as up there.
         bool overSpot = false;

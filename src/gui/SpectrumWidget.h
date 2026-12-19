@@ -1269,11 +1269,13 @@ private:
     int ananAgcLineY(int specH, int* rxOut = nullptr) const;
     double ananAgcGateShownDbm(int rx) const;          // build 301
     // Build 1018: Appearance > Meters > Show Markers Data -- the frequency
-    // and the level at the cross cursor; build 1113: the panadapter scale's
-    // value at the cross's height `y` (spectrum area only).
-    bool ananMarkerLevelDbm(int y, double* dbm) const;
-    bool ananMarkerLevelParts(int y, QString* number, QString* sUnits) const;   // build 1020
-    [[nodiscard]] QString ananMarkerLevelText(int y) const;
+    // and the level at the cross cursor (build 1113-1122: the panadapter
+    // scale's value at the cross's height; build 1123: the signal under the
+    // cross again, on the waterfall too).
+    bool ananMarkerLevelDbm(int x, double* dbm) const;   // build 1123: the signal under the cross again
+    bool ananTracePeakAt(int x, float* value) const;     // build 1123: the trace's strongest point near x
+    bool ananMarkerLevelParts(int x, QString* number, QString* sUnits) const;   // build 1020 (x: build 1123)
+    [[nodiscard]] QString ananMarkerLevelText(int x) const;
     [[nodiscard]] bool ananMarkerDataShown() const;
     void drawAnanMarkerData(QPainter& p, int rightEdge, int topInset);
     // Build 1114: Show Max in Filter -- Thetis' peak blobs in the active

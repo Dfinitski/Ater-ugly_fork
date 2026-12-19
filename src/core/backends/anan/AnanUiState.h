@@ -82,7 +82,7 @@ public:
         // Build 1114: the peak bubbles in the filter (Appearance > Meters).
         panMaxInFilter = st.value(QStringLiteral("PanMaxInFilter"), QStringLiteral("False")).toString()
                          == QLatin1String("True");
-        panMaxPeaks = std::clamp(st.value(QStringLiteral("PanMaxPeaks"), 1).toInt(), 1, 20);
+        panMaxPeaks = std::clamp(st.value(QStringLiteral("PanMaxPeaks"), 1).toInt(), 0, 20);   // build 1123: 0 = none drawn
         panMaxHold = st.value(QStringLiteral("PanMaxHold"), QStringLiteral("False")).toString()
                      == QLatin1String("True");
         panMaxHoldMs = std::clamp(st.value(QStringLiteral("PanMaxHoldMs"), 500).toInt(), 100, 10000);
@@ -221,7 +221,7 @@ public:
     // BlobPeakHold / BlobPeakHoldMS, BlobPeakHoldDrop / PeakBlobFall), inside
     // the active receiver's filter.
     bool panMaxInFilter = false;
-    int panMaxPeaks = 1;          // 1..20 bubbles
+    int panMaxPeaks = 1;          // 0..20 bubbles (0: none drawn, the strongest still measured -- build 1123)
     bool panMaxHold = false;      // a bubble keeps its peak ...
     int panMaxHoldMs = 500;       // ... this long
     bool panMaxDrop = false;      // then falls (instead of going) ...
@@ -229,7 +229,7 @@ public:
     void setPanMaxInFilter(bool on, int peaks, bool hold, int holdMs, bool drop, int dropDbS)
     {
         panMaxInFilter = on;
-        panMaxPeaks = std::clamp(peaks, 1, 20);
+        panMaxPeaks = std::clamp(peaks, 0, 20);
         panMaxHold = hold;
         panMaxHoldMs = std::clamp(holdMs, 100, 10000);
         panMaxDrop = drop;

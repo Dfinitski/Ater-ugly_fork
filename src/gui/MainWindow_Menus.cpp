@@ -1757,8 +1757,9 @@ void MainWindow::buildMenuBar()
         auto* markerData = new QCheckBox(QStringLiteral("Show Markers Data"), meters);
         markerData->setObjectName(QStringLiteral("appearanceShowMarkersDataCheck"));
         markerData->setToolTip(QStringLiteral(
-            "Next to the cross cursor on the panadapter: the frequency above it, and below it\n"
-            "the level of the cursor's height on the panadapter's dBm scale (and in S units)."));
+            "Next to the cross cursor on the panadapter and the waterfall: the frequency, and\n"
+            "below it the level of the signal under the cross (and in S units). With Show Max\n"
+            "in Filter, a third line: that level minus the strongest bubble's."));
         markerData->setChecked(AetherSDR::anan::AnanUiState::instance().panShowMarkerData);
         metersLay->addWidget(markerData);
         connect(markerData, &QCheckBox::toggled, this, [](bool on) {
@@ -1773,7 +1774,8 @@ void MainWindow::buildMenuBar()
             maxInFilter->setToolTip(QStringLiteral(
                 "A bubble at the strongest bin in the active receiver's filter, with its level on the\n"
                 "panadapter's scale (as Thetis' peak blobs). Peaks: how many of the strongest (none\n"
-                "within 10 pixels of a stronger one). Hold: each bubble keeps its peak this long, then\n"
+                "within 10 pixels of a stronger one; 0: none drawn, the strongest is still measured for\n"
+                "the marker's third line). Hold: each bubble keeps its peak this long, then\n"
                 "goes -- or, with Drop, falls at this rate until the trace takes it up again."));
             maxInFilter->setChecked(ui.panMaxInFilter);
             metersLay->addWidget(maxInFilter);
@@ -1783,7 +1785,7 @@ void MainWindow::buildMenuBar()
             auto* peaksLbl = new QLabel(QStringLiteral("Peaks"), meters);
             auto* peaks = new QSpinBox(meters);
             peaks->setObjectName(QStringLiteral("appearanceMaxPeaksSpin"));
-            peaks->setRange(1, 20);
+            peaks->setRange(0, 20);   // build 1123: 0 = no bubble drawn, still measured
             peaks->setValue(ui.panMaxPeaks);
             auto* hold = new QCheckBox(QStringLiteral("Hold"), meters);
             hold->setObjectName(QStringLiteral("appearanceMaxHoldCheck"));
