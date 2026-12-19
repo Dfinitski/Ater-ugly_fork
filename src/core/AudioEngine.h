@@ -416,6 +416,10 @@ public:
 
     // Client-side NR4 (libspecbleach spectral noise reduction)
     Q_INVOKABLE void setNr4Enabled(bool on);
+    // ANAN fork build 1118: one noise reduction at a time -- the receivers'
+    // own (NR2 / NNR / DFNR) and the post-processing ones exclude each other.
+    void dropReceiverNr();
+    void dropPostProcessingNr();
     bool nr4Enabled() const { return m_nr4Enabled.load(); }
     void setNr4ReductionAmount(float dB);
     void setNr4SmoothingFactor(float pct);

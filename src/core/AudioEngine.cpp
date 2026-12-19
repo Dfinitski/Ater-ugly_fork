@@ -8262,9 +8262,11 @@ void AudioEngine::setNr2Enabled(bool on)
         m_nrGainActive.store(false, std::memory_order_relaxed);
         if (on) {
             // Build 591: one method per receiver -- the receiver's own
-            // methods exclude each other; the post-processing ones stay.
+            // methods exclude each other; and the post-processing
+            // ones too (build 1118) -- one noise reduction at a time.
             if (m_nnrProxy)  setNnrEnabled(false);
             if (m_dfnrProxy) setDfnrEnabled(false);
+            dropPostProcessingNr();
         }
         qCDebug(lcAudio) << "AudioEngine: NR2 (in the radio)" << (on ? "on" : "off");
         emit nr2EnabledChanged(on);
@@ -8813,6 +8815,27 @@ void AudioEngine::applyNr2Post2Settings()
 
 #ifdef HAVE_SPECBLEACH
 
+// ANAN fork build 1118 (operator, 18.12: "two noise reductions can be on at
+// once now, because they hook into the audio in different places -- that is
+// wrong: only one at a time"). Build 591 made NR2 / NNR / DFNR the receiver's
+// own (the *Proxy states) and excluded them among themselves only; the
+// post-processing methods (NR4, MNR, RN2, BNR) excluded the client copies,
+// never the receiver's. Each side now switches the other side off.
+void AudioEngine::dropReceiverNr()
+{
+    if (m_nr2Proxy)  setNr2Enabled(false);
+    if (m_nnrProxy)  setNnrEnabled(false);
+    if (m_dfnrProxy) setDfnrEnabled(false);
+}
+
+void AudioEngine::dropPostProcessingNr()
+{
+    if (m_nr4Enabled)   setNr4Enabled(false);
+    if (m_mnrEnabled)   setMnrEnabled(false);
+    if (m_rn2Enabled)   setRn2Enabled(false);
+    if (m_nvAfxEnabled) setNvAfxEnabled(false);
+}
+
 void AudioEngine::setNr4Enabled(bool on)
 {
     if (on && m_rxBypassActive) {
@@ -8823,6 +8846,7 @@ void AudioEngine::setNr4Enabled(bool on)
     std::unique_lock<std::recursive_mutex> lock(m_dspMutex);
     ++m_dspConfigurationGeneration;
     if (on) {
+        dropReceiverNr();   // build 1118: the receivers' own methods too -- one at a time
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_rn2Enabled)  setRn2Enabled(false);
         if (m_dfnrEnabled) setDfnrEnabled(false);
@@ -8983,6 +9007,7 @@ void AudioEngine::setMnrEnabled(bool on)
     ++m_dspConfigurationGeneration;
 #ifdef __APPLE__
     if (on) {
+        dropReceiverNr();   // build 1118: the receivers' own methods too -- one at a time
         // Disable all other noise-reduction modes — they're mutually exclusive
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_rn2Enabled)  setRn2Enabled(false);
@@ -9054,6 +9079,7 @@ void AudioEngine::setRn2Enabled(bool on)
     std::unique_lock<std::recursive_mutex> lock(m_dspMutex);
     ++m_dspConfigurationGeneration;
     if (on) {
+        dropReceiverNr();   // build 1118: the receivers' own methods too -- one at a time
         // Disable all other NR modes — they're mutually exclusive
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_nr4Enabled)  setNr4Enabled(false);
@@ -9108,6 +9134,7 @@ void AudioEngine::setNnrEnabled(bool on)
         if (on) {
             if (m_nr2Proxy)  setNr2Enabled(false);
             if (m_dfnrProxy) setDfnrEnabled(false);
+            dropPostProcessingNr();   // build 1118: one noise reduction at a time
         }
         qCDebug(lcAudio) << "AudioEngine: NNR (the receiver's)" << (on ? "on" : "off");
         emit nnrEnabledChanged(on);
@@ -9304,6 +9331,7 @@ void AudioEngine::setDfnrEnabled(bool on)
         if (on) {
             if (m_nr2Proxy) setNr2Enabled(false);
             if (m_nnrProxy) setNnrEnabled(false);
+            dropPostProcessingNr();   // build 1118: one noise reduction at a time
         }
         qCDebug(lcAudio) << "AudioEngine: DFNR (the receiver's)" << (on ? "on" : "off");
         emit dfnrEnabledChanged(on);
@@ -9405,6 +9433,7 @@ void AudioEngine::setNvAfxEnabled(bool on)
     std::unique_lock<std::recursive_mutex> lock(m_dspMutex);
     ++m_dspConfigurationGeneration;
     if (on) {
+        dropReceiverNr();   // build 1118: the receivers' own methods too -- one at a time
         // Mutual exclusion with all other NR modes
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_rn2Enabled)  setRn2Enabled(false);
