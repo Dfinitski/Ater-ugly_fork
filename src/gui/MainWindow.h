@@ -216,6 +216,7 @@ class UlanziDialMacOSManager;
 class UlanziDialBackend;
 #endif
 class CwxPanel;
+class RttyKeyerPanel;
 class DvkPanel;
 class VoiceKeyerController;
 #ifdef HAVE_RADE
@@ -900,6 +901,9 @@ private:
     void refreshRttyInputStatus();
     // ANAN fork build 1105: DeepRTTY -- model on first use, engine to the decoder.
     void ensureDeepRtty();
+    RttyKeyerPanel* ensureRttyKeyer();      // build 1109
+    void rttyKeyerPtt(bool on);             // build 1109
+    void syncRttyTxParams();                // build 1109: the pane's speed / shift / REV to RttyTx
     QString deepRttyStatusText() const;
     // The RTTY pane's ✕: persist "operator does not want this window" and
     // re-run the refresh, which stops the decoder (#5353).
@@ -1498,6 +1502,10 @@ private:
     bool              m_deepRttyLoading{false};
     bool              m_deepRttyGaveUp{false};    // failed once: classic until restart
     QList<QMetaObject::Connection> m_rttyAppletConns;   // build 1106: applet -> this lambdas
+    // Build 1109: the RTTY keyboard (MMTTY-like), in the RTTY pane the decoder
+    // writes to; its transmissions are keyed as generated audio (PttSource::Dax).
+    QPointer<QWidget> m_rttyKeyer;   // a RttyKeyerPanel (QWidget: the type is forward-declared here)
+    bool              m_rttyKeyerTx{false};
     std::unique_ptr<DecoderAudioModel> m_rttyAudio;
     DxClusterClient*   m_dxCluster{nullptr};
     DxClusterClient*   m_rbnClient{nullptr};

@@ -1151,6 +1151,7 @@ set(CORE_SOURCES
     src/core/CallsignLookupService.cpp
     src/core/RttyDecoder.cpp
     src/core/DeepRttyEngine.cpp   # ANAN fork build 1105 (ORT parts under HAVE_ONNX)
+    src/core/RttyTx.cpp           # ANAN fork build 1109: RTTY transmit waveform
     src/core/VoiceSignalDetector.cpp
     src/core/SpectrogramBuffer.cpp
     src/core/SignalClassifier.cpp
@@ -1392,6 +1393,7 @@ set(GUI_SOURCES
     src/gui/CallsignCard.cpp
     src/gui/CallsignLookupDialog.cpp
     src/gui/CwxPanel.cpp
+    src/gui/RttyKeyerPanel.cpp    # ANAN fork build 1109
     src/gui/BandStackPanel.cpp
     src/gui/BandscopeDialog.cpp
     src/gui/WidebandMonitorDialog.cpp

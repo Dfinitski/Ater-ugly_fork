@@ -33,6 +33,9 @@
 #include "PanadapterStack.h"
 #include "RttyDecodeSettings.h"
 #include "core/DeepRttyEngine.h"   // build 1105
+#include "core/RttyTx.h"           // build 1109
+#include "RttyKeyerPanel.h"        // build 1109
+#include <QRegularExpression>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QFile>
@@ -152,6 +155,78 @@ QString MainWindow::deepRttyStatusText() const
 #else
     return tr("Classic decoder (built without ONNX Runtime)");
 #endif
+}
+
+// ANAN fork build 1109 (operator, 18.12: "RTTY transmit -- go by MMTTY; the
+// macros as the CW ones for now"). One keyboard (RttyKeyerPanel), moved to
+// the RTTY pane the decoder writes to (routeRttyDecoderOutput); its waveform
+// is RttyTx's, taken by the transmit thread while the transmitting receiver
+// is in RTTY (Hl2Backend::pushTxPassband arms it).
+RttyKeyerPanel* MainWindow::ensureRttyKeyer()
+{
+    if (auto* k = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data()))
+        return k;
+    auto* keyer = new RttyKeyerPanel;
+    m_rttyKeyer = keyer;
+    keyer->attachShortcuts(this);
+    connect(keyer, &RttyKeyerPanel::txRequested, this, [this](bool on) { rttyKeyerPtt(on); });
+    TransmitModel& tm = m_radioModel.transmitModel();
+    const auto follow = [this] {
+        TransmitModel& model = m_radioModel.transmitModel();
+        const bool on = model.isMox() || model.isTransmitting();
+        if (!on)
+            m_rttyKeyerTx = false;
+        if (auto* k = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data()))
+            k->setTransmitting(on);
+    };
+    connect(&tm, &TransmitModel::moxChanged, keyer, [follow](bool) { follow(); });
+    connect(&tm, &TransmitModel::transmittingChanged, keyer, [follow](bool) { follow(); });
+    updateKeyerAvailability();
+    return keyer;
+}
+
+void MainWindow::syncRttyTxParams()
+{
+    if (!m_rttyDecoderApplet)
+        return;
+    RttyTx::instance().setParams(static_cast<double>(m_rttyDecoderApplet->rttyBaud()),
+                                 m_rttyDecoderApplet->rttyShiftHz(),
+                                 m_rttyDecoderApplet->rttyReverse());
+}
+
+void MainWindow::rttyKeyerPtt(bool on)
+{
+    TransmitModel& tm = m_radioModel.transmitModel();
+    if (!on) {
+        if (tm.isMox() || tm.isTransmitting() || m_rttyKeyerTx)
+            m_radioModel.setTransmit(false, TransmitModel::PttSource::Dax);
+        m_rttyKeyerTx = false;
+        return;
+    }
+    if (tm.isMox() || tm.isTransmitting())
+        return;   // on the air already: the buffer goes out with it
+    QString why;
+    const SliceModel* tx = m_radioModel.txSlice();
+    if (!m_radioModel.isConnected())
+        why = tr("no radio");
+    else if (!tx || tx->mode() != QLatin1String("RTTY"))
+        why = tr("the transmitting receiver is not in RTTY");
+    if (!why.isEmpty()) {
+        statusBar()->showMessage(tr("RTTY transmit refused: %1").arg(why), 5000);
+        return;
+    }
+    syncRttyTxParams();
+    m_rttyKeyerTx = true;
+    // As the FTX mode keys (build 394): generated audio, not a voice MOX.
+    m_radioModel.setTransmit(true, TransmitModel::PttSource::Dax);
+    QTimer::singleShot(400, this, [this] {
+        TransmitModel& model = m_radioModel.transmitModel();
+        if (!m_rttyKeyerTx || model.isMox() || model.isTransmitting())
+            return;
+        m_rttyKeyerTx = false;
+        qInfo() << "MainWindow: RTTY transmit refused by the transmitter";
+        statusBar()->showMessage(tr("RTTY transmit refused (the band, the transmit limits, an interlock?)"), 5000);
+    });
 }
 
 // Build 1106 (operator, 18.12: "like CW, download nothing, ship it in the
@@ -454,6 +529,8 @@ void MainWindow::routeRttyDecoderOutput()
     for (const QMetaObject::Connection& c : std::as_const(m_rttyAppletConns))
         disconnect(c);
     m_rttyAppletConns.clear();
+    if (m_rttyDecoderApplet)
+        m_rttyDecoderApplet->setRttyKeyer(nullptr);   // build 1109
 
     m_rttyDecoderApplet = target;
 
@@ -479,6 +556,26 @@ void MainWindow::routeRttyDecoderOutput()
         // Build 1106: the panel's decoder selector.
         m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyEngineChanged, this,
                 [this, applet](bool) { if (m_rttyDecoderApplet == applet) ensureDeepRtty(); }));
+        // Build 1109: the RTTY keyboard under this pane's text; the pane's
+        // speed / shift / REV are the transmitter's too; a call double-clicked
+        // in the received text goes to the keyboard's Call field.
+        applet->setRttyKeyer(ensureRttyKeyer());
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyBaudChanged, this,
+                [this, applet](float) { if (m_rttyDecoderApplet == applet) syncRttyTxParams(); }));
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyShiftHzChanged, this,
+                [this, applet](int) { if (m_rttyDecoderApplet == applet) syncRttyTxParams(); }));
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyReverseChanged, this,
+                [this, applet](bool) { if (m_rttyDecoderApplet == applet) syncRttyTxParams(); }));
+        m_rttyAppletConns.append(connect(applet, &PanadapterApplet::rttyWordPicked, this,
+                [this, applet](const QString& word) {
+                    static const QRegularExpression kCall(
+                        QStringLiteral("^([A-Z0-9]{1,4}/)?[A-Z0-9]{1,3}[0-9][A-Z0-9]{0,4}(/[A-Z0-9]{1,4})?$"));
+                    auto* keyer = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data());
+                    if (m_rttyDecoderApplet == applet && keyer && kCall.match(word).hasMatch()
+                        && word.contains(QRegularExpression(QStringLiteral("[A-Z]"))))
+                        keyer->setCall(word);
+                }));
+        syncRttyTxParams();
     }
     refreshRttyInputStatus();
 }
@@ -531,6 +628,7 @@ void MainWindow::refreshRttyDecodeState()
 
     if (!m_rttyDecoder.isRunning()) m_rttyDecoder.start();
     ensureDeepRtty();   // build 1105
+    syncRttyTxParams();   // build 1109
 }
 
 

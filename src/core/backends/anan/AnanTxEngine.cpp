@@ -3,6 +3,7 @@
 #include "core/LogManager.h"
 #include "core/backends/TxAudioSource.h"
 #include "core/ftx/FtxBridge.h"
+#include "core/RttyTx.h"   // build 1109
 #include "core/backends/anan/AnanNativeUdp.h"
 #include "core/backends/anan/P2Transport.h"
 #include "core/backends/hl2/Hl2TxDsp.h"
@@ -142,6 +143,34 @@ void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
         }
     }
     m_ftxWasOn = false;
+    // ANAN fork build 1109: the transmitting receiver in RTTY -- the RTTY
+    // keyer's waveform (RttyTx, 48 kHz, on the radio's clock like FTX's)
+    // instead of either microphone and any client audio. Fed while unkeyed
+    // too (zeros) so the generator restarts each over; under TUNE it gives
+    // zeros and the TUNE carrier is the modulator's own.
+    auto& rtty = RttyTx::instance();
+    if (rtty.armed() && !s48.empty()) {
+        const bool keyed = m_keyed.load(std::memory_order_relaxed);
+        m_ftx48.assign(s48.size(), 0.0f);
+        rtty.fill(m_ftx48.data(), static_cast<unsigned long>(m_ftx48.size()), keyed);
+        m_down.down(m_ftx48.data(), m_ftx48.size(), m_scratch);
+        TxCoordinator::Context ctx;
+        {
+            std::lock_guard<std::mutex> lock(m_ctxMutex);
+            ctx = m_ctx;
+        }
+        if (!m_rttyWasOn) {
+            m_rttyWasOn = true;
+            qCInfo(lcHl2) << "ANAN TX engine: RTTY keyer waveform to the modulator (TX thread)";
+        }
+        if (keyed && !m_scratch.empty() && ctx.permitsDispatch(TxCoordinator::monotonicMs())) {
+            m_transport->setTxPrimeSamples(1536);
+            m_txDsp->processAudioBlock(m_scratch, TxAudioSource::EngineGenerated, ctx);
+        }
+        m_transport->txDeviceTick(static_cast<int>(s48.size()) * 4);
+        return;
+    }
+    m_rttyWasOn = false;
     const bool fromRadio = m_micFromRadio.load(std::memory_order_relaxed);
     // Build 1088: TCI / DAX audio in this transmission -- it replaces the
     // radio's microphone (no codec audio, no MIC gain mixed into it).

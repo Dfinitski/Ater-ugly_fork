@@ -36,6 +36,13 @@ class PanadapterApplet : public CanonPan {
 
 public:
     explicit PanadapterApplet(QWidget* parent = nullptr);
+    ~PanadapterApplet() override;
+
+    // ANAN fork build 1109: the RTTY keyboard (RttyKeyerPanel) under the
+    // received text of the RTTY pane; nullptr takes it out. The widget is the
+    // caller's (MainWindow moves the one keyboard to the pane the decoder
+    // writes to); it is handed back unparented when this pan goes.
+    void setRttyKeyer(QWidget* keyer);
 
     SpectrumWidget* spectrumWidget() const { return m_spectrum; }
     // Build 380: the FTX mode takes the panadapter's place -- `view` is shown
@@ -157,6 +164,9 @@ signals:
     void rttyReverseChanged(bool rev);
     void rttyEngineChanged(bool deep);   // build 1106: DeepRTTY / classic
     void rttyPanelCloseRequested();
+    // Build 1109: a word double-clicked in the received RTTY text (as MMTTY:
+    // a call clicked goes to the keyboard's Call field).
+    void rttyWordPicked(const QString& word);
 
 protected:
     bool eventFilter(QObject* obj, QEvent* ev) override;
@@ -248,6 +258,8 @@ private:
 
     // RTTY decode
     QWidget*      m_rttyPanel{nullptr};
+    QVBoxLayout*  m_rttyLayout{nullptr};       // build 1109
+    QPointer<QWidget> m_rttyKeyer;             // build 1109: RttyKeyerPanel (not owned)
     QTextEdit*    m_rttyText{nullptr};
     QLabel*       m_rttyStatsLabel{nullptr};
     QLabel*       m_rttyInputHint{nullptr};

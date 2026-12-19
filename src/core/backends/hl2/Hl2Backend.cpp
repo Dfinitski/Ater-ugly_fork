@@ -53,6 +53,7 @@
 #include "core/fdv/FdvEngine.h"
 #include "core/fdv/FdvState.h"
 #include "core/ftx/FtxState.h"
+#include "core/RttyTx.h"   // build 1109
 #include "core/ftx/FtxBridge.h"
 #include "core/ClientComp.h"
 #ifdef Q_OS_WIN
@@ -4479,11 +4480,9 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
     // is no DRM encoder. Both spellings of an alias are listed because
     // refuseKeyInReceiveOnlyMode() compares the slice's string. The list also
     // refuses TUNE in these modes: it has no per-activity granularity.
+    // Build 1104 made RTTY receive-only; build 1109 transmits it (RttyTx).
     c.receiveOnlyModes = {QStringLiteral("SAM"),  QStringLiteral("WBFM"),
-                          QStringLiteral("WFM"),  QStringLiteral("DRM"),
-                          // Build 1104 (operator, 18.12: "RTTY mode for ANAN,
-                          // no RTTY transmit yet"): receive and decode only.
-                          QStringLiteral("RTTY")};
+                          QStringLiteral("WFM"),  QStringLiteral("DRM")};
     // AM, DSB and FM (NFM is the same TXA mode) are modulated by the TXA build
     // only. The phasing modulator only distinguishes sidebands and would send
     // them as USB, so that build keeps refusing them.
@@ -5130,6 +5129,13 @@ void Hl2Backend::connectRadio(const RadioConnectRequest& request)
         const auto [txLo, txHi] = effectiveTxPassband(txMode);
         tc.filterLowHz  = txLo;
         tc.filterHighHz = txHi;
+    }
+    // Build 1109: connected straight into RTTY -- the RTTY keyer's waveform
+    // from the first key (pushTxPassband keeps this on every later change).
+    {
+        const bool rtty = txMode.compare(QLatin1String("RTTY"), Qt::CaseInsensitive) == 0;
+        m_rttyTxIo.store(rtty, std::memory_order_relaxed);
+        RttyTx::instance().setArmed(rtty);
     }
     // Remember the target the modulator is being handed, so the health snapshot
     // and the unkey diagnostic both report what it is RUNNING rather than what
@@ -9258,6 +9264,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         // disconnect reset all call setKeying(false) directly.
         wasTuning = m_tuning;
         m_tuning = false;
+        RttyTx::instance().setTuneHold(false);   // build 1109
         m_tuneOperation = {};
         m_moxKeyHeld = false;   // build 1049: every unkey ends the MOX hold too
         // Cleared on EVERY unkey, not only a tuning one, and unconditionally
@@ -9665,6 +9672,10 @@ std::pair<double, double> Hl2Backend::txSpanHz(double hz) const
         return {hz - hi, hz + hi};
     if (mode == QLatin1String("FM") || mode == QLatin1String("NFM"))   // Carson: deviation + audio
         return {hz - hi - hl2::kTxFmDeviationHz, hz + hi + hl2::kTxFmDeviationHz};
+    // Build 1109: RTTY -- the carrier kMarkAudioHz below the mark (the
+    // receiver's frequency), the tones above it (setTxFrequency).
+    if (mode == QLatin1String("RTTY"))
+        return {hz - RttyTx::kMarkAudioHz + lo, hz - RttyTx::kMarkAudioHz + hi};
     return {hz + lo, hz + hi};   // USB, DIGU and the rest
 }
 
@@ -9863,8 +9874,14 @@ void Hl2Backend::setTxFrequency(double hz)
         return;
     }
     m_txTrueHz = txHz;
+    // ANAN fork build 1109: in RTTY the receiver's frequency is the mark
+    // (build 1104); the modulator sends the mark as a kMarkAudioHz tone above
+    // the carrier (RttyTx), so the carrier goes that much lower.
+    double carrierHz = txHz;
+    if (txRx && txRx->mode.compare(QLatin1String("RTTY"), Qt::CaseInsensitive) == 0)
+        carrierHz = txHz - RttyTx::kMarkAudioHz;
     QMetaObject::invokeMethod(m_metis, "setTxFrequencyHz", Qt::QueuedConnection,
-        Q_ARG(std::uint32_t, ncoCommandHz(txHz)));
+        Q_ARG(std::uint32_t, ncoCommandHz(carrierHz)));
     // Build 367: through a transverter the PA works on the IF -- its band's
     // delay, as the filters and the PA calibration already take the IF.
     if (m_ps)   // PureSignal: the band's amp delay
@@ -10489,7 +10506,9 @@ void Hl2Backend::pushTxCompressor()
     // Build 343: nor for FreeDV on the transmitting receiver -- what reaches
     // TXA then is the modem signal, not speech (MicronSDR: txFdv).
     // Build 391: nor for the FTX mode (constant-envelope tones, full scale).
-    const bool on = !m_ananTestTone && m_fdvTxBandKey < 0 && m_ftxDdc < 0;
+    // Build 1109: nor for RTTY (RttyTx, constant envelope).
+    const bool on = !m_ananTestTone && m_fdvTxBandKey < 0 && m_ftxDdc < 0
+                    && !m_rttyTxIo.load(std::memory_order_relaxed);
     const double gain = m_codecProcOn ? kGainDb[std::clamp(m_codecProcLevel, 0, 2)] : 10.0;
     // ANAN fork build 1089 (a user: "every start the SSB power is gone until
     // COMP is pressed once"). The constructor's applyCodecProcessor(false, 0)
@@ -11138,6 +11157,9 @@ void Hl2Backend::submitTxAudio(const QByteArray& int16Stereo, int sampleRateHz,
     // transmit thread (AnanTxEngine), and nothing may be mixed into it.
     if (m_ftxMicHoldIo.load(std::memory_order_relaxed))
         return;
+    // Build 1109: nor in RTTY (the RTTY keyer's waveform, AnanTxEngine).
+    if (m_rttyTxIo.load(std::memory_order_relaxed))
+        return;
     // Build 1096: a two-tone TUNE -- AnanTxEngine feeds the modulator silence
     // for the generator; no computer microphone or client audio beside it.
     if (m_tuneTwoToneIo.load(std::memory_order_relaxed))
@@ -11352,6 +11374,7 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
     // clears it.
     if (on) {
         m_tuning = true;
+        RttyTx::instance().setTuneHold(true);   // build 1109: TUNE sends no RTTY text
         m_tuneOperation = operation;
         ananPushCwKeyer();   // build 668: no FPGA keyer under the TUNE carrier (CW)
         // BEFORE the carrier, not after. The HL2's AH-4 handler samples the
@@ -11408,6 +11431,7 @@ void Hl2Backend::setTune(bool on, int tunePowerPercent, const AetherSDR::TxCoord
         // tune state the unkey would clear is cleared here, and the
         // operator's RF drive comes back at once (still keyed: no RF tail).
         m_tuning = false;
+        RttyTx::instance().setTuneHold(false);   // build 1109
         m_tuneOperation = {};
         applyAtuTuneRequest(false);
         setTxTestTone(0.0, 0.0, operation);
@@ -11869,6 +11893,12 @@ std::pair<int, int> Hl2Backend::effectiveTxPassband(const QString& mode) const
     // 4000 Hz; the DIGU default would cut the upper part).
     if (m_ftxDdc >= 0 && m_ftxDdc == m_txDdc)
         return {50, 4100};
+    // Build 1109: RTTY -- the mark (kMarkAudioHz) and the space up to 850 Hz
+    // below it (above with REV), 250 Hz to spare: one filter for every speed,
+    // shift and polarity of the pane, which change without a mode change. The
+    // keyer's waveform is narrow by itself (raised-cosine shift).
+    if (u == QLatin1String("RTTY"))
+        return {RttyTx::kMarkAudioHz - 850 - 250, RttyTx::kMarkAudioHz + 850 + 250};
     if (m_txFilterFromOperator && ssbVoice)
         return {m_txFilterLowHz, m_txFilterHighHz};
     return defaultTxPassbandForMode(mode);
@@ -11881,6 +11911,23 @@ std::pair<int, int> Hl2Backend::effectiveTxPassband(const QString& mode) const
 // transmit_model_test).
 void Hl2Backend::pushTxPassband(const QString& mode)
 {
+    // ANAN fork build 1109: the transmitting receiver in RTTY -- the RTTY
+    // waveform (RttyTx) replaces every microphone, no speech compressor /
+    // leveler, and the carrier below the mark (setTxFrequency).
+    {
+        const bool rtty = mode.compare(QLatin1String("RTTY"), Qt::CaseInsensitive) == 0;
+        if (rtty != m_rttyTxIo.load(std::memory_order_relaxed)) {
+            m_rttyTxIo.store(rtty, std::memory_order_relaxed);
+            RttyTx::instance().setArmed(rtty);
+            qCInfo(lcHl2) << "ANAN: RTTY transmit" << (rtty ? "armed (the RTTY keyer's waveform replaces the microphone)"
+                                                          : "off");
+        }
+        // The carrier follows the mode (into or out of RTTY); the same value
+        // again otherwise.
+        if (const Receiver* t = rx(m_txDdc); t && !m_keyed)
+            setTxFrequency(t->sliceFreqHz);
+        pushTxCompressor();
+    }
     const auto [lo, hi] = effectiveTxPassband(mode);
     if (m_txDsp) {
         // Build 418: the data modes -- FreeDV or FTX on the transmitting
@@ -15546,6 +15593,7 @@ void Hl2Backend::pushInitialState()
     m_radioPtt = false;
     publishTransmitState();
     m_tuning = false;
+    RttyTx::instance().setTuneHold(false);   // build 1109
     m_tuneOperation = {};
     cancelTxTail();
     m_rfDriveOwed = false;

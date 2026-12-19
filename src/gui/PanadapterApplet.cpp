@@ -19,6 +19,7 @@
 #include "gui/CopyAssistSettings.h"
 #include "core/SettingsHelpers.h"
 
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -450,6 +451,7 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
         "QWidget { background: {{color.background.0}}; border-top: 1px solid {{color.background.1}}; }");
 
     auto* rttyLayout = new QVBoxLayout(m_rttyPanel);
+    m_rttyLayout = rttyLayout;
     rttyLayout->setContentsMargins(4, 2, 4, 2);
     rttyLayout->setSpacing(1);
 
@@ -695,6 +697,7 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
         delete menu;
     });
     rttyLayout->addWidget(m_rttyText);
+    m_rttyText->viewport()->installEventFilter(this);   // build 1109: double click -> Call
 
     m_rttyPanel->hide();
     layout->addWidget(m_rttyPanel);
@@ -1245,6 +1248,17 @@ void PanadapterApplet::layoutHeader()
 
 bool PanadapterApplet::eventFilter(QObject* obj, QEvent* ev)
 {
+    // Build 1109: a double click in the received RTTY text -- the word it
+    // selects (QTextEdit's own double-click selection, read once it is made).
+    if (m_rttyText && obj == m_rttyText->viewport() && ev->type() == QEvent::MouseButtonDblClick) {
+        QTimer::singleShot(0, this, [this] {
+            if (!m_rttyText)
+                return;
+            const QString w = m_rttyText->textCursor().selectedText().trimmed().toUpper();
+            if (!w.isEmpty())
+                emit rttyWordPicked(w);
+        });
+    }
     // ANAN fork build 891: at the bottom of the waterfall the grip and title
     // sit on the zoom group's backdrop (SpectrumWidget::drawZoomCornerBackdrop:
     // 14,18,26 at alpha 150, radius 4). Painted under the header's own
@@ -1401,6 +1415,34 @@ bool PanadapterApplet::eventFilter(QObject* obj, QEvent* ev)
 void PanadapterApplet::setRttyPanelVisible(bool visible)
 {
     m_rttyPanel->setVisible(visible);
+}
+
+PanadapterApplet::~PanadapterApplet()
+{
+    // Build 1109: the keyboard outlives this pan.
+    setRttyKeyer(nullptr);
+}
+
+void PanadapterApplet::setRttyKeyer(QWidget* keyer)
+{
+    constexpr int kRttyPaneHeight = 90;   // the decoder pane alone
+    if (m_rttyKeyer.data() == keyer)
+        return;
+    if (m_rttyKeyer && m_rttyLayout) {
+        QWidget* old = m_rttyKeyer.data();
+        m_rttyLayout->removeWidget(old);
+        old->hide();
+        if (old->parentWidget() == m_rttyPanel)
+            old->setParent(nullptr);
+    }
+    m_rttyKeyer = keyer;
+    if (keyer && m_rttyLayout) {
+        m_rttyLayout->addWidget(keyer);   // reparents into the pane
+        keyer->show();
+        m_rttyPanel->setFixedHeight(kRttyPaneHeight + keyer->minimumHeight() + m_rttyLayout->spacing());
+    } else if (m_rttyPanel) {
+        m_rttyPanel->setFixedHeight(kRttyPaneHeight);
+    }
 }
 
 int PanadapterApplet::rttyMarkHz() const

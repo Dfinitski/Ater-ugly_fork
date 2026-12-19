@@ -140,6 +140,7 @@
 #include "Ax25HfPacketDecodeDialog.h"
 #include "PskReporterMapDialog.h"
 #include "FlexControlDialog.h"
+#include "RttyKeyerPanel.h"   // build 1109
 #include "CwxPanel.h"
 #include "DvkAvailabilityGate.h"
 #include "models/VoiceKeyerController.h"
@@ -13710,6 +13711,11 @@ void MainWindow::updateKeyerAvailability()
                                         && m_radioModel.hasCwTextStoredMacros());
     }
     if (m_dvkPanel) m_dvkPanel->setShortcutsEnabled(dvkAvailable);
+    // Build 1109: the RTTY keyboard's F1..F12 / Pause / Esc while the
+    // transmitting receiver is in RTTY (never together with CWX's or DVK's:
+    // RTTY is neither CW nor voice).
+    if (auto* rttyKeyer = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data()))
+        rttyKeyer->setShortcutsEnabled(txMode == QLatin1String("RTTY") && m_radioModel.isConnected());
     // The local keyer is verified on FlexRadio; on a radio with no voice keyer
     // of its own (Hermes-Lite 2, Icom, ...) it is Beta until those radios have
     // been tested on the air. hasVoiceKeyer() is permissive while disconnected,
