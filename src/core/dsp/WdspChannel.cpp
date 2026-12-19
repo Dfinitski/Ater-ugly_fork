@@ -939,15 +939,26 @@ bool WdspChannel::setTxFilterTaps(int taps) noexcept
     if (!beginControlOperation()) {
         return false;
     }
+    // Build 1121 (user report 19.12: "discard refused; transmit disabled
+    // until reconfigured" right after start, since build 1069): the
+    // receive-side pre-stop, SetChannelState(0, 0), sets flushflag, and on a
+    // TRANSMIT channel nothing clocks the down-ramp while idle, so the flag
+    // stayed set for good; case 1 deliberately keeps it, and
+    // DiscardTXAChannelData then refused every unkey -- the modulator was off
+    // before the first over. The transmit channel is stopped by a discard
+    // instead (state 0, exchange clear, flushflag left clear), which makes
+    // both of TXASetNC's SetChannelState calls no-ops and the restart below
+    // waits for nothing (patch 8 waits only on exchange clear AND flushflag
+    // set). A discard refused (a clocked flush still pending) leaves the stop
+    // to TXASetNC's own SetChannelState(0, 1), which clears the flag on both
+    // of its exits (at most 100 ms) and restores the state itself.
     const bool wasRunning = m_running.load(std::memory_order_relaxed);
-    if (wasRunning) {
-        SetChannelState(m_channelId, 0, 0);
-    }
+    const bool discarded = wasRunning && DiscardTXAChannelData(m_channelId) != 0;
     {
         const ControlSetupLock setupLock;
         TXASetNC(m_channelId, taps);
     }
-    if (wasRunning) {
+    if (discarded) {
         SetChannelState(m_channelId, 1, 0);
     }
     m_config.filterTaps = taps;
