@@ -5341,13 +5341,24 @@ void SpectrumWidget::drawAnanPeakBlobs(QPainter& p, int rightEdge)
     const QColor colour = AetherSDR::ThemeManager::instance().color("color.text.primary");
     QPen pen(colour);
     pen.setWidthF(1.5);
+    // ANAN fork build 1126 (operator, 20.12: a user -- "the bubble shows a
+    // value other than the S-meter's"): the label was the trace's own value
+    // (the panadapter's per-bin ruler); now a carrier's power on the S-meter's
+    // scale, as the marker reads (ananMarkerLevelDbm: the ruler term out, the
+    // point-to-carrier and ATT/LNA terms in). The ring stays on the trace.
+    int rxIdx = -1;
+    if (m_overlayMenu)
+        rxIdx = ui.rxForPan(m_overlayMenu->panId());
     for (const AnanPeakBlob& b : std::as_const(m_ananBlobs)) {
         const double frac = (static_cast<double>(m_refLevel) - b.db) / static_cast<double>(m_dynamicRange);
         const double y = std::clamp(frac, 0.0, 1.0) * specH;
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
         p.drawEllipse(QPointF(b.x, y), 3.75, 3.75);   // build 1115: 25 % smaller than Thetis' 5
-        const QString text = QStringLiteral("%1 dBm").arg(b.db, 0, 'f', 1);
+        double labelDbm = b.db;
+        if (rxIdx >= 0 && rxIdx <= 3)
+            labelDbm = b.db - ui.panRulerDb[rxIdx] + ui.panPointToCarrierDb[rxIdx] + ui.panAttLnaDb[rxIdx];
+        const QString text = QStringLiteral("%1 dBm").arg(labelDbm, 0, 'f', 1);
         const int tw = fm.horizontalAdvance(text);
         int tx = static_cast<int>(b.x) + 8;
         if (tx + tw > rightEdge - 2)
