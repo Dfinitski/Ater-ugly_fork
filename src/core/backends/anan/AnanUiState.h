@@ -397,6 +397,14 @@ public:
     // 989) and, since build 992, every Hl2Backend radio (ANAN, HL2). The
     // panadapter fills the waterfall where no row reaches from it.
     bool wfNoiseStrip = false;
+    // ANAN fork build 1127 (operator, 20.12: "how to show that the protection
+    // tripped" -- chosen: a label on the panadapter): written by the backend
+    // when the PA protection takes or ends its hold; the panadapters show
+    // "HIGH SWR" while it holds. paProtSerial is bumped on every change.
+    std::atomic<bool> paProtActive{false};
+    std::atomic<int> paProtPercent{100};   // the slider position held to
+    std::atomic<int> paProtSwrX100{0};     // the SWR that tripped it, x100
+    std::atomic<int> paProtSerial{0};
     // Build 931, written by the backend with every Micron picture: the noise
     // floor of the view as MicronSDR takes it for its automatics -- the 20th
     // percentile of the smoothed band scope bins over the visible band (at

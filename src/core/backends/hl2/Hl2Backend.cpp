@@ -5590,6 +5590,8 @@ void Hl2Backend::disconnectRadio()
     m_paProtActive = false;
     m_paProtGoodSinceMs = 0;
     paProtectResetWindow();   // build 1124
+    if (anan::AnanUiState::instance().paProtActive.exchange(false, std::memory_order_relaxed))
+        anan::AnanUiState::instance().paProtSerial.fetch_add(1, std::memory_order_relaxed);   // build 1127
     m_paProtBandKey.clear();   // build 1125
     anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
     // ANAN fork build 1032 (log 21:53, 1031: after "stop" the null RX output
@@ -11792,6 +11794,12 @@ void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
                        .arg(powerLimit, 0, 'f', 0).arg(base).arg(target)
                        .arg(mid, 0, 'f', 1).arg(e, 0, 'f', 3);
             applyDrive(m_rfPowerPercent);
+            // Build 1127: the panadapters' "HIGH SWR" label.
+            auto& ui = anan::AnanUiState::instance();
+            ui.paProtPercent.store(target, std::memory_order_relaxed);
+            ui.paProtSwrX100.store(static_cast<int>(std::lround(swrAvg * 100.0)), std::memory_order_relaxed);
+            ui.paProtActive.store(true, std::memory_order_relaxed);
+            ui.paProtSerial.fetch_add(1, std::memory_order_relaxed);
         }
         return;
     }
@@ -11813,6 +11821,11 @@ void Hl2Backend::paProtectRelease(const char* why)
         return;
     m_paProtActive = false;
     m_paProtGoodSinceMs = 0;
+    {   // build 1127: the label goes
+        auto& ui = anan::AnanUiState::instance();
+        ui.paProtActive.store(false, std::memory_order_relaxed);
+        ui.paProtSerial.fetch_add(1, std::memory_order_relaxed);
+    }
     qCWarning(lcHl2).noquote() << QStringLiteral("PA protection released (%1): power %2 %")
                                       .arg(QString::fromLatin1(why)).arg(m_rfPowerPercent);
     if (!m_tuning)

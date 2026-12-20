@@ -2106,6 +2106,14 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
                 markOverlayDirty();
             }
         }
+        // Build 1127: the "HIGH SWR" label comes and goes with the hold.
+        {
+            const int ps = ui.paProtSerial.load(std::memory_order_relaxed);
+            if (ps != m_ananPaProtSerial) {
+                m_ananPaProtSerial = ps;
+                markOverlayDirty();
+            }
+        }
         // Build 1114: the peak bubbles in the filter, ten times a second.
         if (ui.panMaxInFilter) {
             updateAnanPeakBlobs();
@@ -5094,6 +5102,41 @@ void SpectrumWidget::drawAnanAdcOverload(QPainter& p, const QRect& specRect)
     p.setFont(f);
     p.setPen(QColor(255, 30, 30, 120));
     p.drawText(specRect, Qt::AlignCenter, QStringLiteral("ADC%1 OVERLOAD").arg(adc + 1));
+    p.restore();
+}
+
+// ANAN fork build 1127 (operator, 20.12: "think how to show that the
+// protection tripped" -- chosen: a label on the panadapter, as Thetis' "High
+// SWR"): while the PA protection holds the power, a steady red "HIGH SWR"
+// across the top of the panadapter, under it the SWR that tripped it and the
+// slider position it holds the power to. Gone when the hold ends (SWR good
+// for 3 s, a change of band / antenna / mode, the protection off).
+void SpectrumWidget::drawAnanPaProtection(QPainter& p, const QRect& specRect)
+{
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    if (!ui.paProtActive.load(std::memory_order_relaxed))
+        return;
+    const double swr = ui.paProtSwrX100.load(std::memory_order_relaxed) / 100.0;
+    const int pct = ui.paProtPercent.load(std::memory_order_relaxed);
+    QFont big = p.font();
+    big.setBold(true);
+    big.setPixelSize(std::max(16, specRect.height() / 8));
+    QFont small = p.font();
+    small.setBold(true);
+    small.setPixelSize(std::max(11, specRect.height() / 22));
+    const QFontMetrics fb(big);
+    const QFontMetrics fs(small);
+    const int top = specRect.top() + m_topInset + 4;
+    p.save();
+    p.setPen(QColor(255, 40, 40, 200));
+    p.setFont(big);
+    p.drawText(QRect(specRect.left(), top, specRect.width(), fb.height()),
+               Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("HIGH SWR"));
+    p.setFont(small);
+    p.drawText(QRect(specRect.left(), top + fb.height(), specRect.width(), fs.height()),
+               Qt::AlignHCenter | Qt::AlignTop,
+               QStringLiteral("SWR %1 -- PA protection holds the power at %2 %")
+                   .arg(swr, 0, 'f', 2).arg(pct));
     p.restore();
 }
 
@@ -17819,6 +17862,7 @@ void SpectrumWidget::renderGpuFrame(QRhiCommandBuffer* cb,
                 drawAnanAdcOverload(p, specRect);
                 drawSquelchLine(p, specRect);
             }
+            drawAnanPaProtection(p, specRect);   // build 1127, 3D too (not on the dB axis)
 
             // WNB / RF gain / Prop forecast indicators (top-right of spectrum)
             {
@@ -19071,6 +19115,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* ev)
         drawAnanAdcOverload(p, specRect);
         drawSquelchLine(p, specRect);
     }
+    drawAnanPaProtection(p, specRect);   // build 1127
 
     drawConnectionAnimation(p, specRect);
 

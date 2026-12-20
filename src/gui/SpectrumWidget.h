@@ -1295,6 +1295,9 @@ private:
     int m_agcLineDragRx = -1;
     int m_agcLineDragT = -1;   // build 301: the AGC-T last sent while dragging
     void drawAnanAdcOverload(QPainter& p, const QRect& specRect);
+    // Build 1127: "HIGH SWR" while the PA protection holds the power.
+    void drawAnanPaProtection(QPainter& p, const QRect& specRect);
+    int m_ananPaProtSerial = -1;
     void drawSquelchLine(QPainter& p, const QRect& specRect);
     void updateAutoSquelchFromBins(const QVector<float>& binsDbm);
     QRect leftOccludedRect() const;
