@@ -5585,6 +5585,7 @@ void Hl2Backend::disconnectRadio()
     // Build 1072: the PA protection's hold ends with the session.
     m_paProtActive = false;
     m_paProtGoodSinceMs = 0;
+    paProtectResetWindow();   // build 1124
     anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
     // ANAN fork build 1032 (log 21:53, 1031: after "stop" the null RX output
     // came back -- the radio speaker still "wanted" AetherRX -- and 15 s
@@ -11639,14 +11640,46 @@ void Hl2Backend::applyDrive(int percent)
 // slider), so the slider for the threshold is the slider in force scaled by
 // threshold / measured watts. The operator's slider and the band's drive
 // memory keep their values; applyDrive() caps the drive while it holds.
+void Hl2Backend::paProtectResetWindow()
+{
+    m_paProtRfSinceMs = 0;
+    m_paProtWinStartMs = 0;
+    m_paProtSettle = false;
+    m_paProtSwrSum = 0.0;
+    m_paProtSwrN = 0;
+    m_paProtFwdSum = 0.0;
+    m_paProtFwdN = 0;
+    m_paProtGoodSinceMs = 0;   // the 3 s of good SWR are counted within one over
+}
+
+// ANAN fork build 1124 (operator, 20.12, a user's log: SWR 2.26 seen at the
+// over's start -- "he had 1.0" -- and two steps 50 ms apart, 100 % -> 25 % ->
+// 6 %, the second on a forward-power reading that had not caught up with the
+// first; the drive held at 12 of 255 for the rest of the session. "The power
+// must never go below the threshold, or the protection cannot release; check
+// the SWR every half second"):
+//  - judged every 500 ms: the window's average SWR and its peak forward
+//    power (the same peak reading as before, so voice is judged on its
+//    crests), never on one reading;
+//  - the first 500 ms after forward power appears in an over are not judged
+//    (relays, the ATU and the PA's own start make a short SWR spike);
+//  - after a step down the next 500 ms are not judged either (the meter
+//    catches up), so one step lands on the threshold instead of overshooting;
+//  - a step aims AT the power threshold (rounded up), never below it, and
+//    while holding no further step is taken unless the power is clearly
+//    above it -- so the SWR stays measurable and the release can come
+//    (SWR below the limit for 3 s).
 void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
 {
-    if (!m_keyed || m_tuning)
+    if (!m_keyed || m_tuning) {
+        paProtectResetWindow();
         return;
+    }
     auto& s = AppSettings::instance();
     const bool enabled = s.value(QStringLiteral("PaProtectEnabled"), QStringLiteral("False"))
                              .toString() == QLatin1String("True");
     if (!enabled) {
+        paProtectResetWindow();
         if (m_paProtActive)
             paProtectRelease("protection switched off");
         return;
@@ -11655,12 +11688,46 @@ void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
                                            .toDouble(), 2.0, 3.0);
     const double powerLimit = std::max(1.0, s.value(QStringLiteral("PaProtectPowerW"), QStringLiteral("10"))
                                                 .toDouble());
-    const bool swrKnown = swr && *swr > 0.0;
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    constexpr qint64 kWindowMs = 500;
+    // Forward power appears: from here the start-up window runs.
+    if (m_paProtRfSinceMs == 0) {
+        if (fwdWatts < 0.5)
+            return;
+        m_paProtRfSinceMs = now;
+        m_paProtWinStartMs = now;
+        m_paProtSettle = true;   // the over's first 500 ms of RF
+        m_paProtSwrSum = 0.0;
+        m_paProtSwrN = 0;
+        m_paProtFwdSum = 0.0;
+        m_paProtFwdN = 0;
+    }
+    if (swr && *swr > 0.0) {
+        m_paProtSwrSum += *swr;
+        ++m_paProtSwrN;
+    }
+    m_paProtFwdSum = std::max(m_paProtFwdSum, fwdWatts);   // the window's peak (voice: its crests)
+    ++m_paProtFwdN;
+    if (now - m_paProtWinStartMs < kWindowMs)
+        return;
+    // A window is complete.
+    const bool judge = !m_paProtSettle;
+    const bool swrKnown = m_paProtSwrN > 0;
+    const double swrAvg = swrKnown ? m_paProtSwrSum / m_paProtSwrN : 0.0;
+    const double fwdAvg = m_paProtFwdN > 0 ? m_paProtFwdSum : 0.0;   // the window's peak power
+    m_paProtWinStartMs = now;
+    m_paProtSettle = false;
+    m_paProtSwrSum = 0.0;
+    m_paProtSwrN = 0;
+    m_paProtFwdSum = 0.0;
+    m_paProtFwdN = 0;
+    if (!judge)
+        return;
+
     // Once holding, a little margin over the threshold, so the reading's own
     // scatter at the held power does not step it down again and again.
     const double tripWatts = m_paProtActive ? powerLimit * 1.1 : powerLimit;
-    if (swrKnown && *swr > swrLimit && fwdWatts > tripWatts) {
+    if (swrKnown && swrAvg > swrLimit && fwdAvg > tripWatts) {
         // Build 1073 (operator, 15.12: "I worry about finding the slider's
         // position right -- the slider law's calibration must count too").
         // Worked in the drive, through applyDrive()'s own law:
@@ -11684,21 +11751,23 @@ void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
         double fullDrive = fullScale * ananPaCalPercent() / 100.0;   // the law at 100 %
         if (m_ananCwTxSilent.load(std::memory_order_relaxed))
             fullDrive *= 1.0 + ananCwKeyTrimPercent() / 100.0;
-        int target = 0;
+        int target = base;
         if (fullDrive > 0.0 && e > 0.0 && effective > 0.0) {
             const double driveNow = std::min(fullDrive * std::pow(effective / 100.0, e), fullScale);
-            const double driveWanted = driveNow * std::pow(powerLimit / fwdWatts, e);
+            const double driveWanted = driveNow * std::pow(powerLimit / fwdAvg, e);
             const double slider = 100.0 * std::pow(driveWanted / fullDrive, 1.0 / e);
-            target = std::clamp(static_cast<int>(std::floor(slider)), 0, base);
+            // Build 1124: rounded up -- at the threshold, not under it.
+            target = std::clamp(static_cast<int>(std::ceil(slider)), 1, base);
         }
         m_paProtGoodSinceMs = 0;
         if (target < base || !m_paProtActive) {
             m_paProtActive = true;
             m_paProtPercent = target;
+            m_paProtSettle = true;   // build 1124: let the meter catch up first
             qCWarning(lcHl2).noquote()
-                << QStringLiteral("PA protection: SWR %1 > %2 at %3 W > %4 W -- power %5 % -> %6 % "
-                                  "(power law mid %7 %, exponent %8)")
-                       .arg(*swr, 0, 'f', 2).arg(swrLimit, 0, 'f', 1).arg(fwdWatts, 0, 'f', 1)
+                << QStringLiteral("PA protection: SWR %1 > %2 at %3 W > %4 W (500 ms window) -- "
+                                  "power %5 % -> %6 % (power law mid %7 %, exponent %8)")
+                       .arg(swrAvg, 0, 'f', 2).arg(swrLimit, 0, 'f', 1).arg(fwdAvg, 0, 'f', 1)
                        .arg(powerLimit, 0, 'f', 0).arg(base).arg(target)
                        .arg(mid, 0, 'f', 1).arg(e, 0, 'f', 3);
             applyDrive(m_rfPowerPercent);
@@ -11707,7 +11776,7 @@ void Hl2Backend::paProtectTick(std::optional<double> swr, double fwdWatts)
     }
     if (!m_paProtActive)
         return;
-    if (swrKnown && *swr < swrLimit) {
+    if (swrKnown && swrAvg < swrLimit) {
         if (m_paProtGoodSinceMs == 0)
             m_paProtGoodSinceMs = now;
         else if (now - m_paProtGoodSinceMs >= 3000)

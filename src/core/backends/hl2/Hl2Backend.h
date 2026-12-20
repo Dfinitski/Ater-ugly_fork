@@ -2063,6 +2063,16 @@ private:
     bool m_paProtActive = false;
     int m_paProtPercent = 100;
     qint64 m_paProtGoodSinceMs = 0;
+    // Build 1124: judged on 500 ms averages, not single readings; the first
+    // 500 ms of RF of an over and the 500 ms after a step are not judged.
+    qint64 m_paProtRfSinceMs = 0;    // forward power first seen this over (0: none yet)
+    qint64 m_paProtWinStartMs = 0;   // the averaging window's start (0: none)
+    bool m_paProtSettle = false;     // the window in progress is not judged
+    double m_paProtSwrSum = 0.0;
+    int m_paProtSwrN = 0;
+    double m_paProtFwdSum = 0.0;     // the window's peak forward power
+    int m_paProtFwdN = 0;
+    void paProtectResetWindow();
     TxCoordinator::Operation m_tuneOperation;   // the TUNE carrier's admission
     // Build 1049: the key is held by MOX / PTT (setKeying), not only by the
     // TUNE carrier (setTune keys through applyKeying). A TUNE released while
