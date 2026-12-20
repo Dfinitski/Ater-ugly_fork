@@ -914,6 +914,10 @@ Hl2Backend::Hl2Backend(QObject* parent)
         const int txAnt = std::clamp(
             AppSettings::instance().value(QStringLiteral("AnanTxAnt"), 0).toInt(), 0, 2);
         if (txAnt != m_ananTxAntPushed) {
+            // Build 1125 (operator, 20.12): another TX antenna (the ANT panel,
+            // the VFO flag, the band's antenna), no PA protection hold.
+            if (m_ananTxAntPushed >= 0)
+                paProtectRelease("transmit antenna changed");
             m_ananTxAntPushed = txAnt;
             antChanged = true;
             QMetaObject::invokeMethod(m_metis, "setTxAntenna", Qt::QueuedConnection,
@@ -5586,6 +5590,7 @@ void Hl2Backend::disconnectRadio()
     m_paProtActive = false;
     m_paProtGoodSinceMs = 0;
     paProtectResetWindow();   // build 1124
+    m_paProtBandKey.clear();   // build 1125
     anan::AnanUiState::instance().wfNoiseStrip = false;   // build 992
     // ANAN fork build 1032 (log 21:53, 1031: after "stop" the null RX output
     // came back -- the radio speaker still "wanted" AetherRX -- and 15 s
@@ -6057,6 +6062,11 @@ void Hl2Backend::setSliceMode(int sliceId, const QString& requested)
     if (ddc == m_txDdc) {
         ananPushCwKeyer();   // keyer + host-IQ gate follow the mode at once
         applyPowerGroupFor(mode, "mode");   // build 451: drive / TUNE per mode group
+        // Build 1125 (operator, 20.12): a new mode starts without the PA
+        // protection's hold; a bad SWR takes it again within the first
+        // second of RF.
+        if (!previous.isEmpty() && previous.compare(mode, Qt::CaseInsensitive) != 0)
+            paProtectRelease("transmit mode changed");
     }
     emitSliceState(ddc);
     ctunCenter(ddc);   // build 326: the passband moved with the mode
@@ -9853,6 +9863,17 @@ void Hl2Backend::setTxFrequency(double hz)
     m_txWantedHz = txHz;
     m_txWantedDialHz = hz;
     updateCwBandInhibit();
+    // ANAN fork build 1125 (operator, 20.12): the PA protection's hold is the
+    // band's -- another band is another antenna / filter.
+    {
+        const QString band = hl2::bandKeyForHz(txHz);
+        if (band != m_paProtBandKey) {
+            const bool first = m_paProtBandKey.isEmpty();
+            m_paProtBandKey = band;
+            if (!first)
+                paProtectRelease("transmit band changed");
+        }
+    }
     // Build 637: through a transverter set Disable PA the drive goes to the
     // XVTR port (Thetis: SetXVTREnable(1) + DisablePA(1) for tx_xvtr_index).
     {

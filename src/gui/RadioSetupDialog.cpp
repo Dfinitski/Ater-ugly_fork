@@ -5394,7 +5394,8 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
             "Checked every 0.5 s (average SWR, peak power). With the forward power over the power threshold "
             "and the SWR over the SWR threshold, the power goes down to the power threshold "
             "(never below it); it comes back after 3 s in a row of SWR below the threshold. "
-            "The first 0.5 s of each transmission are not judged. Not on TUNE."));
+            "The first 0.5 s of each transmission are not judged. A change of band, transmit "
+            "antenna or mode ends the hold. Not on TUNE."));
         grid->addWidget(enable, 0, 0, 1, 2);
 
         auto* swrLbl = new QLabel(QStringLiteral("SWR threshold:"));

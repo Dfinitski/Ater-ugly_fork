@@ -2073,6 +2073,7 @@ private:
     double m_paProtFwdSum = 0.0;     // the window's peak forward power
     int m_paProtFwdN = 0;
     void paProtectResetWindow();
+    QString m_paProtBandKey;         // build 1125: the TX band the hold belongs to
     TxCoordinator::Operation m_tuneOperation;   // the TUNE carrier's admission
     // Build 1049: the key is held by MOX / PTT (setKeying), not only by the
     // TUNE carrier (setTune keys through applyKeying). A TUNE released while
