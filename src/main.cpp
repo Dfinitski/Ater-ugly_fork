@@ -35,10 +35,6 @@
 #include "core/backends/hl2/Hl2EmergencyStop.h"
 
 #include <QApplication>
-#include <QAbstractButton>   // build 1128: the start-up window spy
-#include <QLabel>
-#include <QWidget>
-#include <QWindow>
 #include <QGuiApplication>
 #include <QStringList>
 #include <QSurfaceFormat>
@@ -48,7 +44,6 @@
 #include <QDir>
 #include <QDebug>
 #include <QElapsedTimer>
-#include <QSet>   // build 1128
 #include <QFile>
 #include <QLockFile>
 #include <QFileInfo>
@@ -958,74 +953,6 @@ int main(int argc, char* argv[])
             qWarning() << "Other copies of this program: the lock file is held, by whom is not known";
         }
     }
-
-    // ANAN fork build 1128 (operator, 20.12: "again a small window flashes
-    // for an instant when the program opens; it was so before" -- builds
-    // 621-623 found such a window, a parentless QLabel, with a spy like
-    // this). For the first 15 s every top-level window that is shown or
-    // hidden is logged ("Start-up window spy +N ms: ..."): class, objectName,
-    // text, geometry, flags, its parent chain. A marker only; nothing changes.
-    class StartupWindowSpy : public QObject {
-    public:
-        explicit StartupWindowSpy(QObject* parent) : QObject(parent) { m_clock.start(); }
-    protected:
-        bool eventFilter(QObject* obj, QEvent* ev) override
-        {
-            const QEvent::Type t = ev->type();
-            if (t != QEvent::Show && t != QEvent::Hide && t != QEvent::ParentChange)
-                return false;
-            const char* what = t == QEvent::Show ? "SHOW" : (t == QEvent::Hide ? "HIDE" : "PARENT");
-            if (auto* w = qobject_cast<QWidget*>(obj)) {
-                if (t != QEvent::ParentChange && !w->isWindow())
-                    return false;
-                if (t == QEvent::ParentChange && !m_seen.contains(w))
-                    return false;
-                if (t == QEvent::Show)
-                    m_seen.insert(w);
-                QString text;
-                if (auto* l = qobject_cast<QLabel*>(w))
-                    text = l->text().left(40);
-                else if (auto* b = qobject_cast<QAbstractButton*>(w))
-                    text = b->text().left(40);
-                QString chain;
-                for (QWidget* p = w->parentWidget(); p; p = p->parentWidget())
-                    chain += QStringLiteral(" < %1'%2'").arg(QString::fromLatin1(p->metaObject()->className()),
-                                                             p->objectName());
-                qInfo().noquote() << QStringLiteral(
-                    "Start-up window spy +%1 ms: widget %2 %3 '%4' title='%5' text='%6' geometry %7,%8 %9x%10 "
-                    "flags 0x%11%12")
-                    .arg(m_clock.elapsed()).arg(QString::fromLatin1(what))
-                    .arg(QString::fromLatin1(w->metaObject()->className()), w->objectName(),
-                         w->windowTitle().left(40), text)
-                    .arg(w->geometry().x()).arg(w->geometry().y())
-                    .arg(w->geometry().width()).arg(w->geometry().height())
-                    .arg(static_cast<quint32>(w->windowFlags().toInt()), 0, 16)
-                    .arg(chain.isEmpty() ? QStringLiteral(" (no parent)") : chain);
-                return false;
-            }
-            if (auto* win = qobject_cast<QWindow*>(obj)) {
-                if (t == QEvent::ParentChange || win->parent())
-                    return false;
-                qInfo().noquote() << QStringLiteral(
-                    "Start-up window spy +%1 ms: window %2 %3 '%4' title='%5' geometry %6,%7 %8x%9")
-                    .arg(m_clock.elapsed()).arg(QString::fromLatin1(what))
-                    .arg(QString::fromLatin1(win->metaObject()->className()), win->objectName(),
-                         win->title().left(40))
-                    .arg(win->geometry().x()).arg(win->geometry().y())
-                    .arg(win->geometry().width()).arg(win->geometry().height());
-            }
-            return false;
-        }
-    private:
-        QElapsedTimer m_clock;
-        QSet<QWidget*> m_seen;
-    };
-    auto* startupSpy = new StartupWindowSpy(&app);
-    app.installEventFilter(startupSpy);
-    QTimer::singleShot(15000, startupSpy, [startupSpy] {
-        qApp->removeEventFilter(startupSpy);
-        startupSpy->deleteLater();
-    });
 
     int exitCode = 0;
     {

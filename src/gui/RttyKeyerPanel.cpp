@@ -102,6 +102,14 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(0, 0, 0, 0);
     bar->setSpacing(3);
+    // Build 1129 (start-up window spy, 1128: "rttyMacro1..9 ... (no parent)",
+    // shown at +685..790 ms, the windows flashing at start): this row was
+    // added to the panel's layout only at its end, so its widgets had no
+    // parent while updateMacroButtons() made the macro buttons visible -- a
+    // visible parentless widget is a window of its own. The row goes into
+    // the panel's layout first (same place, after the text), and the macro
+    // buttons are the panel's children from their creation.
+    vbox->addLayout(bar);
 
     m_txBtn = new QPushButton(QStringLiteral("TX"));
     m_txBtn->setCheckable(true);
@@ -142,7 +150,7 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
 
     loadMacros();
     for (int i = 0; i < kMacroCount; ++i) {
-        m_macroBtns[i] = new QPushButton;
+        m_macroBtns[i] = new QPushButton(this);
         m_macroBtns[i]->setObjectName(QStringLiteral("rttyMacro%1").arg(i + 1));
         ButtonStyles::apply(m_macroBtns[i], "pan.decoder");
         connect(m_macroBtns[i], &QPushButton::clicked, this, [this, i] { runMacro(i); });
@@ -155,7 +163,6 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
     m_setupBtn->setToolTip(QStringLiteral("Edit the F1..F12 macros and my call"));
     ButtonStyles::apply(m_setupBtn, "pan.decoder");
     bar->addWidget(m_setupBtn);
-    vbox->addLayout(bar);
 
     connect(m_txBtn, &QPushButton::clicked, this, [this](bool on) {
         // The button shows the transmitter, not the click: setTransmitting().
