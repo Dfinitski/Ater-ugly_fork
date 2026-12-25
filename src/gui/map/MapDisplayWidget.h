@@ -86,6 +86,9 @@ public:
     void setWeatherRadarPlaybackSpeed(int speedPercent);
     bool weatherRadarAnimating() const;
     void setLegend(const QVector<QPair<QString, QColor>>& entries);
+    // ANAN fork build 1131: see MapView::setMarkerDoubleClickEnabled (the
+    // flat map; the globe keeps zooming).
+    void setMarkerDoubleClickEnabled(bool enabled);
 
     ProjectionMode projectionMode() const { return m_projectionMode; }
     void setProjectionMode(ProjectionMode mode);
@@ -97,6 +100,7 @@ signals:
     void radarProviderStatusChanged(const QString& status);
     void cityLightsStatusChanged(const QString& status);
     void markerClicked(const MapDisplayWidget::Marker& marker);
+    void markerDoubleClicked(const MapDisplayWidget::Marker& marker);   // ANAN fork build 1131 (flat map only)
     void projectionModeChanged(ProjectionMode mode);
     void globeAvailabilityChanged(bool available, const QString& reason);
     void weatherRadarAnimationStateChanged(bool playing);

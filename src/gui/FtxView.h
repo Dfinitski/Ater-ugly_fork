@@ -16,6 +16,8 @@ class QVBoxLayout;
 
 namespace AetherSDR {
 
+class FtxMapView;
+
 class FtxView : public QWidget {
     Q_OBJECT
 
@@ -30,6 +32,7 @@ public:
     QWidget* takeWaterfall();
     void setDialText(const QString& text);
     void setAddRxVisible(bool visible);   // build 388: hidden while a second receiver is open
+    FtxMapView* map() const { return m_map; }   // build 1131: the map under the waterfall
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -47,6 +50,7 @@ private:
     QWidget* m_wfBox = nullptr;
     QFrame* m_wfFrame = nullptr;
     QVBoxLayout* m_wfLayout = nullptr;
+    FtxMapView* m_map = nullptr;   // build 1131
 };
 
 }  // namespace AetherSDR

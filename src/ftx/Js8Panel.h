@@ -39,6 +39,7 @@
 #include "FtUnit.h"
 #include "FtTx.h"
 #include "FtWaterfall.h"   // AetherSDR, build 409
+#include "FtxMapStation.h" // AetherSDR, build 1131
 #include <QPointer>
 
 class QTableWidget;
@@ -90,6 +91,11 @@ public:
     // AetherSDR, build 409 (operator, 14.11): a waterfall of its own, as the
     // FTX window's -- the main window puts it under its panorama while JS8 is on
     FtWaterfall *waterfall() const { return wf; }
+    // AetherSDR, build 1131: the map under the waterfall (gui/FtxMapView), as the FTX window's
+    QVector<FtxMapStation> mapStations(int maxAgeSec) const;
+    bool mapHome(double &lat, double &lon, QString &label) const;
+    void callStationByCall(const QString &call);
+    bool milesShown() const;
 
 signals:
     void tuneRequest(qint64 dialHz);
@@ -97,6 +103,7 @@ signals:
     void closed();                      // the window closed by the user: JS8 off
     void pttRequest(bool on);           // the transmitter: MOX on / off
     void ftxRequested();                // AetherSDR, build 406: the FTX button -- the FT8 / FT4 / WSPR window
+    void stationsChanged();             // AetherSDR, build 1131: the map to be drawn again
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -132,6 +139,9 @@ private:
         int bestSnr, lastSnr, count, off;
         double km, az;
         QDateTime last;
+        int bandIdx = -1;               // AetherSDR, build 1131: for the map
+        bool toMe = false;              // its last message directed to me
+        QString msg;
     };
     FtUnit *unit;
     QPointer<FtWaterfall> wf;           // AetherSDR, build 409

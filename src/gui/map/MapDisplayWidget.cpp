@@ -60,6 +60,8 @@ MapDisplayWidget::MapDisplayWidget(QWidget* parent)
     m_stack->addWidget(m_flatView);
     connect(m_flatView, &MapView::markerClicked,
             this, &MapDisplayWidget::markerClicked);
+    connect(m_flatView, &MapView::markerDoubleClicked,
+            this, &MapDisplayWidget::markerDoubleClicked);   // ANAN fork build 1131
     m_weatherRadar = new WeatherRadarController(m_flatView, this);
     m_radarLegend = new WeatherRadarLegend(this);
     m_radarLegend->installEventFilter(this);
@@ -409,6 +411,11 @@ void MapDisplayWidget::setLegend(
         m_flatView->setLegend(entries);
         m_globeViewDirty = m_globeView != nullptr;
     }
+}
+
+void MapDisplayWidget::setMarkerDoubleClickEnabled(bool enabled)
+{
+    m_flatView->setMarkerDoubleClickEnabled(enabled);   // ANAN fork build 1131
 }
 
 void MapDisplayWidget::ensureGlobeView()

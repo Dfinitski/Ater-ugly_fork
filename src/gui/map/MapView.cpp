@@ -381,6 +381,14 @@ MapView::MapView(QWidget* parent, ViewportMode viewportMode)
     // Double-click anywhere: zoom in anchored on the clicked point.
     connect(m_map, &QGVMap::mapMouseDoubleClicked, this,
             [this](QPointF projPos) {
+                // ANAN fork build 1131: on a marker, the FTX map calls it.
+                if (m_markerDoubleClick && m_markerBatch != nullptr) {
+                    const int index = m_markerBatch->markerAt(projPos);
+                    if (index >= 0) {
+                        emit markerDoubleClicked(m_markerBatch->marker(index));
+                        return;
+                    }
+                }
                 m_map->cameraTo(QGVCameraActions(m_map)
                                     .moveTo(projPos)
                                     .scaleBy(kZoomStep),

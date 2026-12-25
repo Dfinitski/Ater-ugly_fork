@@ -341,6 +341,7 @@ Js8Panel::Js8Panel(FtUnit *u, QWidget *parent)
         refreshBand();
         refreshMessages();
         refreshStations();
+        emit stationsChanged();     // AetherSDR, build 1131
     });
 
     tick = new QTimer(this);
@@ -805,6 +806,16 @@ void Js8Panel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode>
         if(!call.isEmpty() && !call.startsWith('@') && !call.contains("<") && CtyDat::isCall(call))
         {
             addStation(call, grid, d.snr, off, t);
+            // AetherSDR, build 1131: what the map shows of it
+            Station &ms = stations[call];
+            ms.bandIdx = band;
+            ms.msg = text.trimmed();
+            ms.toMe = false;
+            if(dt.isDirectedMessage())
+            {
+                const QString to = dt.directedMessage().value(1), my = myCall();
+                ms.toMe = !my.isEmpty() && (to == my || to == baseCall(my));
+            }
             if(dial > 0)
                 psk->addSpot(call, grid.left(4).size() == 4 ? grid : QString(), dial + off, "JS8", d.snr, t);
         }
@@ -827,6 +838,70 @@ void Js8Panel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode>
     refreshBand();
     refreshMessages();
     refreshStations();
+    emit stationsChanged();     // AetherSDR, build 1131: the map
+}
+
+// ---- AetherSDR, build 1131: the map under the waterfall ---------------------------------------------
+
+QVector<FtxMapStation> Js8Panel::mapStations(int maxAgeSec) const
+{
+    QVector<FtxMapStation> out;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QString my = myCall();
+    for(auto it = stations.cbegin(); it != stations.cend(); ++it)
+    {
+        const Station &s = it.value();
+        if(!s.last.isValid() || s.bandIdx != band || s.call == my || s.last.secsTo(now) > maxAgeSec)
+            continue;
+        FtxMapStation m;
+        m.exact = !s.grid.isEmpty() && CtyDat::gridToLatLon(s.grid, m.lat, m.lon);
+        if(!m.exact)
+        {
+            const CtyDat::Entity *e = CtyDat::instance().entityOf(s.call);
+            if(!e)
+                continue;
+            m.lat = e->lat;
+            m.lon = e->lon;
+        }
+        m.call = s.call;
+        m.grid = s.grid;
+        m.country = s.country;
+        m.message = s.msg;
+        m.km = s.km;
+        m.az = s.az;
+        m.snr = s.lastSnr;
+        m.freq = s.off;
+        m.last = s.last;
+        m.kind = s.toMe ? FtxMapStation::ToMe : FtxMapStation::NewCall;   // (no log of JS8: the plain blue)
+        out.append(m);
+    }
+    return out;
+}
+
+bool Js8Panel::mapHome(double &lat, double &lon, QString &label) const
+{
+    label = myCall();
+    return CtyDat::gridToLatLon(leGrid->text().trimmed(), lat, lon);
+}
+
+// a double click on the map: as a double click on the station in Stations heard
+void Js8Panel::callStationByCall(const QString &call)
+{
+    if(call.isEmpty() || !stations.contains(call))
+        return;
+    selectCall(call);
+    const int off = stations.value(call).off;
+    if(!sending && off > 0)
+    {
+        rxFreq = off;
+        applySettings();
+    }
+    userAction();
+}
+
+bool Js8Panel::milesShown() const
+{
+    return chbMiles->isChecked();
 }
 
 void Js8Panel::refreshBand()

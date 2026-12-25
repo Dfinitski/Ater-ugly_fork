@@ -29,6 +29,7 @@
 #include "FtUnit.h"
 #include "FtTx.h"
 #include "FtNet.h"
+#include "FtxMapStation.h"
 
 class QTableWidget;
 class QComboBox;
@@ -124,6 +125,12 @@ public:
     bool waterfallOn() const;
     void waterfallRange(int &fromHz, int &toHz) const;
     void setWaterfallHeight(int h) { wfHeight = qBound(60, h, 2000); }
+    // AetherSDR, build 1131: the map under the waterfall (gui/FtxMapView) -- the stations heard
+    // on this band for the last maxAgeSec seconds, my place, a station called from the map
+    QVector<FtxMapStation> mapStations(int maxAgeSec) const;
+    bool mapHome(double &lat, double &lon, QString &label) const;
+    void callStationByCall(const QString &call);
+    bool milesShown() const;
     static const int PANEL_WIDTH = 600;         // (not used: both decoder windows are windows of their own)
 
 signals:
@@ -134,6 +141,7 @@ signals:
     void js8Requested();                // AetherSDR, build 406: the JS8 button
     void txRearmed();                   // the message changed just after the start (the same period)
     void txHalted();                    // Halt TX (the remote server: its transmission off now)
+    void stationsChanged();             // AetherSDR, build 1131: the map to be drawn again
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -155,7 +163,13 @@ private:
         double km, az;
         QDateTime last;
         bool cq;
+        // AetherSDR, build 1131: for the map -- the band, the last message and its kind
+        QString band, msg;
+        QDateTime heardAt;             // when it was decoded (the clock: Clear)
+        int freq = 0;
+        bool toMe = false, fin = false;
     };
+    QDateTime mapClearedAt;            // AetherSDR, build 1131: Clear empties the map too
     FtUnit *unit;
     PskReporter *psk;
     int curMode;
@@ -228,7 +242,9 @@ private:
     QByteArray winGeom;                        // the place of the window (Options.ini FT/WindowGeometry)
     void fillBands();
     void tuneBand();
-    void addStation(const QString &call, const QString &grid, int snr, bool cq, const QDateTime &t);
+    void addStation(const QString &call, const QString &grid, int snr, bool cq, const QDateTime &t,
+                    const QString &band = QString(), const QString &msg = QString(), int freq = 0,
+                    bool toMe = false, bool fin = false);
     // ---- the transmitter (FtPanelTx.cpp) ----
     FtTx ftx;
     QWidget *wTx;

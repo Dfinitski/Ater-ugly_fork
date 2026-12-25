@@ -7,6 +7,7 @@
 #include "core/ThemeManager.h"   // build 801
 
 #include "FtxView.h"
+#include "FtxMapView.h"   // build 1131
 #include "PanadapterApplet.h"
 #include "PanadapterStack.h"
 #include "SpectrumOverlayMenu.h"
@@ -413,6 +414,14 @@ void MainWindow::activateFtx(int sliceId)
     applet->setFtxView(view);
     if (FtWaterfall* wf = m_ftPanel->waterfall())
         view->setWaterfall(wf, m_ftPanel->waterfallHeight());
+    // Build 1131: the map under the waterfall -- drawn again after every
+    // decode of either window; the FTX window's stations until JS8 is on.
+    if (FtxMapView* map = view->map()) {
+        connect(m_ftPanel, &FtPanel::stationsChanged, map, &FtxMapView::refresh);
+        if (m_js8Panel)
+            connect(m_js8Panel, &Js8Panel::stationsChanged, map, &FtxMapView::refresh);
+        ftxWireMap(view, m_ftPanel, m_js8Panel, false);
+    }
     FtPanel* panel = m_ftPanel;
     Js8Panel* js8Panel = m_js8Panel;
     auto dial = [view, panel, js8Panel, s] {
@@ -589,11 +598,36 @@ void MainWindow::ftxTxAborted(const QString& why)
 // panadapter; the other one is taken out (hidden, no parent). The JS8 one is
 // shown with the FTX window's settings: Waterfall on / off, the range, the
 // height.
+// Build 1131: the map of the FTX view takes the stations of the window that is
+// on (FT8 / FT4 / WSPR or JS8).
+static void ftxWireMap(FtxView* view, FtPanel* ft, Js8Panel* js8, bool useJs8)
+{
+    if (!view || !view->map())
+        return;
+    FtxMapView::Source src;
+    src.js8 = useJs8;
+    if (useJs8 && js8) {
+        QPointer<Js8Panel> p(js8);
+        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
+        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
+        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
+        src.miles = [p]() { return p && p->milesShown(); };
+    } else if (ft) {
+        QPointer<FtPanel> p(ft);
+        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
+        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
+        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
+        src.miles = [p]() { return p && p->milesShown(); };
+    }
+    view->map()->setSource(src);
+}
+
 void MainWindow::ftxPlaceWaterfall()
 {
     auto* view = qobject_cast<FtxView*>(m_ftxView.data());
     if (!view || !m_ftPanel || !m_js8Panel)
         return;
+    ftxWireMap(view, m_ftPanel, m_js8Panel, m_ftxJs8);   // build 1131
     FtWaterfall* wf = m_ftxJs8 ? m_js8Panel->waterfall() : m_ftPanel->waterfall();
     if (!wf) {
         view->takeWaterfall();

@@ -72,6 +72,10 @@ public:
     // a context and MapView has fallen back to the raster viewport.
     bool openGlViewportActive() const;
 
+    // ANAN fork build 1131 (the FTX map): a double click on a marker emits
+    // markerDoubleClicked() instead of zooming.
+    void setMarkerDoubleClickEnabled(bool enabled) { m_markerDoubleClick = enabled; }
+
     // Home position (e.g. radio GPS fix). Home key / resetToHome() recenters
     // here. Also draws/updates the home station marker when showMarker.
     void setHomePosition(double lat, double lon, const QString& label = {},
@@ -127,6 +131,9 @@ public:
 signals:
     void imageOverlayViewChanged();
     void markerClicked(const MapView::Marker& marker);
+    // ANAN fork build 1131: a double click on a marker, while
+    // setMarkerDoubleClickEnabled(true) (off: a double click always zooms).
+    void markerDoubleClicked(const MapView::Marker& marker);
     void weatherRadarProvidersChanged(int providers);
     void weatherRadarFrameLoaded(const QDateTime& frameTime);
     void weatherRadarPlaybackPresented(quint64 presentationSequence);
@@ -206,6 +213,7 @@ private:
     int m_hoverMarkerIndex{-1};
     QLabel* m_hoverCard{nullptr};
     MapMarkerBatchItem* m_markerBatch{nullptr};
+    bool m_markerDoubleClick{false};   // ANAN fork build 1131
     QVector<Marker> m_markerData;
     MapPathBatchItem* m_pathBatch{nullptr};
     MapPathBatchItem* m_hoverPathBatch{nullptr};

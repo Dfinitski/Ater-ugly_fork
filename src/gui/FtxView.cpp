@@ -1,5 +1,6 @@
 // The FTX view: see FtxView.h.
 #include "gui/FtxView.h"
+#include "gui/FtxMapView.h"
 
 #include <QEvent>
 #include <QFrame>
@@ -66,7 +67,10 @@ FtxView::FtxView(QWidget* parent) : QWidget(parent)
     box->addWidget(m_wfFrame);
     m_wfBox->hide();
     m_layout->addWidget(m_wfBox);
-    m_layout->addStretch(1);   // the waterfall's frame goes above this (setWaterfall)
+    // Build 1131 (operator, 24.12): the empty place under the waterfall is
+    // the map of the stations heard (FtxMapView).
+    m_map = new FtxMapView(this);
+    m_layout->addWidget(m_map, 1);   // the waterfall's frame goes above this (setWaterfall)
 }
 
 FtxView::~FtxView()

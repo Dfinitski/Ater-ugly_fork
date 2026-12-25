@@ -394,6 +394,8 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     connect(pbClear, &QPushButton::clicked, this, [this]() {
         twAct->setRowCount(0);
         dtHist.clear();
+        mapClearedAt = QDateTime::currentDateTimeUtc();   // AetherSDR, build 1131
+        emit stationsChanged();
     });
 
     tick = new QTimer(this);
@@ -1127,11 +1129,13 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
                 it->setToolTip(QString("%1 MHz").arg((dial + d.freq) / 1e6, 0, 'f', 6));
             if(c == 0)
                 it->setData(Qt::UserRole, periodStartMs);       // (a double click: the period of the station)
+            if(c == 4 && !call.isEmpty())
+                it->setData(Qt::UserRole + 1, call);            // AetherSDR, build 1131: called from the map
             twAct->setItem(r, c, it);
         }
         if(!call.isEmpty())
         {
-            addStation(call, grid, d.snr, cq, t);
+            addStation(call, grid, d.snr, cq, t, bandNow, d.msg, qRound(d.freq), toMe, fin);
             // PSK Reporter: every station heard; its locator from this message or from one
             // heard before (the messages of a QSO have none)
             if(dial > 0)
@@ -1158,9 +1162,11 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
         lbDt->setText(QString("DT %1%2 s").arg(avg >= 0 ? "+" : "").arg(avg, 0, 'f', 2));
         lbDt->setStyleSheet(fabs(avg) > lim ? "color: #FF8080;" : "color: #90E090;");
     }
+    emit stationsChanged();     // AetherSDR, build 1131: the map
 }
 
-void FtPanel::addStation(const QString &call, const QString &grid, int snr, bool cq, const QDateTime &t)
+void FtPanel::addStation(const QString &call, const QString &grid, int snr, bool cq, const QDateTime &t,
+                         const QString &band, const QString &msg, int freq, bool toMe, bool fin)
 {
     Station &s = stations[call];
     if(s.call.isEmpty())
@@ -1184,6 +1190,12 @@ void FtPanel::addStation(const QString &call, const QString &grid, int snr, bool
     s.count++;
     s.last = t;
     s.cq = cq;
+    s.band = band;
+    s.msg = msg;
+    s.freq = freq;
+    s.toMe = toMe;
+    s.fin = fin;
+    s.heardAt = QDateTime::currentDateTimeUtc();
     double myLat, myLon, lat, lon;
     bool pos = false;
     if(!s.grid.isEmpty())
@@ -1200,6 +1212,92 @@ void FtPanel::addStation(const QString &call, const QString &grid, int snr, bool
     }
     if(pos && gridToLatLon(leGrid->text().trimmed(), myLat, myLon))
         distAz(myLat, myLon, lat, lon, s.km, s.az);
+}
+
+// ---- AetherSDR, build 1131: the map under the waterfall ---------------------------------------------
+
+QVector<FtxMapStation> FtPanel::mapStations(int maxAgeSec) const
+{
+    QVector<FtxMapStation> out;
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    const QString myCall = leCall->text().trimmed().toUpper();
+    const QString bandNow = FtLog::band(dial > 0 ? dial : freqs[modeIndex(curMode)][bandOf[modeIndex(curMode)]]);
+    for(auto it = stations.cbegin(); it != stations.cend(); ++it)
+    {
+        const Station &s = it.value();
+        if(!s.last.isValid() || s.band != bandNow || s.call == myCall)
+            continue;
+        if(mapClearedAt.isValid() && s.heardAt <= mapClearedAt)
+            continue;           // heard before Clear
+        if(s.last.secsTo(now) > maxAgeSec)
+            continue;
+        FtxMapStation m;
+        const int e = entityOf(s.call);
+        m.exact = !s.grid.isEmpty() && gridToLatLon(s.grid, m.lat, m.lon);
+        if(!m.exact)
+        {
+            if(e < 0)
+                continue;       // nowhere to put it
+            m.lat = ents[e].lat;
+            m.lon = ents[e].lon;
+        }
+        m.call = s.call;
+        m.grid = s.grid;
+        m.country = s.country;
+        m.message = s.msg;
+        m.km = s.km;
+        m.az = s.az;
+        m.snr = s.lastSnr;
+        m.freq = s.freq;
+        m.last = s.last;
+        if(s.toMe)
+            m.kind = FtxMapStation::ToMe;
+        else if(s.cq || s.fin)
+        {
+            if(e >= 0 && !wkEnt.contains(e))
+                m.kind = FtxMapStation::NewCountry;
+            else if(e >= 0 && !wkEntBand.contains(QString::number(e) + "|" + s.band))
+                m.kind = FtxMapStation::NewCountryBand;
+            else if(!wkCall.contains(s.call))
+                m.kind = FtxMapStation::NewCall;
+            else if(!wkCallBand.contains(s.call + "|" + s.band))
+                m.kind = FtxMapStation::NewCallBand;
+            else
+                m.kind = FtxMapStation::Worked;
+        }
+        out.append(m);
+    }
+    return out;
+}
+
+bool FtPanel::mapHome(double &lat, double &lon, QString &label) const
+{
+    label = leCall->text().trimmed().toUpper();
+    return gridToLatLon(leGrid->text().trimmed(), lat, lon);
+}
+
+// a double click on the map: as a double click on the last decode of that station
+void FtPanel::callStationByCall(const QString &call)
+{
+    if(call.isEmpty())
+        return;
+    for(int r = twAct->rowCount() - 1; r >= 0; r--)
+    {
+        QTableWidgetItem *im = twAct->item(r, 4);
+        if(im && im->data(Qt::UserRole + 1).toString() == call)
+        {
+            twAct->selectRow(r);
+            twAct->scrollToItem(im);
+            callStation(r);
+            return;
+        }
+    }
+    lbStat->setText(QString("%1: no decode of it in Band activity to answer").arg(call));
+}
+
+bool FtPanel::milesShown() const
+{
+    return chbMiles->isChecked();
 }
 
 // ---- cty.dat ---------------------------------------------------------------------------------------
