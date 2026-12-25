@@ -11,9 +11,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QByteArray>
+#include <QDebug>
+#include <QLibrary>
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <atomic>
 
 namespace ModuleFiles {
 
@@ -173,6 +177,39 @@ inline QString fileName(const QString& base)
         if (e.file.startsWith(base + QLatin1Char('.')))
             return e.file;
     return base;
+}
+
+// Build 1143 (user's crash report, build 1136: 0xC00000FD, stack overflow
+// inside libftx.dll 1.30, on the first full FT8 decode with MTD): the stack of
+// libgomp's worker threads. libftx 1.30 links libgomp statically and is built
+// against msvcrt.dll; libgomp reads OMP_STACKSIZE with msvcrt's getenv() when
+// the library loads. msvcrt keeps its own copy of the environment, taken when
+// it was loaded (at process start-up), and qputenv() changes only the UCRT's
+// copy and the Win32 block, so libgomp never saw "16M" and its threads got the
+// executable's default stack (1 MB) -- the MTD needs several MB. Set it in
+// msvcrt's copy too, before every load of libftx. Logs what msvcrt sees.
+inline void prepareOpenMpStack()
+{
+    if (qEnvironmentVariableIsEmpty("OMP_STACKSIZE"))
+        qputenv("OMP_STACKSIZE", "16M");
+#ifdef Q_OS_WIN
+    static std::atomic<bool> done{false};
+    if (done.exchange(true))
+        return;
+    typedef int (*CrtPutenv)(const char*);
+    typedef char* (*CrtGetenv)(const char*);
+    QLibrary crt(QStringLiteral("msvcrt"));   // the system's msvcrt.dll, already loaded
+    CrtPutenv crtPutenv = reinterpret_cast<CrtPutenv>(crt.resolve("_putenv"));
+    CrtGetenv crtGetenv = reinterpret_cast<CrtGetenv>(crt.resolve("getenv"));
+    const QByteArray setting = QByteArrayLiteral("OMP_STACKSIZE=") + qgetenv("OMP_STACKSIZE");
+    const int rc = crtPutenv ? crtPutenv(setting.constData()) : -1;
+    const char* seen = crtGetenv ? crtGetenv("OMP_STACKSIZE") : nullptr;
+    qInfo().noquote() << "FT: OpenMP thread stack for libftx:" << setting
+                      << "(msvcrt" << (crtPutenv ? QStringLiteral("_putenv %1").arg(rc)
+                                                 : QStringLiteral("not found"))
+                      << "-- msvcrt sees" << (seen ? QString::fromLatin1(seen) : QStringLiteral("nothing"))
+                      << ")";
+#endif
 }
 
 } // namespace ModuleFiles

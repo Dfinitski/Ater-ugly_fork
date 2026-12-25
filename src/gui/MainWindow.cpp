@@ -5095,9 +5095,9 @@ void MainWindow::showEvent(QShowEvent* event)
         {
             // Build 1133: libftx 1.30 (OpenMP) -- libgomp reads the stack of
             // its threads when the library loads, and this test is the first
-            // load: the same OMP_STACKSIZE as FtUnit::load() sets.
-            if (qEnvironmentVariableIsEmpty("OMP_STACKSIZE"))
-                qputenv("OMP_STACKSIZE", "16M");
+            // load: the same OMP_STACKSIZE as FtUnit::load() sets (build
+            // 1143: also in msvcrt's environment, which libgomp reads).
+            ModuleFiles::prepareOpenMpStack();
             const QString dir = ModuleFiles::libDir();
             const QStringList probes{ModuleFiles::fileName(QStringLiteral("libftx")),
                                      ModuleFiles::fileName(QStringLiteral("libjs8"))};

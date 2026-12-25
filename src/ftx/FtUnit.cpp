@@ -168,9 +168,9 @@ bool FtUnit::load()
         return false;
     // AetherSDR, build 1133 (MicronSDR v405): the stack of the OpenMP threads of the multithreaded
     // FT8 decoder (it needs more than 4 MB, measured): read by libgomp when the library loads;
-    // WSJT-X gives jt9 OMP_STACKSIZE=10M
-    if(qEnvironmentVariableIsEmpty("OMP_STACKSIZE"))
-        qputenv("OMP_STACKSIZE", "16M");
+    // WSJT-X gives jt9 OMP_STACKSIZE=10M. Build 1143: set in msvcrt's environment too (libgomp
+    // inside libftx reads that one), see ModuleFiles::prepareOpenMpStack()
+    ModuleFiles::prepareOpenMpStack();
     // AetherSDR, build 442: next to the program first (Linux: dlopen does
     // not search the executable's directory), then the search path.
     // Build 444: macOS app bundle - Contents/Frameworks.
