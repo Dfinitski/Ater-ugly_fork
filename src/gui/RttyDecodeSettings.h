@@ -38,6 +38,23 @@ public:
         write(o);
     }
 
+    // ANAN fork build 1142 (operator, 25.12: "DeepRTTY's latency, 2-3 s:
+    // make it less, the load does not matter"): the step between DeepRTTY's
+    // 6 s windows, ms -- 4000 (as the reference, the text every 4 s), 1000
+    // (default) or 500. A character comes about this step plus 0.5 s late.
+    static int deepHopMs()
+    {
+        const int v = readObj().value("deepHopMs").toInt(1000);
+        return v <= 500 ? 500 : (v >= 4000 ? 4000 : 1000);
+    }
+
+    static void setDeepHopMs(int ms)
+    {
+        QJsonObject o = readObj();
+        o["deepHopMs"] = ms;
+        write(o);
+    }
+
     // Decoded-character confidence filter, 0..100 (see RttyDecoderSensitivity.h
     // for the slider→threshold mapping).  Lives in the same object so a
     // sensitivity edit and an enable/disable never clobber each other.

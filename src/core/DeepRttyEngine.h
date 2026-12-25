@@ -82,7 +82,12 @@ private:
 // is emitted once. Output is final once returned.
 class DeepRttyStream {
 public:
-    explicit DeepRttyStream(const DeepRttyEngine& engine);
+    // ANAN fork build 1142: hopSeconds, the step between the windows (the
+    // reference's 4 s; less: less latency, more runs of the model).
+    explicit DeepRttyStream(const DeepRttyEngine& engine, double hopSeconds = 4.0);
+    // The model's runs since the last call: their number, mean and longest
+    // time (ms).
+    void takeTiming(int& runs, double& meanMs, double& maxMs);
 
     // Append 3200 Hz audio; returns the tokens that became final.
     std::vector<DeepRttyEngine::Token> push(const float* audio, int samples);
@@ -106,6 +111,8 @@ private:
     double m_cutoff{0.0};
     bool m_haveCutoff{false};
     int m_windows{0};
+    int m_runs{0};                     // build 1142: takeTiming()
+    double m_runMsSum{0.0}, m_runMsMax{0.0};
 };
 
 // ITA2 (US-TTY figures) with LTRS/FIGS kept across calls and unshift on space.

@@ -310,6 +310,7 @@ void MainWindow::ensureDeepRtty()
 {
     const bool wanted = RttyDecodeSettings::deep();
     m_rttyDecoder.setDeepWanted(wanted);
+    m_rttyDecoder.setDeepHopMs(RttyDecodeSettings::deepHopMs());   // build 1142
 #ifdef HAVE_ONNX
     if (!wanted || m_deepRttyEngine || m_deepRttyLoading || m_deepRttyGaveUp) {
         refreshRttyInputStatus();

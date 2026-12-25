@@ -49,6 +49,8 @@ public:
     // Any thread.
     void setDeepEngine(std::shared_ptr<DeepRttyEngine> engine);
     void setDeepWanted(bool on) { m_deepWanted.store(on); }
+    // ANAN fork build 1142: the step between DeepRTTY's windows (ms).
+    void setDeepHopMs(int ms) { m_deepHopMs.store(ms); }
     bool deepActive() const { return m_deepActive.load(); }
 
     // ANAN fork build 1141: the tuning scope (RttyScopeWindow) -- while it is
@@ -119,6 +121,7 @@ private:
     std::shared_ptr<DeepRttyEngine> m_deepEngine;
     std::atomic<bool> m_deepWanted{false};
     std::atomic<bool> m_deepActive{false};
+    std::atomic<int> m_deepHopMs{1000};   // build 1142
 
     // Build 1141: the scope's rings (m_scopeMutex), written by the worker.
     std::atomic<bool> m_scopeWanted{false};

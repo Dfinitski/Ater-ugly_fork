@@ -596,15 +596,27 @@ PanadapterApplet::PanadapterApplet(QWidget* parent)
     m_rttyEngineCombo->setObjectName(QStringLiteral("rttyRxEngine"));
     m_rttyEngineCombo->setAccessibleName(QStringLiteral("RTTY receive decoder"));
     m_rttyEngineCombo->setStyleSheet(comboStyle);
-    m_rttyEngineCombo->setFixedWidth(78);
-    m_rttyEngineCombo->addItem(QStringLiteral("DeepRTTY"), true);
-    m_rttyEngineCombo->addItem(QStringLiteral("Classic"), false);
-    m_rttyEngineCombo->setCurrentIndex(RttyDecodeSettings::deep() ? 0 : 1);
+    // Build 1142: DeepRTTY with its latency (the step between its windows,
+    // the item's data in ms; 0 = the classic decoder).
+    m_rttyEngineCombo->setFixedWidth(96);
+    m_rttyEngineCombo->addItem(QStringLiteral("Deep 0.5 s"), 500);
+    m_rttyEngineCombo->addItem(QStringLiteral("Deep 1 s"), 1000);
+    m_rttyEngineCombo->addItem(QStringLiteral("Deep 4 s"), 4000);
+    m_rttyEngineCombo->addItem(QStringLiteral("Classic"), 0);
+    {
+        const int hop = RttyDecodeSettings::deepHopMs();
+        m_rttyEngineCombo->setCurrentIndex(!RttyDecodeSettings::deep() ? 3 : hop <= 500 ? 0 : hop >= 4000 ? 2 : 1);
+    }
     m_rttyEngineCombo->setToolTip(QStringLiteral(
         "Receive decoder. DeepRTTY: neural, far better on weak and fading signals,\n"
-        "45.45 Bd / 170 Hz only, text about 4-6 s late. Classic: any speed and shift."));
+        "45.45 Bd / 170 Hz only. It reads 6 s windows; the time is the step between them:\n"
+        "the text comes about that step plus 0.5 s late (0.5 s: the model runs twice a second,\n"
+        "4 s: every 4 s, the text in bursts). Classic: any speed and shift, no delay."));
     connect(m_rttyEngineCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
-        const bool deep = m_rttyEngineCombo->currentData().toBool();
+        const int hop = m_rttyEngineCombo->currentData().toInt();
+        const bool deep = hop > 0;
+        if (deep)
+            RttyDecodeSettings::setDeepHopMs(hop);
         RttyDecodeSettings::setDeep(deep);
         emit rttyEngineChanged(deep);
     });

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -248,15 +249,28 @@ std::vector<DeepRttyEngine::Token> DeepRttyEngine::decodeWindow(const float* aud
 
 // ---------------------------------------------------------------------------
 
-DeepRttyStream::DeepRttyStream(const DeepRttyEngine& engine)
+DeepRttyStream::DeepRttyStream(const DeepRttyEngine& engine, double hopSeconds)
     : m_engine(engine)
 {
     const int rate = DeepRttyEngine::kSampleRate;
     const int outHop = DeepRttyEngine::kOutputHop;
-    m_hop = std::max(outHop, static_cast<int>(std::lround(kHopSeconds * rate / outHop)) * outHop);
+    // Build 1142: the step given (on the output-frame grid), never more than
+    // the reference's 4 s and never so much that the windows stop overlapping
+    // past the two edge guards.
+    const double hop = std::clamp(hopSeconds, 0.25, kHopSeconds);
+    m_hop = std::max(outHop, static_cast<int>(std::lround(hop * rate / outHop)) * outHop);
     m_edgeGuard = static_cast<int>(std::lround(kEdgeGuardSeconds * rate));
     const double character = kCharacterBits / DeepRttyEngine::kBaud * rate;
     m_tolerance = 0.45 * character;
+}
+
+void DeepRttyStream::takeTiming(int& runs, double& meanMs, double& maxMs)
+{
+    runs = m_runs;
+    meanMs = m_runs ? m_runMsSum / m_runs : 0.0;
+    maxMs = m_runMsMax;
+    m_runs = 0;
+    m_runMsSum = m_runMsMax = 0.0;
 }
 
 void DeepRttyStream::reset()
@@ -279,7 +293,12 @@ std::vector<DeepRttyEngine::Token> DeepRttyStream::push(const float* audio, int 
     const int window = DeepRttyEngine::kWindowSamples;
     while (m_nextWindow + window <= m_bufferStart + static_cast<std::int64_t>(m_buffer.size())) {
         const auto offset = static_cast<std::size_t>(m_nextWindow - m_bufferStart);
+        const auto t0 = std::chrono::steady_clock::now();
         auto tokens = m_engine.decodeWindow(m_buffer.data() + offset, window, m_nextWindow);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        ++m_runs;                       // build 1142
+        m_runMsSum += ms;
+        m_runMsMax = std::max(m_runMsMax, ms);
         auto out = merge(m_nextWindow, std::move(tokens));
         committed.insert(committed.end(), out.begin(), out.end());
         m_nextWindow += m_hop;

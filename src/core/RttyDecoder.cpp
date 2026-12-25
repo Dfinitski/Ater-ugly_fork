@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <chrono>
 #include <array>
 #include <vector>
 
@@ -395,6 +396,8 @@ void RttyDecoder::decodeLoop()
     int deepShift = -1;
     bool deepReverse = false;
     bool deepReset = true;
+    int deepHop = -1;                       // build 1142: the stream's step (ms)
+    auto deepTimingAt = std::chrono::steady_clock::now();
 
     while (m_running) {
         if (m_paramsChanged.exchange(false)) {
@@ -468,11 +471,15 @@ void RttyDecoder::decodeLoop()
             const bool reverse = m_reverse.load();
             if (engine && engine->isLoaded() && shift == DeepRttyEngine::kShiftHz
                 && std::abs(baud - DeepRttyEngine::kBaud) < 0.1) {
+                const int hopMs = m_deepHopMs.load();
                 if (deepReset || engine != deepEngine || !deepStream || mark != deepMark
-                    || shift != deepShift || reverse != deepReverse) {
+                    || shift != deepShift || reverse != deepReverse || hopMs != deepHop) {
                     deepStream.reset();   // before the engine it refers to
                     deepEngine = engine;
-                    deepStream = std::make_unique<DeepRttyStream>(*deepEngine);
+                    deepStream = std::make_unique<DeepRttyStream>(*deepEngine, hopMs / 1000.0);
+                    if (hopMs != deepHop)
+                        qCInfo(lcDsp) << "RttyDecoder: DeepRTTY windows every" << hopMs << "ms";
+                    deepHop = hopMs;
                     deepIta2.reset();
                     // Rev off: the space lies below the mark in the audio.
                     deepFront.configure(mark, shift, reverse);
@@ -496,6 +503,16 @@ void RttyDecoder::decodeLoop()
             deepAudio.clear();
             deepFront.process(samples, kChunkSamples, deepAudio);
             const auto tokens = deepStream->push(deepAudio.data(), static_cast<int>(deepAudio.size()));
+            // Build 1142: what the model costs, once a minute.
+            if (std::chrono::steady_clock::now() - deepTimingAt >= std::chrono::seconds(60)) {
+                deepTimingAt = std::chrono::steady_clock::now();
+                int runs = 0;
+                double meanMs = 0.0, maxMs = 0.0;
+                deepStream->takeTiming(runs, meanMs, maxMs);
+                if (runs > 0)
+                    qCInfo(lcDsp).nospace() << "RttyDecoder: DeepRTTY " << runs << " windows in the last minute (every "
+                                            << deepHop << " ms), model " << meanMs << " ms mean, " << maxMs << " ms longest";
+            }
             for (const auto& token : tokens) {
                 const std::string text = deepIta2.decode({token});
                 for (char ch : text) {
