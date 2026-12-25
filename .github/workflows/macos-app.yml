@@ -239,6 +239,8 @@ jobs:
           cp -v third_party/libjs8/macos-arm64/libjs8.dylib $F/
           cp -v third_party/libfdv/macos-arm64/libfdv.dylib third_party/libfdv/macos-arm64/libcodec2.1.2.dylib $F/
           cp -v third_party/libftx/win64/cty.dat build/AetherSDR.app/Contents/Resources/
+          # Build 1133: the callsign data base of the multithreaded FT8 decoder (libftx 1.30)
+          cp -v third_party/libftx/ALLCALL7.TXT build/AetherSDR.app/Contents/Resources/
           cp -v third_party/libftx/macos-arm64/MACOS_MODULES.txt build/AetherSDR.app/Contents/Resources/
 
       - name: Assert nothing in the bundle outranks the deployment target
@@ -280,6 +282,7 @@ jobs:
           print('libfdk-aac loaded')
           PY
           test -f build/AetherSDR.app/Contents/Resources/cty.dat
+          test -f build/AetherSDR.app/Contents/Resources/ALLCALL7.TXT
 
       - name: Start the app (20 s)
         continue-on-error: true

@@ -17,3 +17,15 @@ linux64/libftx.so  The same decoders / encoders for Linux x86_64 (MicronSDR FT_s
                    linked in, FFTW replaced by pocketfft, BSD-3). The AppImage puts it
                    next to the executable (usr/bin), with cty.dat. Notes from its
                    builder: linux64/LINUX_MODULES.txt.
+
+Version 1.30 (build 1133): the decoders of WSJT-X 3.0.2 and its multithreaded FT8
+decoder (MTD, lib/ft8var, OpenMP): ftx_decode_mtd, ftx_mtd_threads,
+ftx_set_data_dir (ftx_api.h). The program uses them when the library has them
+(FTX window: "MTD FT8", threads auto or 1..12) and keeps the standard decoder
+with an older library (1.21: linux64 / macos-arm64 until they are rebuilt).
+ALLCALL7.TXT  The callsign data base of the MTD (WSJT-X, from JTDX), copied next
+              to the executable (macOS: Contents/Resources, with cty.dat).
+The stack: libftx 1.30 keeps the local arrays of all its decoders on the stack
+(-fopenmp): the decoder thread (FtUnit) has 64 MB, and the program sets
+OMP_STACKSIZE=16M (unless set) before it loads the library. A Linux libftx.so
+1.30 needs the system libgomp.so.1.

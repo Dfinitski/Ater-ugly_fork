@@ -200,6 +200,8 @@ private:
     QLineEdit *leCall, *leGrid, *leAnt, *leRig;
     QComboBox *cbDepth;
     QCheckBox *chbAp, *chbPsk, *chbAutoT, *chbEarly, *chbMiles;
+    QCheckBox *chbMtd;              // AetherSDR, build 1133: FT8, the multithreaded decoder of WSJT-X 3.0
+    QSpinBox *sbMtdThr;             // its threads (0 = auto)
     QSet<QString> shownMsgs;           // the messages of the period shown (early + full: once)
     int earlyCount = 0;                // the early decodes of msgsPeriod
     qint64 msgsPeriod = 0;             // the period of shownMsgs

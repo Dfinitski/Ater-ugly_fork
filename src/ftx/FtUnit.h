@@ -66,6 +66,10 @@ public:
         bool    autoTime = true;    // the time correction found by itself (the DT of the stations)
         qint64  dialHz = 0;         // WSPR: the dial frequency (the frequencies of the decodes)
         bool    early = true;       // the early decode: FT8 at 11.8 s (as WSJT-X, Normal / Deep), JS8 at 90 % of the signal
+        // AetherSDR, build 1133 (MicronSDR v405): libftx 1.30
+        bool    mtd = true;         // FT8, the full decode by the multithreaded decoder of WSJT-X 3.0 (MTD)
+        int     mtdThreads = 0;     // its threads: 0 = auto (as WSJT-X), 1 .. 12
+        int     nftx = 1500;        // the TX audio frequency (Hz): the MTD decodes the answers there first
     };
 
     FtUnit(QObject *parent = 0);
@@ -77,6 +81,8 @@ public:
     QString errorJs8() const { return errJs8; }
     bool hasWspr() const { return fnWspr != 0; }     // libftx.dll 1.10 (with wspr_decode)
     bool hasEncoder() const { return fnEncode != 0; } // libftx.dll 1.20 (ftx_encode, wspr_encode)
+    bool hasMtd() const { return fnMtd != 0; }        // AetherSDR, build 1133: libftx 1.30 (ftx_decode_mtd)
+    int mtdThreads(int n) const { return fnMtdThreads ? fnMtdThreads(n) : 0; }  // the threads for n (0 = auto)
     // the transmitter: a message encoded in the worker thread (the library is not thread safe:
     // not while it decodes) -> encoded(); mode FT8 / FT4 / WSPR
     void requestEncode(int mode, const QString &msg);
@@ -199,6 +205,14 @@ private:
     typedef int  (*FtxDecode)(int, const short *, int, int, int, int, int, int, int, int, int,
                               const char *, const char *, const char *, FtxCallback, void *);
     FtxDecode fnDecode;
+    // AetherSDR, build 1133 -- 1.30: the multithreaded FT8 decoder (MTD of WSJT-X 3.0), its
+    // threads, the folder of ALLCALL7.TXT
+    typedef int  (*FtxDecodeMtd)(const short *, int, int, int, int, int, int, int, int, int,
+                                 const char *, const char *, const char *, FtxCallback, void *);
+    typedef int  (*FtxMtdThreads)(int);
+    typedef void (*FtxSetDataDir)(const char *);
+    FtxDecodeMtd fnMtd = 0;
+    FtxMtdThreads fnMtdThreads = 0;
     typedef void (*WsprCallback)(void *, float, float, double, float, int, const char *);
     typedef int  (*WsprDecode)(const short *, int, double, const char *, int, int, int, WsprCallback, void *);
     WsprDecode fnWspr;

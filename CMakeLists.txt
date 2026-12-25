@@ -3252,13 +3252,16 @@ endif()
 # decoders and encoders of WSJT-X, built by MicronSDR's FT_src with MinGW,
 # everything static inside, C API only) and cty.dat (countries), loaded at run
 # time by src/ftx/FtUnit and FtPanel from the executable's directory.
+# Build 1133: ALLCALL7.TXT too -- the callsign data base of the multithreaded
+# FT8 decoder of libftx 1.30 (WSJT-X 3.0), read from the same directory.
 if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/libftx.dll")
     add_custom_command(TARGET AetherSDR POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/libftx.dll"
             "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/cty.dat"
+            "${CMAKE_SOURCE_DIR}/third_party/libftx/ALLCALL7.TXT"
             "$<TARGET_FILE_DIR:AetherSDR>"
-        COMMENT "Copying libftx.dll / cty.dat (FTX) to build directory"
+        COMMENT "Copying libftx.dll / cty.dat / ALLCALL7.TXT (FTX) to build directory"
     )
 endif()
 
@@ -3284,8 +3287,9 @@ if(UNIX AND NOT APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libftx/linux64
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/third_party/libftx/linux64/libftx.so"
             "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/cty.dat"
+            "${CMAKE_SOURCE_DIR}/third_party/libftx/ALLCALL7.TXT"
             "$<TARGET_FILE_DIR:AetherSDR>"
-        COMMENT "Copying libftx.so / cty.dat (FTX) to build directory"
+        COMMENT "Copying libftx.so / cty.dat / ALLCALL7.TXT (FTX) to build directory"
     )
 endif()
 if(UNIX AND NOT APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libfdv/linux64/libfdv.so")

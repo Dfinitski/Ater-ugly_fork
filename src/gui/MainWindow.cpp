@@ -5090,6 +5090,11 @@ void MainWindow::showEvent(QShowEvent* event)
         // into every log whether the system lets them load, and its own
         // words if it does not.
         {
+            // Build 1133: libftx 1.30 (OpenMP) -- libgomp reads the stack of
+            // its threads when the library loads, and this test is the first
+            // load: the same OMP_STACKSIZE as FtUnit::load() sets.
+            if (qEnvironmentVariableIsEmpty("OMP_STACKSIZE"))
+                qputenv("OMP_STACKSIZE", "16M");
             const QString dir = ModuleFiles::libDir();
             const QStringList probes{ModuleFiles::fileName(QStringLiteral("libftx")),
                                      ModuleFiles::fileName(QStringLiteral("libjs8"))};

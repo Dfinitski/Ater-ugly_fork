@@ -146,6 +146,11 @@ FtUnit::FtUnit(QObject *parent)
     qRegisterMetaType<FtUnit::Decode>("FtUnit::Decode");
     qRegisterMetaType<QVector<FtUnit::Decode>>("QVector<FtUnit::Decode>");
     qRegisterMetaType<QVector<int>>("QVector<int>");
+    // AetherSDR, build 1133 (MicronSDR v405): libftx 1.30 is built with OpenMP (the multithreaded
+    // FT8 decoder): gfortran keeps the local arrays of all its decoders on the stack then (the
+    // standard decoder needs more than 4 MB, measured), so this thread gets 64 MB (only reserved,
+    // as the 16 MB of jt9 of WSJT-X)
+    setStackSize(64u * 1024u * 1024u);
 }
 
 FtUnit::~FtUnit()
@@ -161,6 +166,11 @@ bool FtUnit::load()
         return true;
     if(!err.isEmpty())
         return false;
+    // AetherSDR, build 1133 (MicronSDR v405): the stack of the OpenMP threads of the multithreaded
+    // FT8 decoder (it needs more than 4 MB, measured): read by libgomp when the library loads;
+    // WSJT-X gives jt9 OMP_STACKSIZE=10M
+    if(qEnvironmentVariableIsEmpty("OMP_STACKSIZE"))
+        qputenv("OMP_STACKSIZE", "16M");
     // AetherSDR, build 442: next to the program first (Linux: dlopen does
     // not search the executable's directory), then the search path.
     // Build 444: macOS app bundle - Contents/Frameworks.
@@ -193,8 +203,21 @@ bool FtUnit::load()
     fnWspr = (WsprDecode)lib.resolve("wspr_decode");    // 1.10 on
     fnEncode = (FtxEncode)lib.resolve("ftx_encode");    // 1.20 on
     fnWsprEnc = (WsprEncode)lib.resolve("wspr_encode");
+    // AetherSDR, build 1133 -- 1.30 on: the multithreaded FT8 decoder; its callsign data base
+    // (ALLCALL7.TXT) next to cty.dat (the program's folder; macOS: Contents/Resources)
+    fnMtd = (FtxDecodeMtd)lib.resolve("ftx_decode_mtd");
+    fnMtdThreads = (FtxMtdThreads)lib.resolve("ftx_mtd_threads");
+    FtxSetDataDir setDir = (FtxSetDataDir)lib.resolve("ftx_set_data_dir");
+    const QString dataDir = ModuleFiles::dataDir();
+    if(setDir)
+        setDir(QDir::toNativeSeparators(dataDir).toLocal8Bit().constData());
+    if(fnMtd && !QFile::exists(QDir(dataDir).filePath("ALLCALL7.TXT")))
+        qWarning().noquote() << "FT: no ALLCALL7.TXT in" << QDir::toNativeSeparators(dataDir)
+                             << "- the multithreaded FT8 decoder checks less";
     qDebug() << "FT: libftx" << ver() << "loaded" << (fnWspr ? "(WSPR)" : "(no WSPR: an old one)")
-             << (fnEncode ? "(TX)" : "(no TX: older than 1.20)");
+             << (fnEncode ? "(TX)" : "(no TX: older than 1.20)")
+             << (fnMtd ? QString("(MTD, %1 threads auto)").arg(fnMtdThreads ? fnMtdThreads(0) : 0)
+                       : QString("(no MTD: older than 1.30)"));
     if(!isRunning())
         start(QThread::LowPriority);
     return true;
@@ -823,6 +846,15 @@ void FtUnit::run()
                     if(r < 0)
                         qWarning() << "FT: WSPR decoder error" << r << "(the directory" << dir << ")";
                 }
+                else if(s.mode == FT8 && s.mtd && fnMtd)
+                {
+                    // AetherSDR, build 1133 (MicronSDR v405): the multithreaded decoder of WSJT-X 3.0
+                    // (MTD) for the whole period, as WSJT-X with "Use multithreaded FT8 decoder" (the
+                    // early decode at 11.8 s stays the standard one); the decodes of the early one
+                    // again are shown once (FtPanel)
+                    fnMtd(buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.nftx, apOn, 0, nutc, s.mtdThreads,
+                          my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
+                }
                 else if(s.mode == FT8)
                 {
                     // FT8 (ft8_decode.f90): the audio is taken in at nzhsym 41 / 47 only - the call
@@ -832,7 +864,7 @@ void FtUnit::run()
                     fnDecode(s.mode, buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn,
                              0, nutc, 47, my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
                 }
-                if(!js8 && !wspr)
+                if(!js8 && !wspr && !(s.mode == FT8 && s.mtd && fnMtd))
                     fnDecode(s.mode, buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn,
                              0, nutc, 50, my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
                 qDebug() << "FT:" << modeName(s.mode) << pt.toString("HH:mm:ss.zzz") << "audio" << filled / 12

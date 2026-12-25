@@ -23,7 +23,7 @@ enum { FTX_FT8 = 8, FTX_FT4 = 4 };
    blank padded, zero terminated), nap: 0 = normal, else the a-priori type (a1..a8) */
 typedef void (*ftx_callback)(void *user, int snr, float dt, float freq, const char *msg, int nap, float qual);
 
-int ftx_version(void);      /* 121 = 1.21 (nzhsym 0: one call); 120: the encoders; 110: no encoders; 100: FT2 instead of WSPR */
+int ftx_version(void);      /* 130 = 1.30 (WSJT-X 3.0.2, ftx_decode_mtd); 121 = 1.21 (nzhsym 0: one call); 120: the encoders; 110: no encoders; 100: FT2 instead of WSPR */
 
 /* mode: FTX_FT8 / FTX_FT4
    nfa, nfb: the audio frequency range searched (Hz, e.g. 200 .. 3000)
@@ -42,6 +42,23 @@ int ftx_decode(int mode, const short *audio12k, int nsamples, int nfa, int nfb, 
                const char *mycall, const char *hiscall, const char *hisgrid,
                ftx_callback cb, void *user);
 
+/* 1.30: FT8, the multithreaded decoder of WSJT-X 3.0 (MTD, lib/ft8var) for the whole period (the
+   audio of the 15 s period from its start; it takes 14.1 s, nzhsym 49, as WSJT-X with the decoder
+   start "Normal"). Its threads (OpenMP) run inside the call. nftx: the TX audio frequency (Hz);
+   nthreads: 0 = auto (as WSJT-X: from the logical cores, at most 12), 1 .. 12; the other
+   arguments as ftx_decode. The callback may come from any of its threads, one at a time.
+   State is kept between the periods (DT tracking, the messages of the last periods, the
+   callsign hash tables): one decode at a time. Returns the number of decodes. */
+int ftx_decode_mtd(const short *audio12k, int nsamples, int nfa, int nfb, int nfqso, int nftx,
+                   int ap, int nqso, int nutc, int nthreads,
+                   const char *mycall, const char *hiscall, const char *hisgrid,
+                   ftx_callback cb, void *user);
+/* 1.30: the threads ftx_decode_mtd uses for nthreads (0 = auto) on this computer */
+int ftx_mtd_threads(int nthreads);
+/* 1.30: the folder of the data of the decoders (ALLCALL7.TXT, the callsign data base of the MTD,
+   read at its first call; without it the MTD still decodes, with fewer checks): normally the
+   folder of the DLL. Default: the current folder. */
+void ftx_set_data_dir(const char *dir);
 /* one WSPR decode: SNR (dB, 2500 Hz), DT (s), the frequency (MHz, dial + audio), the audio
    frequency (Hz), the drift (Hz per 2 min), the message ("K1ABC FN42 37", "<K1ABC> FN42AB 37",
    "K1ABC/P 37"; zero terminated) */

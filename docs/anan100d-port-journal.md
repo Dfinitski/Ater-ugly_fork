@@ -18956,6 +18956,30 @@ PTT по линии в CAT (сборка 1110) снимает оба огран�
 
 MSVC: `MainWindow_Ftx.cpp(423): error C3861: 'ftxWireMap': identifier not found`. Статическая функция `ftxWireMap` стояла после `MainWindow::activateFtx`, хотя та её уже вызывает. Определение перенесено выше `activateFtx`, код не менялся.
 
+### Сборка 1133 — libftx 1.30: многопоточный декодер FT8 (MTD) WSJT-X 3.0 (25.12)
+
+Оператор прислал инструкцию, как подключить новую libftx. Сделано по ней, по образцу изменений `FtUnit` / `FtPanel` из исходной программы (v405, коммиты 709d697 и 3f91f67).
+
+- `FtUnit`:
+  - Новые настройки `mtd = true`, `mtdThreads = 0`, `nftx = 1500`.
+  - Методы `hasMtd()` и `mtdThreads(n)`.
+  - Необязательно разрешаются `ftx_decode_mtd`, `ftx_mtd_threads`, `ftx_set_data_dir`. Со старой библиотекой (1.21) всё работает как раньше.
+  - Папка данных для `ALLCALL7.TXT` — `ModuleFiles::dataDir()`, там же, где cty.dat (на macOS — `Contents/Resources`). Если файла нет, в журнале предупреждение.
+  - В журнале строка `(MTD, N threads auto)` или `(no MTD: older than 1.30)`.
+  - Полный декод периода FT8 при включённом MTD — один вызов `ftx_decode_mtd` вместо пары 47 + 50. Ранний декод на 11,8 с по-прежнему стандартный. Повторы ранних сообщений `FtPanel` уже показывает один раз за период (`shownMsgs`).
+- **Стек.** Библиотека 1.30 собрана с `-fopenmp`, и локальные массивы всех декодеров лежат на стеке.
+  - Поток `FtUnit` получает `setStackSize(64 МБ)`.
+  - Перед загрузкой задаётся `OMP_STACKSIZE=16M`, если переменная не задана. Это делается в `FtUnit::load()` и в пробной загрузке модулей в `MainWindow` (через 1,5 с после старта). Пробная загрузка — первая загрузка libftx за сеанс, а libgomp читает переменную именно в этот момент.
+- `FtPanel`: рядом с «Early decode (FT8)» флажок **MTD FT8** (по умолчанию включён) и поле потоков 0..12 («auto», « thr.»). Ключи `MtdDecode` и `MtdThreads` в Options.ini. Оба элемента активны только в FT8 и только при `hasMtd()`; иначе подсказка говорит, что нужна libftx 1.30.
+- Файлы:
+  - `third_party/libftx/ftx_api.h` — новый заголовок.
+  - `third_party/libftx/ALLCALL7.TXT` — 746 кБ.
+  - README — раздел 1.30.
+  - CMake: ALLCALL7.TXT копируется рядом с exe в обоих POST_BUILD libftx (Windows и Linux).
+  - appimage.yml: ALLCALL7.TXT кладётся в `usr/bin` и проверяется в «Assert»; ctypes принимает `ftx_version` от 121.
+  - macos-app.yml: ALLCALL7.TXT кладётся в `Contents/Resources` и проверяется.
+- Сама `libftx.dll` 1.30 в эту сборку не вошла: её нет в репозитории исходной программы, там лежит прежняя 1.21 (sha1 493cb910…, совпадает с нашей). Linux `.so` и macOS `.dylib` пока остаются 1.21, копия `tools/micronsdr-modules/FT_src` не обновлялась.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
