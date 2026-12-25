@@ -61,6 +61,15 @@ public:
     // by the call.
     bool takeRxReached() { return m_rxReached.exchange(false, std::memory_order_acq_rel); }
     bool pending() const;
+    // Build 1137: the generator holds mark after a kRxMark until the unkey;
+    // text queued since then goes out in this over instead (nothing when it
+    // is not holding).
+    void resume()
+    {
+        if (m_holding.load(std::memory_order_acquire))
+            m_resume.store(true, std::memory_order_release);
+    }
+    bool holding() const { return m_holding.load(std::memory_order_acquire); }
 
     // ---- backend (any thread) ----
     // The transmitting receiver is in the RTTY mode: the transmit thread takes
@@ -91,6 +100,8 @@ private:
     std::atomic<bool> m_rxReached{false};
     std::atomic<bool> m_armed{false};
     std::atomic<bool> m_tuneHold{false};
+    std::atomic<bool> m_holding{false};  // build 1137: m_holdMark, seen from the GUI
+    std::atomic<bool> m_resume{false};   // build 1137: resume() asked
     std::atomic<double> m_baud{45.45};
     std::atomic<int> m_shift{170};
     std::atomic<bool> m_reverse{false};

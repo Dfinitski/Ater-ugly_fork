@@ -123,8 +123,14 @@ int RttyTx::nextCode()
         m_pendingCodes.erase(m_pendingCodes.begin());
         return code;
     }
-    if (m_holdMark)
-        return -1;
+    if (m_holdMark) {
+        // Build 1137: resume() -- text queued after the RX point goes out
+        // in this over.
+        if (!m_resume.exchange(false, std::memory_order_acq_rel))
+            return -1;
+        m_holdMark = false;
+        m_holding.store(false, std::memory_order_release);
+    }
     if (m_leadIn > 0) {
         --m_leadIn;
         m_figs = false;
@@ -141,6 +147,8 @@ int RttyTx::nextCode()
         m_queue.pop_front();
     }
     if (c == kRxMark) {
+        m_resume.store(false, std::memory_order_release);
+        m_holding.store(true, std::memory_order_release);
         m_holdMark = true;
         m_rxReached.store(true, std::memory_order_release);
         return -1;
@@ -193,6 +201,8 @@ void RttyTx::fill(float* out, unsigned long n, bool keyed)
         m_running = false;
         m_inFrame = false;
         m_holdMark = false;
+        m_holding.store(false, std::memory_order_release);
+        m_resume.store(false, std::memory_order_release);
         m_pendingCodes.clear();
         m_ramp = 0.0;
         std::fill(out, out + n, 0.0f);
@@ -206,6 +216,8 @@ void RttyTx::fill(float* out, unsigned long n, bool keyed)
         m_leadIn = 2;
         m_figs = false;
         m_holdMark = false;
+        m_holding.store(false, std::memory_order_release);
+        m_resume.store(false, std::memory_order_release);
         m_pendingCodes.clear();
         m_phase = 0.0;
         m_bitPos = 0.0;

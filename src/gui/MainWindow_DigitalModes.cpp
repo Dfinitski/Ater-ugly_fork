@@ -174,7 +174,9 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     TransmitModel& tm = m_radioModel.transmitModel();
     const auto follow = [this] {
         TransmitModel& model = m_radioModel.transmitModel();
-        const bool on = model.isMox() || model.isTransmitting();
+        // Build 1137: the radio's published transmit edge too -- it has a
+        // signal and drops with the unkey (as the FTX waterfall, build 1060).
+        const bool on = model.isMox() || model.isTransmitting() || m_radioModel.isRadioTransmitting();
         if (!on)
             m_rttyKeyerTx = false;
         if (auto* k = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data()))
@@ -182,6 +184,7 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     };
     connect(&tm, &TransmitModel::moxChanged, keyer, [follow](bool) { follow(); });
     connect(&tm, &TransmitModel::transmittingChanged, keyer, [follow](bool) { follow(); });
+    connect(&m_radioModel, &RadioModel::radioTransmittingChanged, keyer, [follow](bool) { follow(); });   // build 1137
     // Build 1112: OUR ERROR (1109) -- this ran updateKeyerAvailability(),
     // and the first call comes while the main window is still being built
     // (the first panadapter routes the RTTY decoder before the status-bar
@@ -209,13 +212,34 @@ void MainWindow::rttyKeyerPtt(bool on)
 {
     TransmitModel& tm = m_radioModel.transmitModel();
     if (!on) {
-        if (tm.isMox() || tm.isTransmitting() || m_rttyKeyerTx)
+        // Build 1137: the radio's transmit edge counts too (see follow above).
+        const bool keyed = tm.isMox() || tm.isTransmitting() || m_radioModel.isRadioTransmitting();
+        qInfo() << "MainWindow: RTTY keyer unkey -- mox" << tm.isMox() << "transmitting" << tm.isTransmitting()
+                << "radio TX" << m_radioModel.isRadioTransmitting() << "keyer's own" << m_rttyKeyerTx;
+        if (keyed || m_rttyKeyerTx)
             m_radioModel.setTransmit(false, TransmitModel::PttSource::Dax);
         m_rttyKeyerTx = false;
         return;
     }
-    if (tm.isMox() || tm.isTransmitting())
-        return;   // on the air already: the buffer goes out with it
+    const bool modelOn = tm.isMox() || tm.isTransmitting();
+    if (m_radioModel.isRadioTransmitting() || (modelOn && m_rttyKeyerTx)) {
+        // On the air already: the buffer goes out with it. Build 1137: past
+        // an RX point too (the generator was holding mark).
+        qInfo() << "MainWindow: RTTY keyer: on the air already -- the text goes out in this over"
+                << (RttyTx::instance().holding() ? "(after the RX point)" : "");
+        RttyTx::instance().resume();
+        return;
+    }
+    if (modelOn) {
+        // Build 1137: the model still says "on" while the radio does not
+        // transmit and the keyer did not key: a state left from the last
+        // over (set without a signal) -- released first, or the key below
+        // would change nothing.
+        qInfo() << "MainWindow: RTTY keyer: the transmit model still on (mox" << tm.isMox()
+                << "transmitting" << tm.isTransmitting() << ") with no radio TX -- released first";
+        m_radioModel.setTransmit(false, TransmitModel::PttSource::Dax);
+    }
+    qInfo() << "MainWindow: RTTY keyer key";
     QString why;
     const SliceModel* tx = m_radioModel.txSlice();
     if (!m_radioModel.isConnected())
@@ -232,8 +256,8 @@ void MainWindow::rttyKeyerPtt(bool on)
     m_radioModel.setTransmit(true, TransmitModel::PttSource::Dax);
     QTimer::singleShot(400, this, [this] {
         TransmitModel& model = m_radioModel.transmitModel();
-        if (!m_rttyKeyerTx || model.isMox() || model.isTransmitting())
-            return;
+        if (!m_rttyKeyerTx || model.isMox() || model.isTransmitting() || m_radioModel.isRadioTransmitting())
+            return;   // (build 1137: the radio's transmit edge counts too)
         m_rttyKeyerTx = false;
         qInfo() << "MainWindow: RTTY transmit refused by the transmitter";
         statusBar()->showMessage(tr("RTTY transmit refused (the band, the transmit limits, an interlock?)"), 5000);

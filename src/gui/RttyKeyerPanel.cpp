@@ -183,9 +183,21 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
             m_rxPending = false;
             // The last character is out of the generator; give the modulator
             // and the radio's queue time to send it before the unkey.
+            // Build 1137 (a user, 25.12: "a macro is sent once only; another
+            // needs the transceiver disconnected and connected again"): the
+            // unkey no longer waits for m_transmitting -- when this window
+            // had not seen the key (the transmit model's state set without a
+            // signal), the transmitter stayed keyed on mark and every later
+            // text queued behind the RX point. Text typed or a macro pressed
+            // since the RX point: the over goes on with it instead.
             QTimer::singleShot(250, this, [this] {
-                if (m_transmitting)
-                    emit txRequested(false);
+                RttyTx& tx = RttyTx::instance();
+                if (tx.pending()) {
+                    qInfo() << "RTTY keyer: text queued after the RX point -- the over goes on";
+                    tx.resume();
+                    return;
+                }
+                emit txRequested(false);
             });
         }
     });
