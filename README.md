@@ -87,6 +87,22 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1142
+
+Full notes: [docs/release-notes-build-1142.md](docs/release-notes-build-1142.md).
+
+- **FT8 / FT4 / WSPR:** the multi-threaded FT8 decoder (MTD) of WSJT-X 3.0 on Windows (new
+  `libftx` 1.30, copy it with the program); the WSJT-X UDP protocol for loggers (JTAlert, Log4OM,
+  GridTracker, ...), requests accepted on demand; a station map below the mode's waterfall, also
+  in JS8 (click for the card, double-click to call).
+- **RTTY:** macros can be sent again and again; the first transmission after start-up no longer
+  goes out from the microphone; RTTY spots tune to RTTY and put the call into the Call field; a
+  tuning scope (spectrum with mark / space markers, XY); DeepRTTY delay 0.5 / 1 / 4 s.
+- **SWR protection:** half-second windows, the first 0.5 s of RF ignored, never below the power
+  threshold; released on a band, antenna or mode change; "HIGH SWR" on the panadapter.
+- **Panadapter:** the bubble on the S-meter's scale; the marker's level holds its peak. No more
+  windows flashing at start-up.
+
 ## Build 1123
 
 Full notes: [docs/release-notes-build-1123.md](docs/release-notes-build-1123.md).
@@ -115,25 +131,7 @@ Full notes: [docs/release-notes-build-1120.md](docs/release-notes-build-1120.md)
   each receiver with its own (NR2 / NNR / DFNR), the common audio's (NR4 / MNR / RN2 / BNR) only
   when no receiver has one; the METHOD line says whose method runs.
 
-## Build 1103
-
-Full notes: [docs/release-notes-build-1103.md](docs/release-notes-build-1103.md).
-
-- **PureSignal:** the correction is no longer dropped by failed calculations (a simpler curve
-  over the samples there are); it settles in seconds after a drive change; no spike at small
-  amplitudes; correction up to 3.0; the feedback attenuator follows the drive by a learnt slope,
-  kept per band; switching PureSignal off really removes the correction.
-- **Transmit:** TUNE with Two Tone works with the computer's microphone; TCI digital modes no
-  longer follow the microphone sliders; SSB power no longer low at start; microphone bias sent
-  at every connect.
-- **Connecting:** a copy claims its radio before connecting and keeps it on link loss; radios of
-  one board told apart by IP; look for a radio at a typed IP ("+"); Radio Setup → Network shows
-  the connection and the radios found.
-- **Windows:** HW Diag with ADC data line LEDs (Odyssey-3) and a height that follows its content;
-  Flex leftovers and GPS gone from Radio Setup; shortcut for the detached applet panel; the "+"
-  no longer cut; logo click → GitHub page; macOS disk image with an installer.
-
-Earlier notes: [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
