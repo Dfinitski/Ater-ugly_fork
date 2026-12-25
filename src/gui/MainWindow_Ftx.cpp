@@ -190,6 +190,30 @@ constexpr int kFtxFilterHiHz = 4000;
 constexpr double kFtxPanBandwidthMhz = 0.0384;
 }  // namespace
 
+// Build 1131: the map of the FTX view takes the stations of the window that is
+// on (FT8 / FT4 / WSPR or JS8).
+static void ftxWireMap(FtxView* view, FtPanel* ft, Js8Panel* js8, bool useJs8)
+{
+    if (!view || !view->map())
+        return;
+    FtxMapView::Source src;
+    src.js8 = useJs8;
+    if (useJs8 && js8) {
+        QPointer<Js8Panel> p(js8);
+        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
+        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
+        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
+        src.miles = [p]() { return p && p->milesShown(); };
+    } else if (ft) {
+        QPointer<FtPanel> p(ft);
+        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
+        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
+        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
+        src.miles = [p]() { return p && p->milesShown(); };
+    }
+    view->map()->setSource(src);
+}
+
 void MainWindow::activateFtx(int sliceId)
 {
     SliceModel* s = m_radioModel.slice(sliceId);
@@ -598,30 +622,6 @@ void MainWindow::ftxTxAborted(const QString& why)
 // panadapter; the other one is taken out (hidden, no parent). The JS8 one is
 // shown with the FTX window's settings: Waterfall on / off, the range, the
 // height.
-// Build 1131: the map of the FTX view takes the stations of the window that is
-// on (FT8 / FT4 / WSPR or JS8).
-static void ftxWireMap(FtxView* view, FtPanel* ft, Js8Panel* js8, bool useJs8)
-{
-    if (!view || !view->map())
-        return;
-    FtxMapView::Source src;
-    src.js8 = useJs8;
-    if (useJs8 && js8) {
-        QPointer<Js8Panel> p(js8);
-        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
-        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
-        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
-        src.miles = [p]() { return p && p->milesShown(); };
-    } else if (ft) {
-        QPointer<FtPanel> p(ft);
-        src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
-        src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
-        src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
-        src.miles = [p]() { return p && p->milesShown(); };
-    }
-    view->map()->setSource(src);
-}
-
 void MainWindow::ftxPlaceWaterfall()
 {
     auto* view = qobject_cast<FtxView*>(m_ftxView.data());

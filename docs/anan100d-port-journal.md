@@ -18952,6 +18952,10 @@ PTT по линии в CAT (сборка 1110) снимает оба огран�
 - `MapView` / `MapDisplayWidget`: добавлены `setMarkerDoubleClickEnabled()` и сигнал `markerDoubleClicked()`. Без включения двойной клик по-прежнему приближает карту, так что карта PSK Reporter не изменилась.
 - Clear в окне FTX очищает и карту (станции, принятые до нажатия, не показываются).
 
+### Сборка 1132 — исправление сборки 1131 (24.12)
+
+MSVC: `MainWindow_Ftx.cpp(423): error C3861: 'ftxWireMap': identifier not found`. Статическая функция `ftxWireMap` стояла после `MainWindow::activateFtx`, хотя та её уже вызывает. Определение перенесено выше `activateFtx`, код не менялся.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
