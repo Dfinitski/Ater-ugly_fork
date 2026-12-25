@@ -3730,6 +3730,28 @@ void Hl2Backend::fdvTick()
             pushTxCompressor();   // build 343: off for the modem signal, back on leaving
         }
     }
+    // ANAN fork build 1138 (a user's log, 20.12, build 1123: the first
+    // connection after the start transmitted the MICROPHONE on an RTTY macro
+    // -- passband 390..2500, no "RTTY keyer waveform" -- and the next
+    // connections the keyer's signal): the transmit chain is built at the
+    // connection from the transmitting receiver's mode while that receiver
+    // has not had the restored mode yet, and the restore that follows does not
+    // pass through setSliceMode's push. Followed here: the transmitting
+    // receiver in RTTY and the transmit chain not (or the reverse) -- the
+    // mode, the passband, the arming, the carrier pushed once (not while
+    // keyed).
+    if (m_txDsp && !m_keyed) {
+        if (const Receiver* txRx = rx(m_txDdc)) {
+            const bool rtty = txRx->mode.compare(QLatin1String("RTTY"), Qt::CaseInsensitive) == 0;
+            if (rtty != m_rttyTxIo.load(std::memory_order_relaxed)) {
+                qCInfo(lcHl2) << "ANAN: the transmitting receiver is in" << txRx->mode
+                              << "and the transmit chain was not set for it -- set now";
+                QMetaObject::invokeMethod(m_txDsp, "setMode", Qt::QueuedConnection,
+                    Q_ARG(WdspChannel::Mode, modeFromString(txRx->mode)));
+                pushTxPassband(txRx->mode);
+            }
+        }
+    }
     if (!m_fdv)
         return;
     if (st.sliceId < 0) {

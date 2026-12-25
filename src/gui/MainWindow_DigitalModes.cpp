@@ -185,6 +185,18 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     connect(&tm, &TransmitModel::moxChanged, keyer, [follow](bool) { follow(); });
     connect(&tm, &TransmitModel::transmittingChanged, keyer, [follow](bool) { follow(); });
     connect(&m_radioModel, &RadioModel::radioTransmittingChanged, keyer, [follow](bool) { follow(); });   // build 1137
+    // Build 1138 (the user's log, 20.12: after an over that ended at the RX
+    // point no later macro keyed -- no MOX ON at all, no refusal): the unkey
+    // signals come while TransmitModel::isMox() still holds the over's true
+    // (the backend's state, set later WITHOUT a signal), so this saw "on" at
+    // its last call and the keyboard kept m_transmitting -- runMacro() then
+    // never asks for the key. Looked at again four times a second.
+    {
+        auto* poll = new QTimer(keyer);
+        poll->setInterval(250);
+        connect(poll, &QTimer::timeout, keyer, [follow] { follow(); });
+        poll->start();
+    }
     // Build 1112: OUR ERROR (1109) -- this ran updateKeyerAvailability(),
     // and the first call comes while the main window is still being built
     // (the first panadapter routes the RTTY decoder before the status-bar
