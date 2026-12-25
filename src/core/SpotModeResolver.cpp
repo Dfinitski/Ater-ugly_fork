@@ -91,4 +91,31 @@ QString resolveSpotRadioMode(const QString& explicitMode,
     return mapSpotModeToRadioMode(spotMode, rxFreqMhz);
 }
 
+QString resolveSpotRadioModeFor(const QString& explicitMode,
+                                const QString& comment,
+                                double rxFreqMhz,
+                                const QStringList& offeredModes,
+                                const QString& currentMode)
+{
+    QString spotMode = explicitMode.toUpper().trimmed();
+    if (spotMode.isEmpty())
+        spotMode = extractSpotModeFromComment(comment);
+    bool guessed = false;
+    if (spotMode.isEmpty()) {
+        spotMode = inferSpotModeFromBand(rxFreqMhz);
+        guessed = true;
+    }
+    if (spotMode.isEmpty())
+        return {};
+    if (spotMode == QLatin1String("RTTY") && offeredModes.contains(QStringLiteral("RTTY"), Qt::CaseInsensitive))
+        return QStringLiteral("RTTY");
+    const QString mapped = mapSpotModeToRadioMode(spotMode, rxFreqMhz);
+    const QString cur = currentMode.toUpper();
+    const bool curData = cur == QLatin1String("RTTY") || cur == QLatin1String("DIGU") || cur == QLatin1String("DIGL");
+    const bool toData = mapped == QLatin1String("DIGU") || mapped == QLatin1String("DIGL");
+    if (guessed && curData && toData)
+        return {};
+    return mapped;
+}
+
 } // namespace AetherSDR::SpotModeResolver

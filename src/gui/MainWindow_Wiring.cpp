@@ -6353,8 +6353,9 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
             return;
         }
 #endif
-        const QString radioMode = SpotModeResolver::resolveSpotRadioMode(
-            it->mode, it->comment, it->rxFreqMhz);
+        // ANAN fork build 1139: RTTY spots to RTTY, a data mode kept on a guess.
+        const QString radioMode = SpotModeResolver::resolveSpotRadioModeFor(
+            it->mode, it->comment, it->rxFreqMhz, s->modeList(), s->mode());
         if (!radioMode.isEmpty() && radioMode != s->mode())
             s->setMode(radioMode);
     });

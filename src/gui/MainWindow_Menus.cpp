@@ -1010,8 +1010,9 @@ void MainWindow::buildMenuBar()
             // spot clicks already do, gated by SpotAutoSwitchMode.
             if (AppSettings::instance().value("SpotAutoSwitchMode", "True").toString() != "True")
                 return;
-            const QString radioMode = SpotModeResolver::resolveSpotRadioMode(
-                spotMode, comment, freqMhz);
+            // ANAN fork build 1139: RTTY spots to RTTY, a data mode kept on a guess.
+            const QString radioMode = SpotModeResolver::resolveSpotRadioModeFor(
+                spotMode, comment, freqMhz, sl->modeList(), sl->mode());
             if (!radioMode.isEmpty() && radioMode != sl->mode())
                 sl->setMode(radioMode);
         });
