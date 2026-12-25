@@ -3593,6 +3593,9 @@ MainWindow::MainWindow(QWidget* parent)
 
 MainWindow::~MainWindow()
 {
+    // ANAN fork build 1141: the RTTY tuning scope reads m_rttyDecoder -- gone
+    // before the member is (the children go only in ~QWidget, after it).
+    delete m_rttyScope.data();
 #ifdef HAVE_CW_RX_BACKENDS
     m_cwDecoder.stop();
 #endif

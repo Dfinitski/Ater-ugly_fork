@@ -54,6 +54,8 @@ public:
 signals:
     // Transmit on / off asked for (TX, Pause, a macro, RX / \ reached, Esc).
     void txRequested(bool on);
+    // ANAN fork build 1141: the Scope button -- the tuning scope window.
+    void scopeRequested();
 
 protected:
     bool eventFilter(QObject* obj, QEvent* event) override;

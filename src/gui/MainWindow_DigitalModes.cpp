@@ -36,6 +36,7 @@
 #include "core/RttyTx.h"           // build 1109
 #include "core/BundledModels.h"    // build 1116
 #include "RttyKeyerPanel.h"        // build 1109
+#include "RttyScopeWindow.h"       // build 1141
 #include <QRegularExpression>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -171,6 +172,7 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     m_rttyKeyer = keyer;
     keyer->attachShortcuts(this);
     connect(keyer, &RttyKeyerPanel::txRequested, this, [this](bool on) { rttyKeyerPtt(on); });
+    connect(keyer, &RttyKeyerPanel::scopeRequested, this, [this] { showRttyScope(); });   // build 1141
     TransmitModel& tm = m_radioModel.transmitModel();
     const auto follow = [this] {
         TransmitModel& model = m_radioModel.transmitModel();
@@ -209,6 +211,17 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
         keyer->setShortcutsEnabled(tx && tx->mode() == QLatin1String("RTTY") && m_radioModel.isConnected());
     }
     return keyer;
+}
+
+void MainWindow::showRttyScope()
+{
+    // Build 1141: one window, made on the first request (a tool window of the
+    // main window: no parentless widget at the start), shown and raised.
+    if (!m_rttyScope)
+        m_rttyScope = new RttyScopeWindow(&m_rttyDecoder, this);
+    m_rttyScope->show();
+    m_rttyScope->raise();
+    m_rttyScope->activateWindow();
 }
 
 void MainWindow::rttyKeyerSetCall(const QString& callsign)

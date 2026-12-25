@@ -159,6 +159,13 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
     updateMacroButtons();
 
     bar->addStretch(1);
+    // ANAN fork build 1141: the tuning scope (spectrum + XY) in a window.
+    auto* scopeBtn = new QPushButton(QStringLiteral("Scope"));
+    scopeBtn->setObjectName(QStringLiteral("rttyScopeButton"));
+    scopeBtn->setToolTip(QStringLiteral("The tuning scope: the spectrum with the mark and space markers, and the XY scope"));
+    ButtonStyles::apply(scopeBtn, "pan.decoder");
+    connect(scopeBtn, &QPushButton::clicked, this, [this] { emit scopeRequested(); });
+    bar->addWidget(scopeBtn);
     m_setupBtn = new QPushButton(QStringLiteral("Macros…"));
     m_setupBtn->setToolTip(QStringLiteral("Edit the F1..F12 macros and my call"));
     ButtonStyles::apply(m_setupBtn, "pan.decoder");

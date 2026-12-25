@@ -11,6 +11,7 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 namespace AetherSDR {
 
@@ -49,6 +50,15 @@ public:
     void setDeepEngine(std::shared_ptr<DeepRttyEngine> engine);
     void setDeepWanted(bool on) { m_deepWanted.store(on); }
     bool deepActive() const { return m_deepActive.load(); }
+
+    // ANAN fork build 1141: the tuning scope (RttyScopeWindow) -- while it is
+    // wanted the worker keeps the last kScopeSamples of the audio it decodes
+    // and of its mark and space filters' outputs (24 kHz). scopeSnapshot()
+    // copies the newest n of each (false: none yet). Any thread.
+    static constexpr int kScopeSamples = 8192;
+    void setScopeWanted(bool on) { m_scopeWanted.store(on); }
+    bool scopeSnapshot(int n, std::vector<float>& audio, std::vector<float>& mark,
+                       std::vector<float>& space) const;
 
 public slots:
     void feedAudio(const QByteArray& pcm24kStereoFloat);
@@ -109,6 +119,13 @@ private:
     std::shared_ptr<DeepRttyEngine> m_deepEngine;
     std::atomic<bool> m_deepWanted{false};
     std::atomic<bool> m_deepActive{false};
+
+    // Build 1141: the scope's rings (m_scopeMutex), written by the worker.
+    std::atomic<bool> m_scopeWanted{false};
+    mutable std::mutex m_scopeMutex;
+    std::vector<float> m_scopeAudio, m_scopeMark, m_scopeSpace;
+    int m_scopePos = 0;      // the next write
+    int m_scopeFill = 0;     // samples held (up to kScopeSamples)
 
     // Filter state (worker thread only — no atomic needed)
     BiquadCoeffs m_markCoeffs;

@@ -335,6 +335,26 @@ char RttyDecoder::baudotToAscii(int code, bool figs)
 
 // ── Decode loop (worker thread) ───────────────────────────────────────────────
 
+bool RttyDecoder::scopeSnapshot(int n, std::vector<float>& audio, std::vector<float>& mark,
+                                std::vector<float>& space) const
+{
+    std::lock_guard<std::mutex> lock(m_scopeMutex);
+    n = std::min(n, m_scopeFill);
+    if (n <= 0 || m_scopeAudio.empty())
+        return false;
+    audio.resize(n);
+    mark.resize(n);
+    space.resize(n);
+    int p = (m_scopePos - n + kScopeSamples) % kScopeSamples;
+    for (int k = 0; k < n; ++k) {
+        audio[k] = m_scopeAudio[p];
+        mark[k] = m_scopeMark[p];
+        space[k] = m_scopeSpace[p];
+        p = (p + 1) % kScopeSamples;
+    }
+    return true;
+}
+
 void RttyDecoder::decodeLoop()
 {
     constexpr int kChunkSamples = 240;  // 10 ms at 24 kHz
@@ -490,6 +510,12 @@ void RttyDecoder::decodeLoop()
             }
         }
 
+        // Build 1141: the tuning scope's copy of this chunk (filled below).
+        const bool scope = m_scopeWanted.load(std::memory_order_relaxed);
+        float scopeMark[kChunkSamples];
+        float scopeSpace[kChunkSamples];
+        int scopeN = 0;
+
         for (int i = 0; i < kChunkSamples; ++i) {
             if (!current()) {
                 break;
@@ -499,6 +525,11 @@ void RttyDecoder::decodeLoop()
             // Bandpass + envelope
             const double markOut  = processBiquad(m_markCoeffs,  m_markState,  x);
             const double spaceOut = processBiquad(m_spaceCoeffs, m_spaceState, x);
+            if (scope) {
+                scopeMark[scopeN] = static_cast<float>(markOut);
+                scopeSpace[scopeN] = static_cast<float>(spaceOut);
+                ++scopeN;
+            }
             m_markEnv  += envAlpha * (std::abs(markOut)  - m_markEnv);
             m_spaceEnv += envAlpha * (std::abs(spaceOut) - m_spaceEnv);
 
@@ -562,6 +593,22 @@ void RttyDecoder::decodeLoop()
                     }
                 }
             }
+        }
+        if (scope && scopeN > 0) {
+            std::lock_guard<std::mutex> lock(m_scopeMutex);
+            if (static_cast<int>(m_scopeAudio.size()) != kScopeSamples) {
+                m_scopeAudio.assign(kScopeSamples, 0.0f);
+                m_scopeMark.assign(kScopeSamples, 0.0f);
+                m_scopeSpace.assign(kScopeSamples, 0.0f);
+                m_scopePos = m_scopeFill = 0;
+            }
+            for (int k = 0; k < scopeN; ++k) {
+                m_scopeAudio[m_scopePos] = samples[k];
+                m_scopeMark[m_scopePos] = scopeMark[k];
+                m_scopeSpace[m_scopePos] = scopeSpace[k];
+                m_scopePos = (m_scopePos + 1) % kScopeSamples;
+            }
+            m_scopeFill = std::min(kScopeSamples, m_scopeFill + scopeN);
         }
 
         // Emit stats ~2× per second
