@@ -30,6 +30,7 @@
 #include "FtTx.h"
 #include "FtNet.h"
 #include "FtxMapStation.h"
+#include "FtUdp.h"
 
 class QTableWidget;
 class QComboBox;
@@ -45,6 +46,7 @@ class QButtonGroup;
 class QGridLayout;
 class QVBoxLayout;
 class QSettings;
+class QTableWidgetItem;
 class PskReporter;
 #include "FtWaterfall.h"
 #include <QRegularExpressionValidator>
@@ -314,6 +316,47 @@ private:
     int  txLateMs() const { return curMode == FtUnit::WSPR ? 2000 : curMode == FtUnit::FT4 ? 1000 : 2000; }
     static QString rpt(int db);
     static QString strip(const QString &call) { QString c = call; return c.remove('<').remove('>'); }
+
+    // ---- AetherSDR, build 1135: the UDP protocol of WSJT-X (FtUdp.h, FtPanelUdp.cpp) ----
+    FtUdp *udp = nullptr;
+    QCheckBox *chbUdp = nullptr, *chbUdpAccept = nullptr;
+    QLineEdit *leUdpHost = nullptr;
+    QSpinBox *sbUdpPort = nullptr;
+    bool udpDecoding = false;           // Status "Decoding": from the end of a period to its decodes
+    QString udpGridSaved;               // my locator of the settings while a Location of the server is used
+    struct UdpDec
+    {
+        bool wspr = false;
+        QTime time;
+        int snr = 0;
+        double dt = 0;
+        quint32 df = 0;
+        QString mode, msg;
+        bool low = false;
+        quint64 freqHz = 0;
+        int drift = 0, dbm = 0;
+        QString call, grid;
+    };
+    QList<UdpDec> udpDecs;              // the band activity as sent (Replay)
+    struct UdpHl { QColor bg, fg; };
+    QHash<QString, UdpHl> udpHl;        // Highlight Callsign of all the periods (not "last only")
+    void buildUdpUi(QGridLayout *g, int row);
+    void loadUdpSettings(QSettings &st);
+    void saveUdpSettings(QSettings &st);
+    void udpApply();                    // the settings -> FtUdp (and the status)
+    void udpStatus(bool force = false);
+    void udpDecoded(qint64 periodStartMs, int mode, const FtUnit::Decode &d, int row);
+    void udpCleared();                  // Clear by hand: the server told
+    void udpQsoLogged();
+    void udpReply(QTime time, int snr, double dt, quint32 df, QString mode, QString message, bool low, quint8 mods);
+    void udpHighlight(const QString &call, const QColor &bg, const QColor &fg, bool lastOnly);
+    void udpHighlightCell(QTableWidgetItem *it, const QColor &bg, const QColor &fg);
+    void udpHighlightRow(int row);      // the highlights kept, on a new row
+    void udpLocation(const QString &loc);
+    void udpFreeText(const QString &text, bool send);
+    void udpConfigure(const QString &mode, quint32 rxDf, const QString &dxCall, const QString &dxGrid, bool generate);
+    static QString udpModeName(int mode);   // "FT8", "FT4", "WSPR"
+    static QString udpModeChar(int mode);   // the mode of a Decode: "~" FT8, "+" FT4 (as WSJT-X)
 
     static bool isCall(const QString &w);
     static bool isGrid4(const QString &w);

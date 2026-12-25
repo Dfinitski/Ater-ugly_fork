@@ -1427,6 +1427,8 @@ set(GUI_SOURCES
     src/ftx/FtUnit.cpp
     src/ftx/FtTx.cpp
     src/ftx/FtNet.cpp
+    src/ftx/FtUdp.cpp                        # ANAN fork build 1135: the WSJT-X UDP protocol (client)
+    src/ftx/FtPanelUdp.cpp                   # ANAN fork build 1135: the FTX window and that protocol
     src/ftx/PskReporter.cpp
     src/ftx/FtWaterfall.cpp
     src/ftx/FtPanel.cpp

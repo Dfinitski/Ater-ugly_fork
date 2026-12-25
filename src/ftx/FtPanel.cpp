@@ -301,7 +301,8 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
                          "(QRZ.com takes the QSOs with this key, not with the login and password)");
     g->addWidget(leQrzKey, 9, 3);
     lbPsk = new QLabel("PSK Reporter: off");
-    g->addWidget(lbPsk, 10, 0, 1, 4);
+    buildUdpUi(g, 10);                  // AetherSDR, build 1135: the WSJT-X UDP protocol
+    g->addWidget(lbPsk, 11, 0, 1, 4);
     g->setColumnStretch(1, 1);
     g->setColumnStretch(3, 1);
     v->addWidget(gbSet);
@@ -413,6 +414,7 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
         dtHist.clear();
         mapClearedAt = QDateTime::currentDateTimeUtc();   // AetherSDR, build 1131
         emit stationsChanged();
+        udpCleared();                                     // AetherSDR, build 1135
     });
 
     tick = new QTimer(this);
@@ -422,6 +424,13 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
         onDecoded(p, m, l, ms, false); }, Qt::QueuedConnection);
     connect(unit, &FtUnit::earlyDecoded, this, [this](qint64 p, int m, QVector<FtUnit::Decode> l, int ms) {
         onDecoded(p, m, l, ms, true); }, Qt::QueuedConnection);
+    // AetherSDR, build 1135: WSJT-X UDP Status "Decoding" -- a period ended, its decode begins
+    connect(unit, &FtUnit::periodStarted, this, [this](qint64, int m) {
+        if(!running || FtUnit::isJs8(m) || txOn)
+            return;
+        udpDecoding = true;
+        udpStatus();
+    }, Qt::QueuedConnection);
     // the waterfall: a strip at the bottom of the panorama of the main window (it takes it:
     // waterfall(), WdgGraph::setBottomWidget), shown while FTX is on and the button is on
     wf = new FtWaterfall(unit, 0);
@@ -543,6 +552,7 @@ void FtPanel::loadSettings()
     txFreq = st.value("TxFreq", 1500).toInt();
     pbSettings->setChecked(st.value("SettingsOpen", false).toBool());
     loadTxSettings(st);
+    loadUdpSettings(st);                // AetherSDR, build 1135
     st.remove("WaterfallGeometry");
     wfHeight = qBound(60, st.value("WaterfallHeight", 170 + kWfFt8PeriodPx).toInt(), 2000);
     // AetherSDR, build 428 (operator, 15.11: "the FTX waterfall one FT8 period higher, the same
@@ -605,7 +615,8 @@ void FtPanel::saveSettings()
         }
     }
     st.setValue("MyCall", leCall->text().trimmed().toUpper());
-    st.setValue("MyGrid", leGrid->text().trimmed());
+    // AetherSDR, build 1135: a Location of the WSJT-X UDP server is for the session only
+    st.setValue("MyGrid", udpGridSaved.isNull() ? leGrid->text().trimmed() : udpGridSaved);
     st.setValue("Antenna", leAnt->text().trimmed());
     st.setValue("Rig", leRig->text().trimmed());
     st.setValue("Depth", cbDepth->currentIndex());
@@ -626,6 +637,7 @@ void FtPanel::saveSettings()
     st.setValue("TxFreq", txFreq);
     st.setValue("SettingsOpen", pbSettings->isChecked());
     saveTxSettings(st);
+    saveUdpSettings(st);                // AetherSDR, build 1135
     st.setValue("WaterfallHeight", wfHeight);
     st.setValue("WaterfallFrom", sbWf0->value());
     st.setValue("WaterfallTo", sbWf1->value());
@@ -863,6 +875,7 @@ void FtPanel::start()
     lastAction = QDateTime::currentMSecsSinceEpoch();
     lbStat->setText(unit->error().isEmpty() ? QString("Waiting for the first period") : unit->error());
     modeUi();
+    udpApply();                         // AetherSDR, build 1135: the WSJT-X UDP server (Heartbeat, Status)
 }
 
 void FtPanel::stop()
@@ -879,6 +892,14 @@ void FtPanel::stop()
         wf->setRunning(false);
     psk->setEnabled(false);
     tick->stop();
+    // AetherSDR, build 1135: the WSJT-X UDP server told that the client goes (as WSJT-X closing)
+    udpCleared();
+    if(udp)
+    {
+        udp->closeDown();
+        udp->setServer(QString(), 0);
+    }
+    udpDecoding = false;
     saveSettings();
 }
 
@@ -896,6 +917,7 @@ void FtPanel::onTick()
         lv += unit->autoSearching() ? QString("  t %1 s?").arg(unit->autoOffsetMs() / 1000.0, 0, 'f', 1)
                                     : QString("  t %1%2 s").arg(unit->autoOffsetMs() >= 0 ? "+" : "").arg(unit->autoOffsetMs() / 1000.0, 0, 'f', 2);
     lbLevel->setText(lv);
+    udpStatus();                        // AetherSDR, build 1135: WSJT-X UDP Status, when it changed
 }
 
 // ---- decodes ---------------------------------------------------------------------------------------
@@ -965,6 +987,11 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
     if(!running || FtUnit::isJs8(mode))
         return;
     const QDateTime t = QDateTime::fromMSecsSinceEpoch(periodStartMs, Qt::UTC);
+    if(!early && (decodeMs < 0 || txPeriodsMs.contains(periodStartMs)) && udpDecoding)
+    {
+        udpDecoding = false;            // AetherSDR, build 1135: no decodes of this period
+        udpStatus();
+    }
     if(decodeMs < 0)
     {
         if(mode == FtUnit::WSPR)
@@ -1167,6 +1194,7 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
                 it->setData(Qt::UserRole + 1, call);            // AetherSDR, build 1131: called from the map
             twAct->setItem(r, c, it);
         }
+        udpDecoded(periodStartMs, mode, d, r);                  // AetherSDR, build 1135: WSJT-X UDP
         if(!call.isEmpty())
         {
             addStation(call, grid, d.snr, cq, t, bandNow, d.msg, qRound(d.freq), toMe, fin);
@@ -1197,6 +1225,11 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
         lbDt->setStyleSheet(fabs(avg) > lim ? "color: #FF8080;" : "color: #90E090;");
     }
     emit stationsChanged();     // AetherSDR, build 1131: the map
+    if(!early)
+    {
+        udpDecoding = false;    // AetherSDR, build 1135: the decodes of the period are all in
+        udpStatus();
+    }
 }
 
 void FtPanel::addStation(const QString &call, const QString &grid, int snr, bool cq, const QDateTime &t,

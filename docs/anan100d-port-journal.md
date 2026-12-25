@@ -18991,6 +18991,33 @@ MSVC: `MainWindow_Ftx.cpp(423): error C3861: 'ftxWireMap': identifier not found`
 - Код не менялся; README third_party дополнен.
 - Библиотека 1.30 требует стека из сборки 1133. С exe старше 1133 её использовать нельзя.
 
+### Сборка 1135 — протокол UDP WSJT-X в окне FTX (25.12)
+
+Оператор: «нам достаточно одного протокола WSJT-X, давай его в полном объёме реализуем». Через этот протокол WSJT-X, JTDX и MSHV передают данные логгерам и их спутникам (JTAlert, Log4OM, GridTracker, DXKeeper) и принимают от них команды. Сделано по исходникам WSJT-X 3.0: `Network/NetworkMessage.hpp`, `MessageClient.cpp`, `widgets/mainwindow.cpp`.
+
+- **`src/ftx/FtUdp.*`** — клиентская сторона протокола.
+  - Формат: заголовок `0xadbccbda`, номер схемы, тип и Id, дальше поля через QDataStream (Qt_5_2 / Qt_5_4, float передаётся как double, utf8 — как QByteArray).
+  - Схема 2 до ответа сервера, затем берётся схема сервера (не выше 3).
+  - Heartbeat каждые 15 с и сразу при включении. Повторы подряд не отправляются (как в MessageClient).
+  - Наружу: Heartbeat (0), Status (1, только при изменении), Decode (2), Clear (3), QSO Logged (5), Close (6), WSPR Decode (10), Logged ADIF (12).
+  - Внутрь, только при включённом «Accept UDP requests»: Clear (3), Reply (4), Close (6), Replay (7), Halt Tx (8), Free Text (9), Location (11), Highlight Callsign (13), Switch Configuration (14), Configure (15), Annotation Info (16). Пропавшие поля в конце сообщения принимаются как значения по умолчанию, неизвестные типы игнорируются.
+- **`src/ftx/FtPanelUdp.cpp`** — что делает с этим окно FTX (FT8 / FT4 / WSPR).
+  - Status: частота, мода, DX, рапорт, Enable TX, передача, «Decoding» (от начала периода до прихода всех декодов), Rx/Tx DF, мои позывной и локатор, локатор DX, текущее сообщение TX. Проверка изменений идёт по таймеру окна, 5 раз в секунду.
+  - Decode: на каждый показанный декод; время hhmmss, мода «~» (FT8) или «+» (FT4), «low confidence» — AP с «?». WSPR Decode: позывной, локатор, dBm, дрейф, частота.
+  - Clear: по кнопке Clear и при выключении FTX, после него Close.
+  - QSO Logged и Logged ADIF: при записи QSO в журнал.
+  - Reply: ищется строка Band activity с теми же временем, dB, DT, Hz и сообщением (AP-метка в конце убирается, как в replyToCQ), дальше `callStation` — как двойной клик.
+  - Halt Tx: «auto only» снимает Enable TX, иначе Halt.
+  - Free Text: Tx5, по правилам WSJT-X (текст и Send, только текст, только Send, ничего).
+  - Location: мой локатор на сеанс, в настройки сохраняется прежний.
+  - Highlight Callsign: цвета ячейки сообщения. Постоянные подсветки применяются и к новым строкам, «last only» действует только на последний период, CLEARALL! очищает список; если оба цвета невалидны, возвращаются исходные цвета строки.
+  - Replay: повтор всех декодов (до 1500) с New = false, затем Status.
+  - Configure: мода, Rx DF, DX-позывной и локатор, генерация сообщений.
+  - Close: выключение FTX.
+  - Switch Configuration и Annotation Info: в журнал (конфигураций и режима Fox здесь нет).
+- **Настройки** (строка «WSJT-X UDP»): адрес (127.0.0.1), порт (2237), «Accept UDP requests». Ключи Options.ini: `UdpOn` (вкл.), `UdpHost`, `UdpPort`, `UdpAccept` (выкл., как в WSJT-X). Id клиента — «AetherSDR», версия программы и «build N».
+- Окно JS8 этот протокол пока не использует.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
