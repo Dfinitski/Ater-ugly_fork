@@ -6336,6 +6336,11 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
             m_radioModel.requestSpot(request, m_radioModel.panadapter(applet->panId()));
         }
 
+        // ANAN fork build 1140 (a user, 25.12: "a callsign picked in the
+        // Cluster or on the panadapter should go into the Call field by the
+        // macros"): the RTTY keyboard's Call field.
+        rttyKeyerSetCall(it->callsign);
+
         // Auto-switch mode from spot metadata (#424). Default flipped to True
         // in #1846 since spots now ship with trigger_action=none — the radio
         // no longer changes mode on click, so auto-mode is the only path.
@@ -6359,6 +6364,9 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
         if (!radioMode.isEmpty() && radioMode != s->mode())
             s->setMode(radioMode);
     });
+
+    connect(sw, &SpectrumWidget::spotCallPicked, this,
+            [this](const QString& call) { rttyKeyerSetCall(call); });   // ANAN fork build 1140
 
     // ── Manual spot add/remove (#36)
     connect(sw, &SpectrumWidget::spotAddRequested, this,

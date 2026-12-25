@@ -1126,6 +1126,9 @@ signals:
     void sliceDragActiveChanged(bool active);
     void sliceDragCancelled();
     void spotTriggered(int spotIndex);
+    // ANAN fork build 1140: "Tune to CALL" of a spot's menu -- its callsign
+    // (the RTTY keyboard's Call field).
+    void spotCallPicked(const QString& callsign);
     // Emitted when the user changes both center and bandwidth as one explicit
     // pan/zoom operation and the radio should apply them coherently. Splitting
     // those into separate commands was a known source of waterfall edge loss

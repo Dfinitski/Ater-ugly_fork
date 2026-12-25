@@ -211,6 +211,19 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     return keyer;
 }
 
+void MainWindow::rttyKeyerSetCall(const QString& callsign)
+{
+    // The call alone: a spot's text may carry more ("K1ABC/P de ...").
+    QString call = callsign.trimmed().toUpper();
+    const int sp = call.indexOf(QLatin1Char(' '));
+    if (sp > 0)
+        call = call.left(sp);
+    if (call.isEmpty())
+        return;
+    if (auto* k = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data()))
+        k->setCall(call);
+}
+
 void MainWindow::syncRttyTxParams()
 {
     if (!m_rttyDecoderApplet)

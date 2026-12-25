@@ -134,6 +134,7 @@ signals:
 #endif
     void wsjtxSpotFiltered(const DxSpot& spot);  // WSJT-X spot after filter+color
     void tuneRequested(double freqMhz, const QString& spotMode, const QString& comment);
+    void callsignPicked(const QString& callsign);   // ANAN fork build 1140: the spot double-clicked
     void settingsChanged();
     void spotsClearedAll();
     // Display tab → MainWindow: mirror state of the View-menu Signal History

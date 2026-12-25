@@ -1016,6 +1016,8 @@ void MainWindow::buildMenuBar()
             if (!radioMode.isEmpty() && radioMode != sl->mode())
                 sl->setMode(radioMode);
         });
+        connect(dlg, &DxClusterDialog::callsignPicked, this,
+                [this](const QString& call) { rttyKeyerSetCall(call); });   // ANAN fork build 1140
         connect(dlg, &QDialog::finished, this, refreshSpots);  // refresh on close
     });
     auto* multiFlexAction = settingsMenu->addAction("multiFLEX...");

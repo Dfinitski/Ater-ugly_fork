@@ -12437,7 +12437,12 @@ void SpectrumWidget::mousePressEvent(QMouseEvent* ev)
         if (hit.menu != SpotLabelPolicy::Menu::General) {
             SpotLabelPolicy::SpotLabelActions actions;
             actions.applyMemory = [this](int id) { emit spotTriggered(id); };
-            actions.tune = [this](double mhz) { emit frequencyClicked(mhz); };
+            const QString pickedCall = hit.callsign;   // ANAN fork build 1140
+            actions.tune = [this, pickedCall](double mhz) {
+                emit frequencyClicked(mhz);
+                if (!pickedCall.isEmpty())
+                    emit spotCallPicked(pickedCall);
+            };
             actions.copyCallsign = [](const QString& call) {
                 QApplication::clipboard()->setText(call);
             };

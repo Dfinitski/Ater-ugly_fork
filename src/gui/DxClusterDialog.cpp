@@ -2611,6 +2611,8 @@ void DxClusterDialog::buildSpotListTab(QTabWidget* tabs)
         emit tuneRequested(spot->freqMhz,
                            SpotTableModel::extractMode(spot->comment),
                            spot->comment);
+        if (!spot->dxCall.isEmpty())
+            emit callsignPicked(spot->dxCall);   // ANAN fork build 1140
     });
 
     layout->addWidget(m_spotTable, 1);

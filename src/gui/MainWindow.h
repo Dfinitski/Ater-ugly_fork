@@ -903,6 +903,8 @@ private:
     void ensureDeepRtty();
     RttyKeyerPanel* ensureRttyKeyer();      // build 1109
     void rttyKeyerPtt(bool on);             // build 1109
+    // ANAN fork build 1140: a spot's callsign into the RTTY keyboard's Call field.
+    void rttyKeyerSetCall(const QString& callsign);
     void syncRttyTxParams();                // build 1109: the pane's speed / shift / REV to RttyTx
     QString deepRttyStatusText() const;
     // The RTTY pane's ✕: persist "operator does not want this window" and
