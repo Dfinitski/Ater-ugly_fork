@@ -22,7 +22,9 @@ Version 1.30 (build 1133): the decoders of WSJT-X 3.0.2 and its multithreaded FT
 decoder (MTD, lib/ft8var, OpenMP): ftx_decode_mtd, ftx_mtd_threads,
 ftx_set_data_dir (ftx_api.h). The program uses them when the library has them
 (FTX window: "MTD FT8", threads auto or 1..12) and keeps the standard decoder
-with an older library (1.21: linux64 / macos-arm64 until they are rebuilt).
+with an older library (1.21: linux64 / macos-arm64 until they are rebuilt). win64/libftx.dll is 1.30
+(build 1134: 8 050 688 bytes, OpenMP linked in statically -- it imports only
+KERNEL32 and msvcrt).
 ALLCALL7.TXT  The callsign data base of the MTD (WSJT-X, from JTDX), copied next
               to the executable (macOS: Contents/Resources, with cty.dat).
 The stack: libftx 1.30 keeps the local arrays of all its decoders on the stack

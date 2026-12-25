@@ -18980,6 +18980,17 @@ MSVC: `MainWindow_Ftx.cpp(423): error C3861: 'ftxWireMap': identifier not found`
   - macos-app.yml: ALLCALL7.TXT кладётся в `Contents/Resources` и проверяется.
 - Сама `libftx.dll` 1.30 в эту сборку не вошла: её нет в репозитории исходной программы, там лежит прежняя 1.21 (sha1 493cb910…, совпадает с нашей). Linux `.so` и macOS `.dylib` пока остаются 1.21, копия `tools/micronsdr-modules/FT_src` не обновлялась.
 
+### Сборка 1134 — libftx.dll 1.30 для Windows (25.12)
+
+Оператор собрал новую библиотеку: `MicronSDR_64\win64\libftx.dll` (24.12, 23:09), совпадает с собранной из FT_src. Она положена в `third_party/libftx/win64/libftx.dll` вместо 1.21.
+
+- Размер 8 050 688 байт, sha1 990f7efe…
+- Экспорты: `ftx_decode`, `ftx_decode_mtd`, `ftx_encode`, `ftx_mtd_threads`, `ftx_set_data_dir`, `ftx_version`, `wspr_decode`, `wspr_encode`.
+- Импортирует только KERNEL32 и msvcrt: libgomp и рантайм gfortran собраны внутрь, отдельных DLL не нужно.
+- `ALLCALL7.TXT` из той же папки совпадает с файлом сборки 1133.
+- Код не менялся; README third_party дополнен.
+- Библиотека 1.30 требует стека из сборки 1133. С exe старше 1133 её использовать нельзя.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
