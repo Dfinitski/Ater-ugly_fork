@@ -19018,6 +19018,10 @@ MSVC: `MainWindow_Ftx.cpp(423): error C3861: 'ftxWireMap': identifier not found`
 - **Настройки** (строка «WSJT-X UDP»): адрес (127.0.0.1), порт (2237), «Accept UDP requests». Ключи Options.ini: `UdpOn` (вкл.), `UdpHost`, `UdpPort`, `UdpAccept` (выкл., как в WSJT-X). Id клиента — «AetherSDR», версия программы и «build N».
 - Окно JS8 этот протокол пока не использует.
 
+### Сборка 1136 — исправление сборки 1135 (25.12)
+
+MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression instead of a type`. Внутри методов `FtUdp` имя `Status` означает вложенную структуру `FtUdp::Status`, а не значение перечисления типов сообщений из безымянного пространства имён. Поэтому значения перечисления переименованы с префиксом `Mt` (`MtHeartbeat` … `MtAnnotationInfo`), числа те же. Логика не менялась.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

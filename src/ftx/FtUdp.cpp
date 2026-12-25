@@ -13,10 +13,11 @@ const quint32 kMagic = 0xadbccbdau;
 const quint32 kMaxSchema = 3;           // Qt_5_4 (NetworkMessage::Builder::schema_number)
 const int kPulseSec = 15;               // NetworkMessage::pulse
 
+// (prefixed: Status, Decode, ... are also names of this class's members)
 enum Type : quint32 {
-    Heartbeat = 0, Status = 1, Decode = 2, Clear = 3, Reply = 4, QSOLogged = 5, Close = 6, Replay = 7,
-    HaltTx = 8, FreeText = 9, WSPRDecode = 10, Location = 11, LoggedADIF = 12, HighlightCallsign = 13,
-    SwitchConfiguration = 14, Configure = 15, AnnotationInfo = 16
+    MtHeartbeat = 0, MtStatus = 1, MtDecode = 2, MtClear = 3, MtReply = 4, MtQSOLogged = 5, MtClose = 6,
+    MtReplay = 7, MtHaltTx = 8, MtFreeText = 9, MtWSPRDecode = 10, MtLocation = 11, MtLoggedADIF = 12,
+    MtHighlightCallsign = 13, MtSwitchConfiguration = 14, MtConfigure = 15, MtAnnotationInfo = 16
 };
 
 QDataStream::Version qtVersion(quint32 schema)
@@ -120,7 +121,7 @@ void FtUdp::heartbeat()
 {
     if(!isOn())
         return;
-    Out o(schema, Heartbeat, id);
+    Out o(schema, MtHeartbeat, id);
     o.s << kMaxSchema << version.toUtf8() << revision.toUtf8();
     send(o.buf, true);
 }
@@ -129,7 +130,7 @@ void FtUdp::closeDown()
 {
     if(!isOn())
         return;
-    Out o(schema, Close, id);
+    Out o(schema, MtClose, id);
     send(o.buf, true);
     lastStatus.clear();
 }
@@ -138,7 +139,7 @@ void FtUdp::status(const Status &st, bool force)
 {
     if(!isOn())
         return;
-    Out o(schema, Status, id);
+    Out o(schema, MtStatus, id);
     o.s << st.dialHz << st.mode.toUtf8() << st.dxCall.toUtf8() << st.report.toUtf8() << st.txMode.toUtf8()
         << st.txEnabled << st.transmitting << st.decoding << st.rxDf << st.txDf << st.deCall.toUtf8()
         << st.deGrid.toUtf8() << st.dxGrid.toUtf8() << st.txWatchdog << st.subMode.toUtf8()
@@ -155,7 +156,7 @@ void FtUdp::decode(bool isNew, const QTime &time, qint32 snr, double dt, quint32
 {
     if(!isOn())
         return;
-    Out o(schema, Decode, id);
+    Out o(schema, MtDecode, id);
     o.s << isNew << time << snr << dt << df << mode.toUtf8() << message.toUtf8() << lowConfidence << offAir;
     send(o.buf, !isNew);                // (a replay may repeat)
 }
@@ -165,7 +166,7 @@ void FtUdp::wsprDecode(bool isNew, const QTime &time, qint32 snr, double dt, qui
 {
     if(!isOn())
         return;
-    Out o(schema, WSPRDecode, id);
+    Out o(schema, MtWSPRDecode, id);
     o.s << isNew << time << snr << dt << freqHz << drift << call.toUtf8() << grid.toUtf8() << dbm << offAir;
     send(o.buf, !isNew);
 }
@@ -174,7 +175,7 @@ void FtUdp::clear()
 {
     if(!isOn())
         return;
-    Out o(schema, Clear, id);
+    Out o(schema, MtClear, id);
     send(o.buf, true);
 }
 
@@ -186,7 +187,7 @@ void FtUdp::qsoLogged(const QDateTime &off, const QString &dxCall, const QString
 {
     if(!isOn())
         return;
-    Out o(schema, QSOLogged, id);
+    Out o(schema, MtQSOLogged, id);
     o.s << off << dxCall.toUtf8() << dxGrid.toUtf8() << txFreqHz << mode.toUtf8() << rptSent.toUtf8()
         << rptRcvd.toUtf8() << txPower.toUtf8() << comments.toUtf8() << name.toUtf8() << on << opCall.toUtf8()
         << myCall.toUtf8() << myGrid.toUtf8() << exchSent.toUtf8() << exchRcvd.toUtf8() << propMode.toUtf8();
@@ -197,7 +198,7 @@ void FtUdp::loggedAdif(const QByteArray &adifRecord)
 {
     if(!isOn())
         return;
-    Out o(schema, LoggedADIF, id);
+    Out o(schema, MtLoggedADIF, id);
     // a valid ADIF file of one record (as MessageClient::logged_ADIF)
     const QByteArray adif = QByteArray("\n<adif_ver:5>3.1.0\n<programid:") + QByteArray::number(id.toUtf8().size())
                             + ">" + id.toUtf8() + "\n<EOH>\n" + adifRecord.trimmed();
@@ -237,7 +238,7 @@ void FtUdp::parse(const QByteArray &d)
     auto ok = [&in]() { return in.status() != QDataStream::ReadCorruptData; };
     switch(type)
     {
-    case Clear:
+    case MtClear:
     {
         quint8 window = 0;
         in >> window;
@@ -245,7 +246,7 @@ void FtUdp::parse(const QByteArray &d)
             emit clearRequested(window);
         break;
     }
-    case Reply:
+    case MtReply:
     {
         QTime time;
         qint32 snr = 0;
@@ -259,15 +260,15 @@ void FtUdp::parse(const QByteArray &d)
             emit replyRequested(time, snr, dt, df, QString::fromUtf8(mode), QString::fromUtf8(message), low, mods);
         break;
     }
-    case Close:
+    case MtClose:
         lastSent.clear();
         emit closeRequested();
         break;
-    case Replay:
+    case MtReplay:
         lastSent.clear();
         emit replayRequested();
         break;
-    case HaltTx:
+    case MtHaltTx:
     {
         bool autoOnly = false;
         in >> autoOnly;
@@ -275,7 +276,7 @@ void FtUdp::parse(const QByteArray &d)
             emit haltTxRequested(autoOnly);
         break;
     }
-    case FreeText:
+    case MtFreeText:
     {
         QByteArray text;
         bool sendIt = true;
@@ -284,7 +285,7 @@ void FtUdp::parse(const QByteArray &d)
             emit freeTextRequested(QString::fromUtf8(text), sendIt);
         break;
     }
-    case Location:
+    case MtLocation:
     {
         QByteArray loc;
         in >> loc;
@@ -292,7 +293,7 @@ void FtUdp::parse(const QByteArray &d)
             emit locationRequested(QString::fromUtf8(loc));
         break;
     }
-    case HighlightCallsign:
+    case MtHighlightCallsign:
     {
         QByteArray call;
         QColor bg, fg;                  // (invalid by default: the highlight off)
@@ -302,7 +303,7 @@ void FtUdp::parse(const QByteArray &d)
             emit highlightRequested(QString::fromUtf8(call), bg, fg, lastOnly);
         break;
     }
-    case SwitchConfiguration:
+    case MtSwitchConfiguration:
     {
         QByteArray name;
         in >> name;
@@ -310,7 +311,7 @@ void FtUdp::parse(const QByteArray &d)
             emit switchConfigurationRequested(QString::fromUtf8(name));
         break;
     }
-    case Configure:
+    case MtConfigure:
     {
         QByteArray mode, subMode, dxCall, dxGrid;
         quint32 ftol = kNone, tr = kNone, rxDf = kNone;
@@ -321,7 +322,7 @@ void FtUdp::parse(const QByteArray &d)
                                     QString::fromUtf8(dxCall), QString::fromUtf8(dxGrid), gen);
         break;
     }
-    case AnnotationInfo:
+    case MtAnnotationInfo:
     {
         QByteArray dxCall;
         bool provided = false;
