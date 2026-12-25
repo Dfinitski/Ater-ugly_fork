@@ -2098,6 +2098,7 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         }
         // Build 1018: the marker's level follows the signal while the cursor
         // stands still, at most four times a second.
+        updateAnanMarkerHold();   // build 1130: Hold / Drop for the marker too
         if (ananMarkerDataShown()) {
             const QString mt = ananMarkerLevelText(m_cursorPos.x());   // build 1123: the signal under the cross
             if (mt != m_ananMarkerText
@@ -5220,6 +5221,61 @@ bool SpectrumWidget::ananTracePeakAt(int x, float* value) const
     return true;
 }
 
+// ANAN fork build 1130 (operator, 24.12: "the bubble in the filter holds,
+// registering the maxima; can the level under the marker's cross do the
+// same, with the same settings? To register the difference of levels
+// reliably when they jump"): with Show Max in Filter's Hold on, the marker's
+// reading (and so its dBm line and the third line's difference) holds its
+// peak for Hold ms, then -- Drop on -- falls at Drop dB/s down to the live
+// value, or -- Drop off -- follows the live value again until a new peak.
+// Moving the cross more than 3 px starts afresh. Updated ten times a second
+// with the bubbles (the overlay poll).
+void SpectrumWidget::updateAnanMarkerHold()
+{
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    float live = 0.0f;
+    if (!ui.panMaxInFilter || !ui.panMaxHold || !ananMarkerDataShown()
+        || !ananTracePeakAt(m_cursorPos.x(), &live)) {
+        m_ananMarkHeldValid = false;
+        return;
+    }
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const int x = m_cursorPos.x();
+    if (!m_ananMarkHeldValid || std::abs(x - m_ananMarkHeldX) > 3) {
+        m_ananMarkHeldValid = true;
+        m_ananMarkHeld = live;
+        m_ananMarkHeldMs = now;
+        m_ananMarkHeldLastMs = now;
+        m_ananMarkHeldX = x;
+        return;
+    }
+    const double dt = std::clamp(static_cast<double>(now - m_ananMarkHeldLastMs) / 1000.0, 0.0, 1.0);
+    m_ananMarkHeldLastMs = now;
+    if (live >= m_ananMarkHeld) {
+        m_ananMarkHeld = live;
+        m_ananMarkHeldMs = now;
+        return;
+    }
+    if (now - m_ananMarkHeldMs <= ui.panMaxHoldMs)
+        return;   // holding
+    if (ui.panMaxDrop)
+        m_ananMarkHeld = std::max(live, m_ananMarkHeld - static_cast<float>(ui.panMaxDropDbS * dt));
+    else
+        m_ananMarkHeld = live;   // follows the live value until a new peak
+}
+
+bool SpectrumWidget::ananMarkerTraceValue(int x, float* value) const
+{
+    if (!value)
+        return false;
+    const auto& ui = AetherSDR::anan::AnanUiState::instance();
+    if (m_ananMarkHeldValid && ui.panMaxInFilter && ui.panMaxHold && std::abs(x - m_ananMarkHeldX) <= 3) {
+        *value = m_ananMarkHeld;
+        return true;
+    }
+    return ananTracePeakAt(x, value);
+}
+
 bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
 {
     if (!m_overlayMenu || !dbm)
@@ -5229,7 +5285,7 @@ bool SpectrumWidget::ananMarkerLevelDbm(int x, double* dbm) const
     if (rx < 0 || rx > 3)
         return false;
     float peak = 0.0f;
-    if (!ananTracePeakAt(x, &peak))
+    if (!ananMarkerTraceValue(x, &peak))   // build 1130: held with Hold on
         return false;
     *dbm = static_cast<double>(peak) - ui.panRulerDb[rx] + ui.panPointToCarrierDb[rx] + ui.panAttLnaDb[rx];
     return true;
@@ -5489,7 +5545,7 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
     if (ananMarkerLevelParts(cx, &number, &sUnits)) {   // build 1123: the signal under the cross
         m_ananMarkerText = QStringLiteral("%1 dBm  %2").arg(number, sUnits);
         float under = 0.0f;
-        if (!diffText.isEmpty() && !m_ananBlobs.isEmpty() && ananTracePeakAt(cx, &under)) {
+        if (!diffText.isEmpty() && !m_ananBlobs.isEmpty() && ananMarkerTraceValue(cx, &under)) {   // build 1130
             double diff = static_cast<double>(under) - m_ananBlobs.first().db;
             if (std::abs(diff) < 0.05)
                 diff = 0.0;   // no "-0.0"

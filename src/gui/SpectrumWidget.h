@@ -1274,6 +1274,15 @@ private:
     // cross again, on the waterfall too).
     bool ananMarkerLevelDbm(int x, double* dbm) const;   // build 1123: the signal under the cross again
     bool ananTracePeakAt(int x, float* value) const;     // build 1123: the trace's strongest point near x
+    // Build 1130: the marker's reading with the bubbles' Hold / Drop -- the
+    // held value while it holds, else the live one (ananTracePeakAt).
+    bool ananMarkerTraceValue(int x, float* value) const;
+    void updateAnanMarkerHold();
+    bool m_ananMarkHeldValid = false;
+    float m_ananMarkHeld = 0.0f;     // on the trace's scale
+    qint64 m_ananMarkHeldMs = 0;     // when the held value was last raised
+    qint64 m_ananMarkHeldLastMs = 0;
+    int m_ananMarkHeldX = -1000;
     bool ananMarkerLevelParts(int x, QString* number, QString* sUnits) const;   // build 1020 (x: build 1123)
     [[nodiscard]] QString ananMarkerLevelText(int x) const;
     [[nodiscard]] bool ananMarkerDataShown() const;

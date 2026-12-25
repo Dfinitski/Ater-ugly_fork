@@ -1773,10 +1773,10 @@ void MainWindow::buildMenuBar()
             maxInFilter->setObjectName(QStringLiteral("appearanceShowMaxInFilterCheck"));
             maxInFilter->setToolTip(QStringLiteral(
                 "A bubble at the strongest bin in the active receiver's filter, with its level on the\n"
-                "panadapter's scale (as Thetis' peak blobs). Peaks: how many of the strongest (none\n"
-                "within 10 pixels of a stronger one; 0: none drawn, the strongest is still measured for\n"
-                "the marker's third line). Hold: each bubble keeps its peak this long, then\n"
-                "goes -- or, with Drop, falls at this rate until the trace takes it up again."));
+                "S-meter's scale. Peaks: how many of the strongest (none within 10 pixels of a\n"
+                "stronger one; 0: none drawn, the strongest is still measured for the marker's third\n"
+                "line). Hold: each bubble, and the marker's level under the cross, keeps its peak this\n"
+                "long, then goes -- or, with Drop, falls at this rate until the signal takes it up again."));
             maxInFilter->setChecked(ui.panMaxInFilter);
             metersLay->addWidget(maxInFilter);
             auto* row = new QHBoxLayout;
