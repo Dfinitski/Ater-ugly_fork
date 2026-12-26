@@ -100,8 +100,11 @@ protected:
     }
 };
 
-// AetherSDR, build 1154: the band list of the top row -- its look as before, the text centred in
-// the field the style gives it (the combo less its frame, padding and arrow)
+// AetherSDR, build 1154: the band list of the top row -- its look as before, the text centred.
+// Build 1155: in its real working field -- from the inner edge of the frame to the line of the
+// arrow, 2 px off each. SC_ComboBoxEditField of the style sheet takes the 6 px left and 20 px
+// right padding off and then the arrow once more: the field was narrow (the text was cut) and
+// stood off the centre
 class FtxCenterCombo : public QComboBox
 {
 public:
@@ -115,7 +118,12 @@ protected:
         const QString t = opt.currentText;
         opt.currentText.clear();
         p.drawComplexControl(QStyle::CC_ComboBox, opt);
-        const QRect r = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
+        const QRect all = rect();
+        const QRect arrow = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxArrow, this);
+        int right = all.right() - 20;                  // the arrow of the window style: 18 px and its line
+        if(arrow.isValid() && arrow.left() > all.left() + all.width() / 2)
+            right = arrow.left() - 1;
+        const QRect r(QPoint(all.left() + 3, all.top()), QPoint(right - 2, all.bottom()));
         p.setPen(opt.palette.color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
         p.drawText(r, Qt::AlignCenter, fontMetrics().elidedText(t, Qt::ElideRight, r.width()));
     }
