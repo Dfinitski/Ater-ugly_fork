@@ -100,7 +100,8 @@ public:
     int  mode() const { return curMode; }
     // AetherSDR, build 1165: the transmitter shared with the other receiver (FTX takes it for its
     // transmissions only; MainWindow)
-    bool shareTx() const { return chbShareTx && chbShareTx->isChecked(); }
+    // (build 1166: defined in FtPanel.cpp -- QCheckBox is only declared here)
+    bool shareTx() const;
     void setMode(int mode);             // FtUnit::FT8 / FT4 / WSPR
     qint64 dialHz() const { return dial; }
     void setDialShown(qint64 hz);       // the dial frequency the receiver is on

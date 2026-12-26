@@ -1689,6 +1689,12 @@ QVector<FtxMapStation> FtPanel::mapStations(int maxAgeSec) const
     return out;
 }
 
+// AetherSDR, build 1165 / 1166
+bool FtPanel::shareTx() const
+{
+    return chbShareTx && chbShareTx->isChecked();
+}
+
 bool FtPanel::mapHome(double &lat, double &lon, QString &label) const
 {
     label = leCall->text().trimmed().toUpper();
