@@ -1792,10 +1792,12 @@ void MainWindow::startFreeDvReporting(int sliceId)
         const QSettings ftx(QDir::homePath() + QStringLiteral("/AetherSDR-FTX/Options.ini"), QSettings::IniFormat);
         if (callsign.isEmpty())
             callsign = fdv::FdvState::instance().callsign.trimmed().toUpper();
+        // Build 1162: OUR ERROR (400) -- the FTX window keeps them in its
+        // group [FT]; "MyCall" / "MyGrid" alone were never there.
         if (callsign.isEmpty())
-            callsign = ftx.value(QStringLiteral("MyCall")).toString().trimmed().toUpper();
+            callsign = ftx.value(QStringLiteral("FT/MyCall")).toString().trimmed().toUpper();
         if (grid.isEmpty())
-            grid = ftx.value(QStringLiteral("MyGrid")).toString().trimmed().toUpper();
+            grid = ftx.value(QStringLiteral("FT/MyGrid")).toString().trimmed().toUpper();
     }
     if (callsign.isEmpty() || grid.isEmpty()) {
         statusBar()->showMessage(QStringLiteral("FreeDV Reporter: set a callsign and a locator first "

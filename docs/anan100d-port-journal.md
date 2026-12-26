@@ -19444,6 +19444,10 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 - **Мощность связи:** наибольшая выходная мощность передач в RTTY с момента ввода позывного (`txMetersChanged`), как `notePower` в FTX.
 - **Наша ошибка (1109):** `RttyKeyerPanel::myCall()` читал `MyCall` из `Options.ini`, а окно FTX хранит его в группе `[FT]`, поэтому %m в макросах был пуст, пока позывной не вписан в окне Macros. Теперь читается `FT/MyCall`. Такая же ошибка есть в FreeDV Reporter (`MainWindow_DigitalModes.cpp`, сборка 400) — не трогалась, о ней сказано оператору.
 
+### Сборка 1162 — FreeDV Reporter: позывной и локатор из окна FTX (26.12.2026)
+
+Оператор: «исправь ошибку тоже». Это наша ошибка из сборки 400, найденная в 1161. FreeDV Reporter, если позывного и локатора нет нигде, кроме окна FTX, искал их в `Options.ini` под ключами `MyCall` / `MyGrid`. Окно FTX хранит их в группе `[FT]`, поэтому они не находились. Теперь читаются `FT/MyCall` и `FT/MyGrid` (`MainWindow_DigitalModes.cpp`).
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
