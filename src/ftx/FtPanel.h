@@ -150,7 +150,10 @@ protected:
     bool eventFilter(QObject *o, QEvent *e) override;
 
 private slots:
-    void onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs, bool early = false);
+    // AetherSDR, build 1146: partial -- one decode as soon as it is found (FtUnit::decodeFound): shown;
+    // the counts, the status line, the auto sequence and the map at the end of the call
+    void onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs, bool early = false,
+                   bool partial = false);
     void onTick();
     void onBand(int index);
     void onFreqEdited();
@@ -211,6 +214,7 @@ private:
     QString wavDir;
     void decodeWavFiles();
     QSet<QString> shownMsgs;           // the messages of the period shown (early + full: once)
+    QSet<QString> streamedKeys;        // AetherSDR, build 1146: ... shown during the decoder call now
     int earlyCount = 0;                // the early decodes of msgsPeriod
     qint64 msgsPeriod = 0;             // the period of shownMsgs
     QString dist(double km) const;     // km or miles (the setting), "" for none

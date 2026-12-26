@@ -138,6 +138,11 @@ struct SpecAcc
 struct DecodeCtx
 {
     QVector<FtUnit::Decode> *list;
+    // AetherSDR, build 1146: the live decodes shown as they are found (FtUnit::decodeFound)
+    FtUnit *unit = nullptr;             // nullptr: collected only (WAV files)
+    qint64 periodMs = 0;
+    int mode = 0;
+    bool early = false;
 };
 
 
@@ -773,6 +778,8 @@ void FtUnit::onDecode(void *user, int snr, float dt, float freq, const char *msg
     d.qual = qual;
     d.bits = 0;
     c->list->append(d);
+    if(c->unit)
+        emit c->unit->decodeFound(c->periodMs, c->mode, d, c->early);   // AetherSDR, build 1146
 }
 
 void FtUnit::run()
@@ -893,6 +900,10 @@ void FtUnit::run()
             case WSPR: N = 1368000; trigger = 1368000; break;  // wsprd takes 114 s
             default:   N = 180000; trigger = 172800; break;
         }
+        // AetherSDR, build 1146: the MTD takes the first 14.1 s of the period (ftx_api.h: nzhsym 49,
+        // as WSJT-X with the decoder start "Normal"): it starts then, not at 14.4 s
+        if(s.mode == FT8 && s.mtd && fnMtd)
+            trigger = 169200;
         const bool js8 = isJs8(s.mode);
         const bool wspr = (s.mode == WSPR);
 
@@ -1026,6 +1037,14 @@ void FtUnit::run()
                         const QTime tm = QDateTime::fromMSecsSinceEpoch(curP * P, Qt::UTC).time();
                         const int nutc = tm.hour() * 10000 + tm.minute() * 100 + tm.second();
                         DecodeCtx ctx { &earlyList };
+                        if(!js8)
+                        {
+                            // AetherSDR, build 1146: each decode shown as soon as it is found
+                            ctx.unit = this;
+                            ctx.periodMs = curP * P;
+                            ctx.mode = s.mode;
+                            ctx.early = true;
+                        }
                         QElapsedTimer et;
                         et.start();
                         const QByteArray my = s.mycall.toLatin1(), his = s.hiscall.toLatin1(), hg = s.hisgrid.toLatin1();
@@ -1081,32 +1100,18 @@ void FtUnit::run()
                     const double v = pbuf[q] * g;
                     buf16[q] = (short)std::max(-32767.0, std::min(32767.0, v));
                 }
-                // diagnostics: what the decoder got (mono) and the IQ around the dial (I left, Q right);
-                // WSPR: its audio only (ft_wspr.wav, 2 min: test_ftx wspr ft_wspr.wav <dial MHz>)
-                if(wspr)
-                    writeWav("ft_wspr.wav", buf16.data(), N, 1);
-                else
-                {
-                    writeWav("ft_audio.wav", buf16.data(), N, 1);
-                    for(int q = 0; q < 2 * N; q++)
-                        c16[q] = (short)std::max(-32767.0, std::min(32767.0, cbuf[q] * g));
-                    writeWav("ft_iq.wav", c16.data(), N, 2);
-                    {
-                        // the receiver audio (what the speaker gets, before the volume)
-                        double e = 0.0;
-                        for(int q = 0; q < N; q++)
-                            e += (double)abuf[q] * abuf[q];
-                        const double ga = 1000.0 / std::max(1e-9, sqrt(e / N));
-                        for(int q = 0; q < N; q++)
-                            c16[q] = (short)std::max(-32767.0, std::min(32767.0, abuf[q] * ga));
-                        writeWav("ft_rx.wav", c16.data(), N, 1);
-                    }
-                }
                 const QDateTime dt = QDateTime::fromMSecsSinceEpoch(curP * P, Qt::UTC);
                 const QTime tm = dt.time();
                 const int nutc = tm.hour() * 10000 + tm.minute() * 100 + tm.second();
                 QVector<Decode> list;
                 DecodeCtx ctx { &list };
+                if(!js8 && !wspr)
+                {
+                    // AetherSDR, build 1146: each decode shown as soon as it is found
+                    ctx.unit = this;
+                    ctx.periodMs = curP * P;
+                    ctx.mode = s.mode;
+                }
                 QElapsedTimer et;
                 et.start();
                 const QByteArray my = s.mycall.toLatin1(), his = s.hiscall.toLatin1(), hg = s.hisgrid.toLatin1();
@@ -1153,6 +1158,29 @@ void FtUnit::run()
                          << earlyList.size() << "),"
                          << et.elapsed() << "ms, clock resets" << resets;
                 emit decoded(curP * P, s.mode, list, (int)et.elapsed());
+                // AetherSDR, build 1146: written after the decode (they took tens of ms before it, more
+                // with an antivirus scanning the new files).
+                // diagnostics: what the decoder got (mono) and the IQ around the dial (I left, Q right);
+                // WSPR: its audio only (ft_wspr.wav, 2 min: test_ftx wspr ft_wspr.wav <dial MHz>)
+                if(wspr)
+                    writeWav("ft_wspr.wav", buf16.data(), N, 1);
+                else
+                {
+                    writeWav("ft_audio.wav", buf16.data(), N, 1);
+                    for(int q = 0; q < 2 * N; q++)
+                        c16[q] = (short)std::max(-32767.0, std::min(32767.0, cbuf[q] * g));
+                    writeWav("ft_iq.wav", c16.data(), N, 2);
+                    {
+                        // the receiver audio (what the speaker gets, before the volume)
+                        double e = 0.0;
+                        for(int q = 0; q < N; q++)
+                            e += (double)abuf[q] * abuf[q];
+                        const double ga = 1000.0 / std::max(1e-9, sqrt(e / N));
+                        for(int q = 0; q < N; q++)
+                            c16[q] = (short)std::max(-32767.0, std::min(32767.0, abuf[q] * ga));
+                        writeWav("ft_rx.wav", c16.data(), N, 1);
+                    }
+                }
                 // AetherSDR, build 1145: Save WAVs -- the decoder input of the period, after its decode
                 if(s.saveWavs && !js8)
                 {

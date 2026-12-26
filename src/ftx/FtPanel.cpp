@@ -452,6 +452,9 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
         onDecoded(p, m, l, ms, false); }, Qt::QueuedConnection);
     connect(unit, &FtUnit::earlyDecoded, this, [this](qint64 p, int m, QVector<FtUnit::Decode> l, int ms) {
         onDecoded(p, m, l, ms, true); }, Qt::QueuedConnection);
+    // AetherSDR, build 1146: each decode as soon as the decoder finds it
+    connect(unit, &FtUnit::decodeFound, this, [this](qint64 p, int m, FtUnit::Decode d, bool e) {
+        onDecoded(p, m, QVector<FtUnit::Decode>{ d }, 0, e, true); }, Qt::QueuedConnection);
     // AetherSDR, build 1145: Decode WAV...
     connect(unit, &FtUnit::fileDecoded, this, [this](QString file, int n, int early, int earlyMs, int fullMs, QString error) {
         if(!error.isEmpty())
@@ -1055,12 +1058,13 @@ void FtPanel::distAz(double lat1, double lon1, double lat2, double lon2, double 
         az += 360.0;
 }
 
-void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs, bool early)
+void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs, bool early,
+                        bool partial)
 {
     if(!running || FtUnit::isJs8(mode))
         return;
     const QDateTime t = QDateTime::fromMSecsSinceEpoch(periodStartMs, Qt::UTC);
-    if(!early && (decodeMs < 0 || txPeriodsMs.contains(periodStartMs)) && udpDecoding)
+    if(!early && !partial && (decodeMs < 0 || txPeriodsMs.contains(periodStartMs)) && udpDecoding)
     {
         udpDecoding = false;            // AetherSDR, build 1135: no decodes of this period
         udpStatus();
@@ -1086,7 +1090,28 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
     {
         msgsPeriod = periodStartMs;
         shownMsgs.clear();
+        streamedKeys.clear();           // AetherSDR, build 1146
         earlyCount = 0;
+    }
+    // AetherSDR, build 1146: the decodes of this decoder call, once each -- those shown already
+    // while it ran (partial) and the new ones, not those of the call before (the early decode):
+    // what the counts and the auto sequence took before (the list without the earlier messages)
+    QVector<FtUnit::Decode> callList;
+    if(!partial)
+    {
+        QSet<QString> inCall;
+        for(const FtUnit::Decode &d : list)
+        {
+            const QString k = d.msg.simplified();
+            if(inCall.contains(k))
+                continue;
+            if(streamedKeys.contains(k) || !shownMsgs.contains(k))
+            {
+                inCall.insert(k);
+                callList.append(d);
+            }
+        }
+        streamedKeys.clear();
     }
     // the same message twice in a period (early + full, the a7 decodes): once
     for(int i = list.size() - 1; i >= 0; i--)
@@ -1095,20 +1120,28 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
         if(shownMsgs.contains(k))
             list.remove(i);
         else
+        {
             shownMsgs.insert(k);
+            if(partial)
+                streamedKeys.insert(k);
+        }
     }
-    if(early)
+    if(partial)
     {
-        earlyCount = list.size();
+        // the status line at the end of the call
+    }
+    else if(early)
+    {
+        earlyCount = callList.size();
         lbStat->setText(QString("%1 %2: %3 decodes (early), %4 ms").arg(FtUnit::modeName(mode)).arg(t.toString("HH:mm:ss"))
-                        .arg(list.size()).arg(decodeMs));
+                        .arg(callList.size()).arg(decodeMs));
     }
     else if(earlyCount > 0)
         lbStat->setText(QString("%1 %2: %3 decodes (early %4), %5 ms").arg(FtUnit::modeName(mode)).arg(t.toString("HH:mm:ss"))
-                        .arg(list.size() + earlyCount).arg(earlyCount).arg(decodeMs));
+                        .arg(callList.size() + earlyCount).arg(earlyCount).arg(decodeMs));
     else
         lbStat->setText(QString("%1 %2: %3 decodes, %4 ms").arg(FtUnit::modeName(mode)).arg(t.toString("HH:mm:ss"))
-                        .arg(list.size()).arg(decodeMs));
+                        .arg(callList.size()).arg(decodeMs));
     const QString myCall = leCall->text().trimmed().toUpper();
     double myLat = 0, myLon = 0;
     const bool haveMy = gridToLatLon(leGrid->text().trimmed(), myLat, myLon);
@@ -1278,7 +1311,8 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
                              FtUnit::modeName(mode), d.snr, t);
         }
     }
-    autoSeq(periodStartMs, list, early);     // the transmitter: the answers to me
+    if(!partial)
+        autoSeq(periodStartMs, callList, early);     // the transmitter: the answers to me (build 1146: all of the call)
     if(wspr)
         wsprSpots(periodStartMs, list);      // wsprnet.org
     while(twAct->rowCount() > 1500)
@@ -1297,8 +1331,9 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
         lbDt->setText(QString("DT %1%2 s").arg(avg >= 0 ? "+" : "").arg(avg, 0, 'f', 2));
         lbDt->setStyleSheet(fabs(avg) > lim ? "color: #FF8080;" : "color: #90E090;");
     }
-    emit stationsChanged();     // AetherSDR, build 1131: the map
-    if(!early)
+    if(!partial)
+        emit stationsChanged(); // AetherSDR, build 1131: the map (build 1146: once a call)
+    if(!early && !partial)
     {
         udpDecoding = false;    // AetherSDR, build 1135: the decodes of the period are all in
         udpStatus();

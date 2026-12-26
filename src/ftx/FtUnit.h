@@ -201,6 +201,10 @@ signals:
     void decoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs);
     // FT8: the early decodes (11.8 s); decoded() of the same period then brings only the new ones
     void earlyDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs);
+    // AetherSDR, build 1146: FT8 / FT4, one decode as soon as the decoder finds it (early: of the
+    // early decode); decoded() / earlyDecoded() still bring the whole list at the end of the call.
+    // From the worker thread or a thread of the MTD
+    void decodeFound(qint64 periodStartMs, int mode, FtUnit::Decode d, bool early);
     void periodStarted(qint64 periodStartMs, int mode);
     // requestEncode(): the channel symbols (FT8 79, FT4 103, WSPR 162; empty: a bad message),
     // sent: the message as it will be decoded
