@@ -48,6 +48,10 @@ public:
     void setShortcutsEnabled(bool on);
     // Put the other station's call into the Call field (%c).
     void setCall(const QString& call);
+    // ANAN fork build 1161: the Call field now, and when it got this call
+    // (ms since the epoch, 0: empty) -- the start of the QSO for the log.
+    QString call() const;
+    qint64 callSetMs() const { return m_callSetMs; }
 
     static constexpr int kMacroCount = 12;
 
@@ -56,6 +60,8 @@ signals:
     void txRequested(bool on);
     // ANAN fork build 1141: the Scope button -- the tuning scope window.
     void scopeRequested();
+    // ANAN fork build 1161: the Log button -- the QSO into the log.
+    void logRequested();
 
 protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
@@ -92,6 +98,7 @@ private:
     int m_shownSent{-1};
     bool m_transmitting{false};
     bool m_rxPending{false};       // a back-to-receive mark is in the buffer
+    qint64 m_callSetMs{0};         // build 1161: see callSetMs()
 };
 
 } // namespace AetherSDR

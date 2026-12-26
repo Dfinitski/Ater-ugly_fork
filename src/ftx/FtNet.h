@@ -57,6 +57,7 @@ namespace FtLog
     {
         QString call, grid, rstSent, rstRcvd, mode, submode;
         QString myCall, myGrid;
+        QString name, qth, comment;     // AetherSDR, build 1161: the RTTY log (empty: not written)
         qint64 onMs = 0, offMs = 0;
         qint64 freqHz = 0;              // the TX frequency (dial + audio)
         double powerW = 0;

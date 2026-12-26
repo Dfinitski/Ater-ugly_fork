@@ -1395,6 +1395,7 @@ set(GUI_SOURCES
     src/gui/CwxPanel.cpp
     src/gui/RttyKeyerPanel.cpp    # ANAN fork build 1109
     src/gui/RttyScopeWindow.cpp              # ANAN fork build 1141: the RTTY tuning scope
+    src/gui/RttyLogDialog.cpp                # ANAN fork build 1161: the RTTY QSO for the log
     src/gui/BandStackPanel.cpp
     src/gui/BandscopeDialog.cpp
     src/gui/WidebandMonitorDialog.cpp

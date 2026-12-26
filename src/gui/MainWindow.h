@@ -134,6 +134,8 @@ class QSystemTrayIcon;
 
 class FtUnit;    // build 381: src/ftx (MicronSDR's, global namespace)
 class FtPanel;
+class FtUdp;     // build 1161: the RTTY log's WSJT-X UDP client
+class QrzLog;    // build 1161: the RTTY log's QRZ.com uploads
 class Js8Panel;   // build 406
 
 namespace AetherSDR {
@@ -906,6 +908,7 @@ private:
     // ANAN fork build 1140: a spot's callsign into the RTTY keyboard's Call field.
     void rttyKeyerSetCall(const QString& callsign);
     void showRttyScope();                   // build 1141: the tuning scope window
+    void rttyLogQso();                      // build 1161: the Log button of the RTTY keyboard
     QPointer<QWidget> m_rttyScope;          // build 1141
     void syncRttyTxParams();                // build 1109: the pane's speed / shift / REV to RttyTx
     QString deepRttyStatusText() const;
@@ -1516,6 +1519,12 @@ private:
     // writes to; its transmissions are keyed as generated audio (PttSource::Dax).
     QPointer<QWidget> m_rttyKeyer;   // a RttyKeyerPanel (QWidget: the type is forward-declared here)
     bool              m_rttyKeyerTx{false};
+    // Build 1161: the RTTY log -- the forward power of the RTTY overs since
+    // the Call was set (the QSO's power), its WSJT-X UDP client and its QRZ.com
+    // uploads (the FTX window's settings).
+    double            m_rttyQsoPowerW{0.0};
+    FtUdp*            m_rttyUdp{nullptr};
+    QrzLog*           m_rttyQrz{nullptr};
     std::unique_ptr<DecoderAudioModel> m_rttyAudio;
     DxClusterClient*   m_dxCluster{nullptr};
     DxClusterClient*   m_rbnClient{nullptr};

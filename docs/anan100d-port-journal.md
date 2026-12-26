@@ -19430,6 +19430,20 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 - **6. Поправка времени.** В AetherSDR сведения к половине периода нет, менять нечего (это касается MicronSDR, v412).
 - **7. Остатки MTD.** `ALLCALL7.TXT` больше не копируется (CMake, AppImage, macOS-сборка и их проверки). Поле `nftx` убрано (`FtUnit::Settings`, `FtPanel`). В README, в разделе сборки 1142, отмечено, что MTD убран в 1151 и `ALLCALL7.TXT` не нужен. Сам файл в third_party не удалён.
 
+### Сборка 1161 — журнал RTTY: кнопка Log (ADIF, логгер по UDP, QRZ.com) (26.12.2026)
+
+Пользователь: «RTTY works properly, but you have to enter the entries into the log manually». Оператор выбрал: кнопка Log с окошком; запись в общий ADIF-журнал FTX, во внешний логгер по UDP и сразу в QRZ.com; сначала журнал, потом релиз.
+
+- **Клавиатура RTTY** (`RttyKeyerPanel`): кнопка Log после поля Call, сигнал `logRequested`. Время, когда в Call появился позывной (`callSetMs`), служит началом связи.
+- **Окно** (`RttyLogDialog`, новый файл): Call, RST sent / rcvd (599 / 599), Name, QTH, Locator, Comment, начало и конец (UTC), частота передающего приёмника, мощность. Всё заполнено заранее и правится. Без позывного кнопка Log неактивна.
+- **Запись** (`MainWindow::rttyLogQso`), так же, как связь FT8 окна FTX:
+  - ADIF-журнал `~/AetherSDR-FTX/wsjtx_log.adi`, mode RTTY. В `FtLog::Qso` и запись добавлены name, qth, comment; пустые поля не пишутся.
+  - Логгер по WSJT-X UDP (QSO Logged + Logged ADIF), если в настройках FTX UDP включён, на его адрес и порт. Свой клиент `AetherSDR RTTY`, через 3 с он закрывается (Close).
+  - QRZ.com, если в настройках FTX есть API-ключ: отправляются неотправленные связи журнала, как по кнопке QRZ окна FTX.
+  - Итог в строке состояния.
+- **Мощность связи:** наибольшая выходная мощность передач в RTTY с момента ввода позывного (`txMetersChanged`), как `notePower` в FTX.
+- **Наша ошибка (1109):** `RttyKeyerPanel::myCall()` читал `MyCall` из `Options.ini`, а окно FTX хранит его в группе `[FT]`, поэтому %m в макросах был пуст, пока позывной не вписан в окне Macros. Теперь читается `FT/MyCall`. Такая же ошибка есть в FreeDV Reporter (`MainWindow_DigitalModes.cpp`, сборка 400) — не трогалась, о ней сказано оператору.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

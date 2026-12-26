@@ -36,7 +36,18 @@
 #include "core/RttyTx.h"           // build 1109
 #include "core/BundledModels.h"    // build 1116
 #include "RttyKeyerPanel.h"        // build 1109
+#include "RttyLogDialog.h"         // build 1161
+#include "ftx/FtNet.h"             // build 1161: FtLog, QrzLog
+#include "ftx/FtUdp.h"             // build 1161
+#include "core/ForkBuild.h"        // build 1161: the UDP client's revision
 #include "RttyScopeWindow.h"       // build 1141
+#include "models/MeterModel.h"     // build 1161: the RTTY QSO's power
+#include "models/SliceModel.h"
+#include <QDateTime>
+#include <QLineEdit>
+#include <QTimeZone>
+#include <QTimer>
+#include <algorithm>
 #include <QRegularExpression>
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -173,6 +184,17 @@ RttyKeyerPanel* MainWindow::ensureRttyKeyer()
     keyer->attachShortcuts(this);
     connect(keyer, &RttyKeyerPanel::txRequested, this, [this](bool on) { rttyKeyerPtt(on); });
     connect(keyer, &RttyKeyerPanel::scopeRequested, this, [this] { showRttyScope(); });   // build 1141
+    connect(keyer, &RttyKeyerPanel::logRequested, this, [this] { rttyLogQso(); });         // build 1161
+    // Build 1161: the forward power while the keyboard transmits (the QSO's
+    // power in the log, as the FTX window's notePower); a new Call starts again.
+    connect(&m_radioModel.meterModel(), &MeterModel::txMetersChanged, keyer, [this](float fwdW, float, bool) {
+        const SliceModel* tx = m_radioModel.txSlice();
+        if (fwdW > 0.0f && tx && tx->mode() == QLatin1String("RTTY")
+            && (m_rttyKeyerTx || m_radioModel.transmitModel().isMox()))
+            m_rttyQsoPowerW = std::max(m_rttyQsoPowerW, static_cast<double>(fwdW));
+    });
+    connect(keyer->findChild<QLineEdit*>(QStringLiteral("rttyKeyerCall")), &QLineEdit::textChanged, this,
+            [this](const QString&) { m_rttyQsoPowerW = 0.0; });
     TransmitModel& tm = m_radioModel.transmitModel();
     const auto follow = [this] {
         TransmitModel& model = m_radioModel.transmitModel();
@@ -222,6 +244,99 @@ void MainWindow::showRttyScope()
     m_rttyScope->show();
     m_rttyScope->raise();
     m_rttyScope->activateWindow();
+}
+
+// Build 1161 (a user: "RTTY works properly, but you have to enter the
+// entries into the log manually"): the Log button -- the QSO with the Call,
+// filled in (599 / 599, the start = when the Call was set, the end = now, the
+// transmitting receiver's frequency, the overs' power, my call and locator of
+// the FTX window) and editable; then, as an FT8 QSO of the FTX window: the
+// ADIF log (~/AetherSDR-FTX/wsjtx_log.adi), the logger by WSJT-X UDP (QSO
+// Logged + Logged ADIF, the FTX window's server, when on) and QRZ.com (its
+// API key; the QSOs of the log not sent yet, as its QRZ button).
+void MainWindow::rttyLogQso()
+{
+    auto* keyer = qobject_cast<RttyKeyerPanel*>(m_rttyKeyer.data());
+    if (!keyer)
+        return;
+    const QSettings ftx(QDir::homePath() + QStringLiteral("/AetherSDR-FTX/Options.ini"), QSettings::IniFormat);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    FtLog::Qso q;
+    q.call = keyer->call();
+    q.rstSent = QStringLiteral("599");
+    q.rstRcvd = QStringLiteral("599");
+    q.mode = QStringLiteral("RTTY");
+    q.offMs = now;
+    const qint64 since = keyer->callSetMs();
+    q.onMs = (since > 0 && now - since < 3600 * 1000) ? since : now;
+    if (const SliceModel* tx = m_radioModel.txSlice())
+        q.freqHz = qRound64(tx->frequency() * 1e6);
+    q.powerW = m_rttyQsoPowerW;
+    q.myCall = ftx.value(QStringLiteral("FT/MyCall")).toString().trimmed().toUpper();
+    QString g = ftx.value(QStringLiteral("FT/MyGrid")).toString().trimmed();
+    if (g.size() >= 4)
+        g = g.left(2).toUpper() + g.mid(2, 2) + g.mid(4).toLower();
+    q.myGrid = g;
+
+    RttyLogDialog dlg(q, this);
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    q = dlg.qso();
+    if (q.call.isEmpty())
+        return;
+    QString why;
+    if (!FtLog::append(q, &why)) {
+        statusBar()->showMessage(QStringLiteral("RTTY log: ") + why, 8000);
+        qWarning().noquote() << "RTTY log:" << why;
+        return;
+    }
+    qInfo().noquote() << "RTTY: logged" << FtLog::record(q);
+    QString done = QStringLiteral("RTTY QSO with %1 logged (%2)").arg(q.call, FtLog::path());
+
+    // The logger: the FTX window's WSJT-X UDP server (its client id of its
+    // own: the FTX window's may be running too), told and then closed.
+    if (ftx.value(QStringLiteral("FT/UdpOn"), true).toBool()) {
+        if (!m_rttyUdp)
+            m_rttyUdp = new FtUdp(QStringLiteral("AetherSDR RTTY"), QCoreApplication::applicationVersion(),
+                                  QStringLiteral("build %1").arg(AETHER_FORK_BUILD), this);
+        QString host = ftx.value(QStringLiteral("FT/UdpHost"), QStringLiteral("127.0.0.1")).toString().trimmed();
+        if (host.isEmpty())
+            host = QStringLiteral("127.0.0.1");
+        m_rttyUdp->setServer(host, quint16(ftx.value(QStringLiteral("FT/UdpPort"), 2237).toInt()));
+        if (m_rttyUdp->isOn()) {
+            const QDateTime off = QDateTime::fromMSecsSinceEpoch(q.offMs, QTimeZone::UTC);
+            const QDateTime on = QDateTime::fromMSecsSinceEpoch(q.onMs, QTimeZone::UTC);
+            m_rttyUdp->qsoLogged(off, q.call, q.grid, quint64(std::max<qint64>(0, q.freqHz)), q.mode,
+                                 q.rstSent, q.rstRcvd,
+                                 q.powerW > 0 ? QString::number(q.powerW, 'f', 0) : QString(),
+                                 q.comment, q.name, on, QString(), q.myCall, q.myGrid,
+                                 QString(), QString(), QString());
+            m_rttyUdp->loggedAdif(FtLog::record(q).toUtf8());
+            done += QStringLiteral(", to the logger at ") + m_rttyUdp->serverText();
+            FtUdp* udp = m_rttyUdp;
+            QTimer::singleShot(3000, udp, [udp] {
+                udp->closeDown();
+                udp->setServer(QString(), 0);
+            });
+        }
+    }
+
+    // QRZ.com: the QSOs of the log not sent yet (this one among them).
+    const QString key = ftx.value(QStringLiteral("FT/QrzApiKey")).toString().trimmed();
+    if (!key.isEmpty()) {
+        if (!m_rttyQrz) {
+            m_rttyQrz = new QrzLog(this);
+            connect(m_rttyQrz, &QrzLog::finished, this, [this](int ok, int failed) {
+                statusBar()->showMessage(QStringLiteral("QRZ.com: %1 QSO(s) sent, %2 failed").arg(ok).arg(failed), 8000);
+            });
+        }
+        if (!m_rttyQrz->busy()) {
+            m_rttyQrz->upload(key);
+            done += QStringLiteral(", sending to QRZ.com");
+        }
+    }
+    statusBar()->showMessage(done, 8000);
+    m_rttyQsoPowerW = 0.0;
 }
 
 void MainWindow::rttyKeyerSetCall(const QString& callsign)

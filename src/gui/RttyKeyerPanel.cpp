@@ -147,6 +147,19 @@ RttyKeyerPanel::RttyKeyerPanel(QWidget* parent)
         }
     });
     bar->addWidget(m_callEdit);
+    // ANAN fork build 1161 (a user: "RTTY works properly, but you have to
+    // enter the entries into the log manually"): the QSO into the log (the
+    // FTX window's ADIF log, the logger by WSJT-X UDP, QRZ.com) -- MainWindow.
+    connect(m_callEdit, &QLineEdit::textChanged, this, [this](const QString& t) {
+        m_callSetMs = t.trimmed().isEmpty() ? 0 : QDateTime::currentMSecsSinceEpoch();
+    });
+    auto* logBtn = new QPushButton(QStringLiteral("Log"));
+    logBtn->setObjectName(QStringLiteral("rttyLogButton"));
+    logBtn->setToolTip(QStringLiteral("The QSO with the Call into the log: the FTX window's ADIF log, the logger\n"
+                                      "(WSJT-X UDP, as FT8) and QRZ.com (the settings of the FTX window)"));
+    ButtonStyles::apply(logBtn, "pan.decoder");
+    connect(logBtn, &QPushButton::clicked, this, [this] { emit logRequested(); });
+    bar->addWidget(logBtn);
 
     loadMacros();
     for (int i = 0; i < kMacroCount; ++i) {
@@ -274,6 +287,11 @@ void RttyKeyerPanel::setCall(const QString& call)
     m_callEdit->setText(call.toUpper());
 }
 
+QString RttyKeyerPanel::call() const
+{
+    return m_callEdit->text().trimmed().toUpper();
+}
+
 void RttyKeyerPanel::sendText(const QString& text)
 {
     std::string bytes;
@@ -305,7 +323,10 @@ QString RttyKeyerPanel::myCall() const
         return m_myCall;
     // As the FreeDV Reporter does (build 400): the FTX window's My call.
     const QSettings ftx(QDir::homePath() + QStringLiteral("/AetherSDR-FTX/Options.ini"), QSettings::IniFormat);
-    return ftx.value(QStringLiteral("MyCall")).toString().trimmed().toUpper();
+    // Build 1161: OUR ERROR (1109) -- the FTX window keeps it in its group
+    // [FT]; "MyCall" alone was never there, so %m stayed empty unless typed
+    // in the Macros dialog.
+    return ftx.value(QStringLiteral("FT/MyCall")).toString().trimmed().toUpper();
 }
 
 QString RttyKeyerPanel::expandMacro(const QString& text) const

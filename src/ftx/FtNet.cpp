@@ -179,6 +179,9 @@ QString FtLog::record(const Qso &q)
     r += adif("time_off", off.toString("HHmmss"));
     r += adif("band", band(q.freqHz));
     r += adif("freq", QString::number(q.freqHz / 1e6, 'f', 6));
+    r += adif("name", q.name);              // AetherSDR, build 1161 (RTTY)
+    r += adif("qth", q.qth);
+    r += adif("comment", q.comment);
     r += adif("station_callsign", q.myCall);
     r += adif("my_gridsquare", q.myGrid);
     if(q.powerW > 0)
