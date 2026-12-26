@@ -836,6 +836,13 @@ void FtUnit::run()
     int maxPos = 0, firstPos = -1;
     int filled = 0, resets = 0;                  // diagnostics: samples in the period, clock resets
     double epoch0 = NAN;                         // ms since the epoch of the 48 kHz sample 0
+    // AetherSDR, build 1149: the time base the samples are placed by (epoch0 + the corrections -
+    // the filter delay), changed at a period start only (or at once by more than 50 ms). epoch0
+    // follows the wall clock of every block by fractions of a ms; placing every sample by it moved
+    // the samples by one now and then (6 a second): a sample skipped (0) or written over, a phase
+    // jump of the signals (2 kHz: 60 degrees) about once a symbol -- 3 .. 7 dB of SNR lost (more at
+    // the higher audio frequencies) and a third of the decodes (a WAV of MSHV by TCI: 65, ours 38)
+    double baseUse = NAN;
     long long k48 = 0;                           // 48 kHz samples taken from the ring
     long long stamp0 = 0;                        // stampSamples when the ring was emptied
     Settings s;
@@ -860,6 +867,7 @@ void FtUnit::run()
             // a new start: the ring from now on
             wasActive = true;
             epoch0 = NAN;
+            baseUse = NAN;                  // AetherSDR, build 1149
             curP = -1;
             decodedP = true;
             std::fill(x1i.begin(), x1i.end(), 0.0f);
@@ -948,6 +956,11 @@ void FtUnit::run()
         else
             epoch0 += 0.003 * (est - epoch0);
 
+        // AetherSDR, build 1149: the time base now; taken over at a period start (below) or at
+        // once for a change of more than 50 ms (a clock reset, Time corr. changed, a search step)
+        const double baseNow = epoch0 + s.timeOffsetMs + (s.autoTime ? autoNow : 0) - groupDelayMs;
+        if(std::isnan(baseUse) || fabs(baseNow - baseUse) > 50.0)
+            baseUse = baseNow;
         for(int i = 0; i < nIq; i++)
         {
             x1i[p1] = x1i[p1 + n1] = chunk[4 * i];
@@ -979,10 +992,24 @@ void FtUnit::run()
             }
 
             // into the period buffer by its UTC time
-            const double t = epoch0 + kNow / 48.0 + s.timeOffsetMs + (s.autoTime ? autoNow : 0) - groupDelayMs;
+            // AetherSDR, build 1149: the samples one after the other within a period (baseUse)
+            double t = baseUse + kNow / 48.0;
+            long long p = (long long)floor(t / P);
+            if(p != curP && baseUse != baseNow)
+            {
+                // a new period: the time base of now from here on (not if that puts the sample
+                // back into the period before)
+                const double t2 = baseNow + kNow / 48.0;
+                const long long p2 = (long long)floor(t2 / P);
+                if(p2 != curP)
+                {
+                    baseUse = baseNow;
+                    t = t2;
+                    p = p2;
+                }
+            }
             if(specOn.load(std::memory_order_relaxed) && spec.push(a, specOut))
                 specLine(specOut, (qint64)t);
-            const long long p = (long long)floor(t / P);
             if(p != curP)
             {
                 curP = p;
