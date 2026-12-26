@@ -168,6 +168,11 @@ private:
     qint64 seenPeriod = 0;
     int earlyCount = 0;
     QSpinBox *sbFa, *sbFb, *sbOffset;
+    // AetherSDR, build 1148: the time correction as in the FT window (one for all the modes, the
+    // unit's): Auto on -- sbOffset disabled, showing the correction applied now
+    QString offsetTip;
+    void offsetFieldUi();
+    void syncTimeUi();
     QTimer *tick;
 
     QList<Line> lines;

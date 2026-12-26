@@ -573,6 +573,16 @@ void FtUnit::doEncodes()
     }
 }
 
+// AetherSDR, build 1148: the time correction of all the modes
+void FtUnit::setTimeCorr(int manualMs, bool autoOn)
+{
+    if(tcManual.load() == manualMs && tcAuto.load() == autoOn)
+        return;
+    tcManual.store(manualMs);
+    tcAuto.store(autoOn);
+    emit timeCorrChanged();
+}
+
 void FtUnit::requestFileDecode(const QStringList &files, const QString &outPath)
 {
     QMutexLocker l(&fileMtx);

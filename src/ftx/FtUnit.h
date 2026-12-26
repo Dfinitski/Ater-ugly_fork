@@ -165,6 +165,14 @@ public:
     int   autoGoodMs() const { return autoGood.load(); }    // the last one with decodes (to be saved)
     void  setAutoOffset(int ms) { autoSet.store(ms); }  // the saved one at the start
     bool  autoSearching() const { return searching.load(); }
+    // AetherSDR, build 1148: the time correction of all the modes (one PC clock), shared by the FT
+    // and JS8 windows: set by hand, Auto time correction on / off, the automatic one saved (ms).
+    // GUI thread; timeCorrChanged() when the first two change
+    int   manualTimeMs() const { return tcManual.load(); }
+    bool  autoTimeOn() const { return tcAuto.load(); }
+    void  setTimeCorr(int manualMs, bool autoOn);
+    int   savedAutoMs() const { return tcSaved.load(); }
+    void  setSavedAutoMs(int ms) { tcSaved.store(ms); }
     // the decoder input of the last period (the receiver IQ, before the level setting): the
     // noise in 3000 Hz (the median of the spectrum: the signals left out) and the peak, dBFS
     float levelDb() const { return level.load(); }
@@ -205,6 +213,7 @@ signals:
     // early decode); decoded() / earlyDecoded() still bring the whole list at the end of the call.
     // From the worker thread or a thread of the MTD
     void decodeFound(qint64 periodStartMs, int mode, FtUnit::Decode d, bool early);
+    void timeCorrChanged();             // AetherSDR, build 1148: setTimeCorr()
     void periodStarted(qint64 periodStartMs, int mode);
     // requestEncode(): the channel symbols (FT8 79, FT4 103, WSPR 162; empty: a bad message),
     // sent: the message as it will be decoded
@@ -240,6 +249,10 @@ private:
     QMutex encMtx;
     QList<QPair<int, QString>> encQ;
     void doEncodes();
+    // AetherSDR, build 1148: the time correction shared by the windows
+    std::atomic<int> tcManual{0};
+    std::atomic<bool> tcAuto{true};
+    std::atomic<int> tcSaved{0};
     // AetherSDR, build 1145: requestFileDecode()
     QMutex fileMtx;
     QStringList fileQ;

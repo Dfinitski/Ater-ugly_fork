@@ -369,11 +369,16 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     connect(chbMiles, &QCheckBox::toggled, this, [this]() { distUnitsUi(); });
     // AetherSDR, build 1147: a value typed in (auto correction off) is the one set by hand; the
     // display of the applied one (auto on) is set with the signals blocked. Before applySettings.
+    // Build 1148: into the unit, for all the modes (the JS8 window follows).
     connect(sbOffset, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v) {
         if(!chbAutoT->isChecked())
-            manOffsetMs = v;
+            unit->setTimeCorr(v, false);
     });
-    connect(chbAutoT, &QCheckBox::toggled, this, [this]() { offsetFieldUi(); });
+    connect(chbAutoT, &QCheckBox::toggled, this, [this](bool on) {
+        unit->setTimeCorr(unit->manualTimeMs(), on);
+        offsetFieldUi();
+    });
+    connect(unit, &FtUnit::timeCorrChanged, this, &FtPanel::syncTimeUi);
     for(QSpinBox *s : { sbFa, sbFb, sbOffset })
         connect(s, QOverload<int>::of(&QSpinBox::valueChanged), this, &FtPanel::applySettings);
 
@@ -591,22 +596,19 @@ void FtPanel::loadSettings()
     chbAp->setChecked(st.value("AP", true).toBool());
     sbFa->setValue(st.value("Fa", 200).toInt());
     sbFb->setValue(st.value("Fb", 3500).toInt());
-    manOffsetMs = st.value("TimeOffsetMs", 0).toInt();     // AetherSDR, build 1147: set by hand
-    {
-        QSignalBlocker b(sbOffset);
-        sbOffset->setValue(manOffsetMs);
-    }
+    // AetherSDR, build 1147 / 1148: set by hand, auto on / off and the automatic one saved -- the
+    // unit's, for all the modes (the JS8 window reads the same keys)
+    unit->setTimeCorr(st.value("TimeOffsetMs", 0).toInt(), st.value("AutoTime", true).toBool());
     chbPsk->setChecked(st.value("PskReporter", false).toBool());
     chbWsprNet->setChecked(st.value("WsprNet", false).toBool());
     leQrzKey->setText(st.value("QrzApiKey", "").toString());
-    chbAutoT->setChecked(st.value("AutoTime", true).toBool());
-    offsetFieldUi();                    // AetherSDR, build 1147
+    syncTimeUi();                       // AetherSDR, build 1147 / 1148
     chbEarly->setChecked(st.value("EarlyDecode", true).toBool());
     chbMtd->setChecked(st.value("MtdDecode", true).toBool());       // AetherSDR, build 1133
     sbMtdThr->setValue(st.value("MtdThreads", 0).toInt());
     chbMiles->setChecked(st.value("Miles", false).toBool());
     // the correction with decodes (AutoOffsetMs of old could be a search step: not taken)
-    autoSaved = st.value("AutoOffsetGoodMs", 0).toInt();
+    unit->setSavedAutoMs(st.value("AutoOffsetGoodMs", 0).toInt());     // AetherSDR, build 1148
     st.remove("AutoOffsetMs");
     rxFreq = st.value("RxFreq", 1500).toInt();
     txFreq = st.value("TxFreq", 1500).toInt();
@@ -683,16 +685,16 @@ void FtPanel::saveSettings()
     st.setValue("AP", chbAp->isChecked());
     st.setValue("Fa", sbFa->value());
     st.setValue("Fb", sbFb->value());
-    st.setValue("TimeOffsetMs", manOffsetMs);      // AetherSDR, build 1147: the one set by hand
+    st.setValue("TimeOffsetMs", unit->manualTimeMs());     // AetherSDR, build 1147 / 1148: set by hand
     st.setValue("PskReporter", chbPsk->isChecked());
     st.setValue("WsprNet", chbWsprNet->isChecked());
     st.setValue("QrzApiKey", leQrzKey->text().trimmed());
-    st.setValue("AutoTime", chbAutoT->isChecked());
+    st.setValue("AutoTime", unit->autoTimeOn());
     st.setValue("EarlyDecode", chbEarly->isChecked());
     st.setValue("MtdDecode", chbMtd->isChecked());                  // AetherSDR, build 1133
     st.setValue("MtdThreads", sbMtdThr->value());
     st.setValue("Miles", chbMiles->isChecked());
-    st.setValue("AutoOffsetGoodMs", autoSaved);
+    st.setValue("AutoOffsetGoodMs", unit->savedAutoMs());     // AetherSDR, build 1148
     st.setValue("RxFreq", rxFreq);
     st.setValue("TxFreq", txFreq);
     st.setValue("SettingsOpen", pbSettings->isChecked());
@@ -749,8 +751,8 @@ void FtPanel::applySettings()
     s.nfb = qMax(sbFa->value() + 200, sbFb->value());
     s.nfqso = rxFreq;
     s.mycall = leCall->text().trimmed().toUpper();
-    s.timeOffsetMs = manOffsetMs;       // AetherSDR, build 1147: set by hand (the auto part is the unit's)
-    s.autoTime = chbAutoT->isChecked();
+    s.timeOffsetMs = unit->manualTimeMs();  // AetherSDR, build 1147 / 1148: set by hand, for all the modes
+    s.autoTime = unit->autoTimeOn();
     s.early = chbEarly->isChecked();
     s.mtd = chbMtd->isChecked();            // AetherSDR, build 1133
     s.mtdThreads = sbMtdThr->value();
@@ -953,7 +955,7 @@ void FtPanel::start()
     if(!ctyLoaded)
         loadCty();
     running = true;
-    unit->setAutoOffset(autoSaved);     // the JS8 window has its own
+    unit->setAutoOffset(unit->savedAutoMs());   // AetherSDR, build 1148: one for all the modes
     applySettings();
     unit->setActive(true);
     if(wf)
@@ -971,7 +973,7 @@ void FtPanel::start()
 void FtPanel::stop()
 {
     if(running)
-        autoSaved = unit->autoGoodMs();       // the time correction found in this run (with decodes, not a search step)
+        unit->setSavedAutoMs(unit->autoGoodMs());   // the time correction found in this run (with decodes, not a search step)
     running = false;
     if(txOn)
         finishTx();                     // (MOX off)
@@ -997,7 +999,8 @@ void FtPanel::stop()
 // (by hand + automatic, the tool tip says which and whether it searches); off: the value set by hand
 void FtPanel::offsetFieldUi()
 {
-    const bool autoT = chbAutoT->isChecked();
+    const bool autoT = unit->autoTimeOn();
+    const int manOffsetMs = unit->manualTimeMs();
     QSignalBlocker b(sbOffset);
     sbOffset->setEnabled(!autoT);
     QString tip = offsetTip;
@@ -1017,12 +1020,24 @@ void FtPanel::offsetFieldUi()
         sbOffset->setToolTip(tip);
 }
 
+// AetherSDR, build 1148: the time correction changed (here or in the JS8 window): the check box,
+// the field and the unit's settings
+void FtPanel::syncTimeUi()
+{
+    {
+        QSignalBlocker b(chbAutoT);
+        chbAutoT->setChecked(unit->autoTimeOn());
+    }
+    offsetFieldUi();
+    applySettings();
+}
+
 void FtPanel::onTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     lbUtc->setText(QDateTime::fromMSecsSinceEpoch(now, Qt::UTC).toString("HH:mm:ss"));
     const int P = FtUnit::periodMs(curMode);
-    const int corr = manOffsetMs + (chbAutoT->isChecked() ? unit->autoOffsetMs() : 0);
+    const int corr = unit->manualTimeMs() + (unit->autoTimeOn() ? unit->autoOffsetMs() : 0);
     if(chbAutoT->isChecked())
         offsetFieldUi();                // AetherSDR, build 1147: the correction applied now, 5 times a second
     pbPeriod->setValue((int)(((now + corr) % P + P) % P * 1000 / P));

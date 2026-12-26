@@ -13,6 +13,7 @@
 #include <QDir>
 #include <QRegularExpression>
 #include <QDebug>
+#include <QSignalBlocker>
 #include <cmath>
 #include <algorithm>
 
@@ -165,6 +166,7 @@ Js8Panel::Js8Panel(FtUnit *u, QWidget *parent)
     sbOffset->setRange(-10000, 10000);
     sbOffset->setSingleStep(10);
     sbOffset->setToolTip("Added to the time of the received samples; set it so that DT of the stations is about 0");
+    offsetTip = sbOffset->toolTip();     // AetherSDR, build 1148
     g->addWidget(sbOffset, 1, 3);
     chbPsk = new QCheckBox("PSK Reporter");
     chbPsk->setToolTip("Spots of the stations heard to pskreporter.info, mode JS8 (needs my call and locator)");
@@ -211,6 +213,17 @@ Js8Panel::Js8Panel(FtUnit *u, QWidget *parent)
     });
     connect(chbPsk, &QCheckBox::toggled, this, &Js8Panel::applySettings);
     connect(chbAutoT, &QCheckBox::toggled, this, &Js8Panel::applySettings);
+    // AetherSDR, build 1148: the time correction of all the modes (FtUnit::setTimeCorr): a value
+    // typed in (auto off) is the one set by hand; the FT window follows. Before applySettings.
+    connect(sbOffset, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v) {
+        if(!chbAutoT->isChecked())
+            unit->setTimeCorr(v, false);
+    });
+    connect(chbAutoT, &QCheckBox::toggled, this, [this](bool on) {
+        unit->setTimeCorr(unit->manualTimeMs(), on);
+        offsetFieldUi();
+    });
+    connect(unit, &FtUnit::timeCorrChanged, this, &Js8Panel::syncTimeUi);
     for(QSpinBox *s : { sbFa, sbFb, sbOffset })
         connect(s, QOverload<int>::of(&QSpinBox::valueChanged), this, &Js8Panel::applySettings);
 
@@ -381,7 +394,11 @@ void Js8Panel::wfSettings()
 void Js8Panel::loadSettings()
 {
     QSettings st(QDir::homePath() + "/AetherSDR-FTX/Options.ini", QSettings::IniFormat);
-    const int ftAuto = st.value("FT/AutoOffsetGoodMs", 0).toInt();
+    // AetherSDR, build 1148: the time correction is one for all the modes, under the FT window's
+    // keys; the JS8 window's own of old only while the FT window has none
+    const int tcMan = st.value("FT/TimeOffsetMs", st.value("JS8/TimeOffsetMs", 0)).toInt();
+    const bool tcAuto = st.value("FT/AutoTime", st.value("JS8/AutoTime", true)).toBool();
+    const int tcSavedMs = st.value("FT/AutoOffsetGoodMs", st.value("JS8/AutoOffsetGoodMs", 0)).toInt();
     st.beginGroup("JS8");
     int m = st.value("Mode", FtUnit::JS8N).toInt();
     if(m != FtUnit::JS8N && m != FtUnit::JS8F && m != FtUnit::JS8T && m != FtUnit::JS8S)
@@ -396,11 +413,9 @@ void Js8Panel::loadSettings()
     leRig->setText(st.value("Rig", "SDR Micron (N7DDC)").toString());
     sbFa->setValue(st.value("Fa", 200).toInt());
     sbFb->setValue(st.value("Fb", 3500).toInt());
-    sbOffset->setValue(st.value("TimeOffsetMs", 0).toInt());
-    chbAutoT->setChecked(st.value("AutoTime", true).toBool());
-    // the time correction: the one found in the FT window until JS8 has its own (the same clock)
-    autoSaved = st.contains("AutoOffsetGoodMs") ? st.value("AutoOffsetGoodMs", 0).toInt()
-                                            : ftAuto;
+    unit->setTimeCorr(tcMan, tcAuto);   // AetherSDR, build 1148
+    unit->setSavedAutoMs(tcSavedMs);
+    syncTimeUi();
     chbPsk->setChecked(st.value("PskReporter", false).toBool());
     chbHb->setChecked(st.value("ShowHB", false).toBool());
     chbEarly->setChecked(st.value("EarlyDecode", true).toBool());
@@ -442,9 +457,10 @@ void Js8Panel::saveSettings()
     st.setValue("Rig", leRig->text().trimmed());
     st.setValue("Fa", sbFa->value());
     st.setValue("Fb", sbFb->value());
-    st.setValue("TimeOffsetMs", sbOffset->value());
-    st.setValue("AutoTime", chbAutoT->isChecked());
-    st.setValue("AutoOffsetGoodMs", autoSaved);
+    // AetherSDR, build 1148: the time correction under the FT window's keys (one for all the modes)
+    st.remove("TimeOffsetMs");
+    st.remove("AutoTime");
+    st.remove("AutoOffsetGoodMs");
     st.setValue("PskReporter", chbPsk->isChecked());
     st.setValue("ShowHB", chbHb->isChecked());
     st.setValue("EarlyDecode", chbEarly->isChecked());
@@ -455,6 +471,9 @@ void Js8Panel::saveSettings()
         st.setValue("WindowGeometry", winGeom);
     saveTxSettings(st);
     st.endGroup();
+    st.setValue("FT/TimeOffsetMs", unit->manualTimeMs());          // AetherSDR, build 1148
+    st.setValue("FT/AutoTime", unit->autoTimeOn());
+    st.setValue("FT/AutoOffsetGoodMs", unit->savedAutoMs());
 }
 
 void Js8Panel::showWindow(const QRect &mainGeom)
@@ -515,8 +534,8 @@ void Js8Panel::applySettings()
     s.nfb = qMax(sbFa->value() + 200, sbFb->value());
     s.nfqso = rxFreq;
     s.mycall = leCall->text().trimmed().toUpper();
-    s.timeOffsetMs = sbOffset->value();
-    s.autoTime = chbAutoT->isChecked();
+    s.timeOffsetMs = unit->manualTimeMs();  // AetherSDR, build 1148: one for all the modes
+    s.autoTime = unit->autoTimeOn();
     s.early = chbEarly->isChecked();
     unit->setSettings(s);
     lbRx->setText(QString("RX %1 Hz").arg(rxFreq));
@@ -606,7 +625,7 @@ void Js8Panel::setDialShown(qint64 hz)
 void Js8Panel::start()
 {
     running = true;
-    unit->setAutoOffset(autoSaved);
+    unit->setAutoOffset(unit->savedAutoMs());   // AetherSDR, build 1148: one for all the modes
     applySettings();
     unit->setActive(true);
     if(wf)
@@ -621,7 +640,7 @@ void Js8Panel::start()
 void Js8Panel::stop()
 {
     if(running)
-        autoSaved = unit->autoGoodMs();
+        unit->setSavedAutoMs(unit->autoGoodMs());   // AetherSDR, build 1148
     running = false;
     haltTx();                           // (MOX off)
     txTick->stop();
@@ -633,12 +652,50 @@ void Js8Panel::stop()
     saveSettings();
 }
 
+// AetherSDR, build 1148: Time corr. as in the FT window (FtPanel::offsetFieldUi)
+void Js8Panel::offsetFieldUi()
+{
+    const bool autoT = unit->autoTimeOn();
+    const int manOffsetMs = unit->manualTimeMs();
+    QSignalBlocker b(sbOffset);
+    sbOffset->setEnabled(!autoT);
+    QString tip = offsetTip;
+    if(!autoT)
+        sbOffset->setValue(manOffsetMs);
+    else
+    {
+        const int a = unit->autoOffsetMs();
+        sbOffset->setValue(manOffsetMs + a);
+        tip = QString("Applied now: %1 ms = %2 ms set by hand %3 %4 ms automatic\n"
+                      "(the automatic part: %5).\n"
+                      "Auto time correction off: the value set by hand again, to be edited.\n"
+                      "One time correction for all the modes (the FT window too)")
+                  .arg(manOffsetMs + a).arg(manOffsetMs).arg(a >= 0 ? "+" : "-").arg(qAbs(a))
+                  .arg(unit->autoSearching() ? QString("searching, no decodes yet") : QString("from the DT of the stations"));
+    }
+    if(sbOffset->toolTip() != tip)
+        sbOffset->setToolTip(tip);
+}
+
+// AetherSDR, build 1148: the time correction changed (here or in the FT window)
+void Js8Panel::syncTimeUi()
+{
+    {
+        QSignalBlocker b(chbAutoT);
+        chbAutoT->setChecked(unit->autoTimeOn());
+    }
+    offsetFieldUi();
+    applySettings();
+}
+
 void Js8Panel::onTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     lbUtc->setText(QDateTime::fromMSecsSinceEpoch(now, Qt::UTC).toString("HH:mm:ss"));
     const int P = FtUnit::periodMs(curMode);
-    const int corr = sbOffset->value() + (chbAutoT->isChecked() ? unit->autoOffsetMs() : 0);
+    const int corr = unit->manualTimeMs() + (unit->autoTimeOn() ? unit->autoOffsetMs() : 0);
+    if(chbAutoT->isChecked())
+        offsetFieldUi();                // AetherSDR, build 1148: the correction applied now, 5 times a second
     pbPeriod->setValue((int)(((now + corr) % P + P) % P * 1000 / P));
     QString lv = QString("In %1 dBFS").arg(unit->levelDb(), 0, 'f', 0);
     if(chbAutoT->isChecked())
