@@ -936,7 +936,6 @@ void FtPanel::applySettings()
     s.timeOffsetMs = unit->manualTimeMs();  // AetherSDR, build 1147 / 1148: set by hand, for all the modes
     s.autoTime = unit->autoTimeOn();
     s.early = chbEarly->isChecked();
-    s.nftx = txFreq;
     s.saveWavs = chbSaveWav && chbSaveWav->isChecked();   // AetherSDR, build 1145
     s.dialHz = dial > 0 ? dial : freqs[modeIndex(curMode)][bandOf[modeIndex(curMode)]];
     unit->setSettings(s);

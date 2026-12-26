@@ -393,8 +393,6 @@ jobs:
           cp -v third_party/libftx/linux64/libftx.so AppDir/usr/bin/
           cp -v third_party/libjs8/linux64/libjs8.so AppDir/usr/bin/
           cp -v third_party/libftx/win64/cty.dat AppDir/usr/bin/
-          # Build 1133: the callsign data base of the multithreaded FT8 decoder (libftx 1.30)
-          cp -v third_party/libftx/ALLCALL7.TXT AppDir/usr/bin/
           cp -v third_party/libfdv/linux64/libfdv.so AppDir/usr/bin/
           cp -v third_party/libfdv/linux64/libcodec2.so.1.2 AppDir/usr/bin/
           mkdir -p AppDir/usr/lib
@@ -482,7 +480,7 @@ jobs:
       - name: Assert the FTX / JS8 / FreeDV modules
         run: |
           set -e
-          for f in libftx.so libjs8.so libfdv.so libcodec2.so.1.2 cty.dat ALLCALL7.TXT; do
+          for f in libftx.so libjs8.so libfdv.so libcodec2.so.1.2 cty.dat; do
             test -f "AppDir/usr/bin/$f" || { echo "::error::AppDir/usr/bin/$f missing"; exit 1; }
           done
           readelf -d AppDir/usr/bin/libfdv.so | grep -E 'RUNPATH|RPATH' || true

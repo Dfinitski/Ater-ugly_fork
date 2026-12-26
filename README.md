@@ -91,8 +91,10 @@ PureSignal are not there yet.
 
 Full notes: [docs/release-notes-build-1142.md](docs/release-notes-build-1142.md).
 
-- **FT8 / FT4 / WSPR:** the multi-threaded FT8 decoder (MTD) of WSJT-X 3.0 on Windows (new
-  `libftx` 1.30, copy it with the program); the WSJT-X UDP protocol for loggers (JTAlert, Log4OM,
+- **FT8 / FT4 / WSPR:** the new `libftx` 1.30 (WSJT-X 3.0; copy it with the program). Its
+  multi-threaded FT8 decoder (MTD) was removed again after this release (build 1151: it found
+  fewer stations than the standard decoder); instead the standard decoder now decodes the band
+  in parts at the same time, and `ALLCALL7.TXT` is no longer needed. The WSJT-X UDP protocol for loggers (JTAlert, Log4OM,
   GridTracker, ...), requests accepted on demand; a station map below the mode's waterfall, also
   in JS8 (click for the card, double-click to call).
 - **RTTY:** macros can be sent again and again; the first transmission after start-up no longer

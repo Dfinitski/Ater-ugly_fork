@@ -67,8 +67,6 @@ public:
         bool    autoTime = true;    // the time correction found by itself (the DT of the stations)
         qint64  dialHz = 0;         // WSPR: the dial frequency (the frequencies of the decodes)
         bool    early = true;       // the early decode: FT8 at 11.8 s (as WSJT-X, Normal / Deep), JS8 at 90 % of the signal
-        // AetherSDR, build 1133 (MicronSDR v405): libftx 1.30
-        int     nftx = 1500;        // the TX audio frequency (Hz) (build 1151: not used, the MTD is gone)
         // AetherSDR, build 1145: the decoder input of every period (FT8 / FT4 / WSPR) into
         // %USERPROFILE%/AetherSDR-FTX/save/yymmdd_hhmmss.wav (UTC of the period start)
         bool    saveWavs = false;
@@ -253,7 +251,6 @@ private:
         int nfn = 0;
     };
     void loadParts(const QString &libPath);
-    int loadCopies(const QString &libPath, const char *tag, int first, int n, FtxDecode *out);   // build 1159
     QString ftxLibPath;
     void decodeBands(const BandJob &j);
     void decodeBand(int k, int parts, const BandJob &j);
@@ -263,6 +260,14 @@ private:
     typedef int (*FtxEncode)(int, const char *, int *, char *);
     typedef int (*WsprEncode)(const char *, unsigned char *);
     FtxEncode fnEncode = 0;
+    // AetherSDR, build 1160: the copies made / found (next to the program first) and removed when old; their
+    // encoders share the calls of the decodes (the hash tables, see shareCalls)
+    int loadCopies(const QString &libPath, const char *tag, int first, int n, FtxDecode *out, FtxEncode *enc);
+    static bool sameLibrary(const QString &a, const QString &b);
+    void cleanCopies(const QString &libPath);
+    void shareCalls(const QVector<Decode> &list, int from, const FtxEncode *enc, int n);
+    FtxEncode fnPartEnc[MAX_PARTS] = { 0, 0, 0, 0 };
+    FtxEncode fnFileEnc[MAX_PARTS] = { 0, 0, 0, 0 };    // the file thread only
     WsprEncode fnWsprEnc = 0;
     QMutex encMtx;
     QList<QPair<int, QString>> encQ;

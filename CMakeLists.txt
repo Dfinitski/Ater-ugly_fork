@@ -3255,16 +3255,26 @@ endif()
 # decoders and encoders of WSJT-X, built by MicronSDR's FT_src with MinGW,
 # everything static inside, C API only) and cty.dat (countries), loaded at run
 # time by src/ftx/FtUnit and FtPanel from the executable's directory.
-# Build 1133: ALLCALL7.TXT too -- the callsign data base of the multithreaded
-# FT8 decoder of libftx 1.30 (WSJT-X 3.0), read from the same directory.
+# Build 1160: no ALLCALL7.TXT any more (it was the callsign data base of the
+# multithreaded FT8 decoder, removed in build 1151). The copies of libftx for
+# the parts of the band (libftx-part1..3) and for the WAV files (libftx-file0..3)
+# made here, next to the program (FtUnit::loadCopies takes them when they are the
+# same library; else it makes its own in the data folder).
 if(WIN32 AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/libftx.dll")
+    set(_FTX_DLL "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/libftx.dll")
     add_custom_command(TARGET AetherSDR POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/libftx.dll"
+            "${_FTX_DLL}"
             "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/cty.dat"
-            "${CMAKE_SOURCE_DIR}/third_party/libftx/ALLCALL7.TXT"
             "$<TARGET_FILE_DIR:AetherSDR>"
-        COMMENT "Copying libftx.dll / cty.dat / ALLCALL7.TXT (FTX) to build directory"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part1.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part2.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part3.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file0.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file1.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file2.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_DLL}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file3.dll"
+        COMMENT "Copying libftx.dll (and its copies for the parts / the WAV files) / cty.dat (FTX) to build directory"
     )
 endif()
 
@@ -3286,13 +3296,20 @@ endif()
 # $ORIGIN) and cty.dat, next to the executable. The AppImage workflow puts
 # them in usr/bin. Build 443: libjs8.so (JS8) too.
 if(UNIX AND NOT APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libftx/linux64/libftx.so")
+    set(_FTX_SO "${CMAKE_SOURCE_DIR}/third_party/libftx/linux64/libftx.so")
     add_custom_command(TARGET AetherSDR POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/third_party/libftx/linux64/libftx.so"
+            "${_FTX_SO}"
             "${CMAKE_SOURCE_DIR}/third_party/libftx/win64/cty.dat"
-            "${CMAKE_SOURCE_DIR}/third_party/libftx/ALLCALL7.TXT"
             "$<TARGET_FILE_DIR:AetherSDR>"
-        COMMENT "Copying libftx.so / cty.dat / ALLCALL7.TXT (FTX) to build directory"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part1.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part2.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-part3.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file0.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file1.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file2.so"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_FTX_SO}" "$<TARGET_FILE_DIR:AetherSDR>/libftx-file3.so"
+        COMMENT "Copying libftx.so (and its copies for the parts / the WAV files) / cty.dat (FTX) to build directory"
     )
 endif()
 if(UNIX AND NOT APPLE AND EXISTS "${CMAKE_SOURCE_DIR}/third_party/libfdv/linux64/libfdv.so")
