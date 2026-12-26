@@ -30,6 +30,7 @@
 #include <QThread>
 #include <QMutex>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <QList>
 #include <QPair>
@@ -70,6 +71,9 @@ public:
         bool    mtd = true;         // FT8, the full decode by the multithreaded decoder of WSJT-X 3.0 (MTD)
         int     mtdThreads = 0;     // its threads: 0 = auto (as WSJT-X), 1 .. 12
         int     nftx = 1500;        // the TX audio frequency (Hz): the MTD decodes the answers there first
+        // AetherSDR, build 1145: the decoder input of every period (FT8 / FT4 / WSPR) into
+        // %USERPROFILE%/AetherSDR-FTX/save/yymmdd_hhmmss.wav (UTC of the period start)
+        bool    saveWavs = false;
     };
 
     FtUnit(QObject *parent = 0);
@@ -92,6 +96,12 @@ public:
     bool js8Encode(int submode, int bits, const QString &frame, int *tones79) const;
     void setSettings(const Settings &s);
     Settings settings();
+    // AetherSDR, build 1145: WAV files decoded in the worker thread, one between the live steps,
+    // in the order given, with the settings of now (FT8 or FT4) and as a period of the receiver:
+    // the level to the same noise, the early decode (FT8, when on), MTD (when on); 12 / 24 / 48 kHz,
+    // 16 / 24 / 32-bit PCM or float, the first channel. The decodes are appended to outPath (text);
+    // fileDecoded() for each file, fileBatchDone() at the end
+    void requestFileDecode(const QStringList &files, const QString &outPath);
     void setActive(bool on);        // the worker runs, the audio thread fills the ring
     bool isActive() const { return active.load(); }
 
@@ -195,6 +205,9 @@ signals:
     // requestEncode(): the channel symbols (FT8 79, FT4 103, WSPR 162; empty: a bad message),
     // sent: the message as it will be decoded
     void encoded(int mode, QString msg, QVector<int> tones, QString sent);
+    // AetherSDR, build 1145: requestFileDecode() -- one file (error: not decoded, why), then the batch
+    void fileDecoded(QString file, int decodes, int earlyDecodes, int earlyMs, int fullMs, QString error);
+    void fileBatchDone(QString outPath, int files, int decodes, int decodeMs);
 
 protected:
     void run() override;
@@ -223,6 +236,12 @@ private:
     QMutex encMtx;
     QList<QPair<int, QString>> encQ;
     void doEncodes();
+    // AetherSDR, build 1145: requestFileDecode()
+    QMutex fileMtx;
+    QStringList fileQ;
+    QString fileOut;
+    int fileBatchFiles = 0, fileBatchDecodes = 0, fileBatchMs = 0;
+    void doFileDecodes();
     static void onDecodeWspr(void *user, float snr, float dt, double freqMHz, float audioHz, int drift, const char *msg);
     QString err;
     typedef void (*Js8Callback)(void *, int, float, float, const char *, int, float, int);

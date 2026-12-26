@@ -12,6 +12,8 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QDebug>
+#include <QDesktopServices>
+#include <QUrl>
 #include <cmath>
 #include <QAbstractItemView>
 #include <algorithm>
@@ -308,7 +310,27 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     g->addWidget(leQrzKey, 9, 3);
     lbPsk = new QLabel("PSK Reporter: off");
     buildUdpUi(g, 10);                  // AetherSDR, build 1135: the WSJT-X UDP protocol
-    g->addWidget(lbPsk, 11, 0, 1, 4);
+    // AetherSDR, build 1145: Save WAVs, Decode WAV...
+    chbSaveWav = new QCheckBox("Save WAVs");
+    chbSaveWav->setToolTip("The decoder input of every period (12 kHz, 16 bit, mono) into\n"
+                           "%USERPROFILE%\\AetherSDR-FTX\\save as yymmdd_hhmmss.wav (UTC of the period),\n"
+                           "as Save All of WSJT-X / MSHV. FT8: about 350 kB a period (85 MB an hour).\n"
+                           "Off at every start of the program");
+    g->addWidget(chbSaveWav, 11, 0);
+    QHBoxLayout *hwv = new QHBoxLayout;
+    pbDecWav = new QPushButton("Decode WAV...");
+    pbDecWav->setFocusPolicy(Qt::NoFocus);
+    pbDecWav->setToolTip("WAV files (WSJT-X / MSHV Save All, or Save WAVs above) decoded one after the other\n"
+                         "as periods of the receiver, with the settings of now (FT8 or FT4: the mode of the window,\n"
+                         "the depth, AP, Search, early decode, MTD): the decodes and the times go into a text file\n"
+                         "(AetherSDR-FTX\\wavtest), opened at the end. 12 / 24 / 48 kHz, 16 / 24 / 32 bit or float.\n"
+                         "The live decoding goes on between the files");
+    hwv->addWidget(pbDecWav);
+    hwv->addStretch(1);
+    g->addLayout(hwv, 11, 1);
+    connect(chbSaveWav, &QCheckBox::toggled, this, &FtPanel::applySettings);
+    connect(pbDecWav, &QPushButton::clicked, this, &FtPanel::decodeWavFiles);
+    g->addWidget(lbPsk, 12, 0, 1, 4);
     g->setColumnStretch(1, 1);
     g->setColumnStretch(3, 1);
     v->addWidget(gbSet);
@@ -430,6 +452,21 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
         onDecoded(p, m, l, ms, false); }, Qt::QueuedConnection);
     connect(unit, &FtUnit::earlyDecoded, this, [this](qint64 p, int m, QVector<FtUnit::Decode> l, int ms) {
         onDecoded(p, m, l, ms, true); }, Qt::QueuedConnection);
+    // AetherSDR, build 1145: Decode WAV...
+    connect(unit, &FtUnit::fileDecoded, this, [this](QString file, int n, int early, int earlyMs, int fullMs, QString error) {
+        if(!error.isEmpty())
+            lbStat->setText(QString("WAV %1: not decoded -- %2").arg(file, error));
+        else
+            lbStat->setText(QString("WAV %1: %2 decodes (early %3), %4 + %5 ms").arg(file).arg(n).arg(early)
+                            .arg(std::max(0, earlyMs)).arg(fullMs));
+    }, Qt::QueuedConnection);
+    connect(unit, &FtUnit::fileBatchDone, this, [this](QString out, int files, int decodes, int ms) {
+        pbDecWav->setEnabled(true);
+        lbStat->setText(QString("WAV: %1 files, %2 decodes (%3 a file), %4 ms a file")
+                        .arg(files).arg(decodes).arg(files > 0 ? QString::number((double)decodes / files, 'f', 1) : QString("0"))
+                        .arg(files > 0 ? ms / files : 0));
+        QDesktopServices::openUrl(QUrl::fromLocalFile(out));
+    }, Qt::QueuedConnection);
     // AetherSDR, build 1135: WSJT-X UDP Status "Decoding" -- a period ended, its decode begins
     connect(unit, &FtUnit::periodStarted, this, [this](qint64, int m) {
         if(!running || FtUnit::isJs8(m) || txOn)
@@ -654,6 +691,35 @@ void FtPanel::saveSettings()
     st.endGroup();
 }
 
+// AetherSDR, build 1145: WAV files decoded as periods of the receiver (FtUnit::requestFileDecode)
+void FtPanel::decodeWavFiles()
+{
+    if(!running)
+    {
+        lbStat->setText("Decode WAV: switch the mode on first");
+        return;
+    }
+    if(curMode != FtUnit::FT8 && curMode != FtUnit::FT4)
+    {
+        lbStat->setText("Decode WAV: FT8 or FT4 only (the mode of the window)");
+        return;
+    }
+    if(wavDir.isEmpty())
+        wavDir = QDir::homePath() + "/AetherSDR-FTX/save";
+    QStringList files = QFileDialog::getOpenFileNames(this, "WAV files to decode", wavDir, "WAV files (*.wav)");
+    if(files.isEmpty())
+        return;
+    files.sort();                       // yymmdd_hhmmss: in time order (the decoder keeps state)
+    wavDir = QFileInfo(files.first()).absolutePath();
+    const QString dir = QDir::homePath() + "/AetherSDR-FTX/wavtest";
+    QDir().mkpath(dir);
+    const QString out = dir + "/decodes-" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss") + ".txt";
+    applySettings();                    // the settings of now
+    pbDecWav->setEnabled(false);
+    lbStat->setText(QString("Decode WAV: %1 files ...").arg(files.size()));
+    unit->requestFileDecode(files, out);
+}
+
 void FtPanel::applySettings()
 {
     if(!running)
@@ -672,6 +738,7 @@ void FtPanel::applySettings()
     s.mtd = chbMtd->isChecked();            // AetherSDR, build 1133
     s.mtdThreads = sbMtdThr->value();
     s.nftx = txFreq;
+    s.saveWavs = chbSaveWav && chbSaveWav->isChecked();   // AetherSDR, build 1145
     s.dialHz = dial > 0 ? dial : freqs[modeIndex(curMode)][bandOf[modeIndex(curMode)]];
     unit->setSettings(s);
     wfSettings();

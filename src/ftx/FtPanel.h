@@ -204,6 +204,12 @@ private:
     QCheckBox *chbAp, *chbPsk, *chbAutoT, *chbEarly, *chbMiles;
     QCheckBox *chbMtd;              // AetherSDR, build 1133: FT8, the multithreaded decoder of WSJT-X 3.0
     QSpinBox *sbMtdThr;             // its threads (0 = auto)
+    // AetherSDR, build 1145: the decoder input of every period into WAV files (off at every
+    // start), and WAV files decoded as periods of the receiver (a reference to compare with)
+    QCheckBox *chbSaveWav = nullptr;
+    QPushButton *pbDecWav = nullptr;
+    QString wavDir;
+    void decodeWavFiles();
     QSet<QString> shownMsgs;           // the messages of the period shown (early + full: once)
     int earlyCount = 0;                // the early decodes of msgsPeriod
     qint64 msgsPeriod = 0;             // the period of shownMsgs
