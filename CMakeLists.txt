@@ -1424,6 +1424,7 @@ set(GUI_SOURCES
     src/gui/RadeApplet.cpp
     src/gui/FtxView.cpp                      # ANAN fork build 380: the FTX mode's view
     src/gui/FtxMapView.cpp                   # ANAN fork build 1131: the FTX map under its waterfall
+    src/gui/PskHeardMe.cpp                   # ANAN fork build 1164: who hears me (PSK Reporter MQTT)
     src/gui/MainWindow_Ftx.cpp
     # Build 381: the FTX mode's window and decoders, MicronSDR's own files.
     src/ftx/FtUnit.cpp

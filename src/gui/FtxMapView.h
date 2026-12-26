@@ -27,6 +27,7 @@ class QTimer;
 namespace AetherSDR {
 
 class MapDisplayWidget;
+class PskHeardMe;
 
 class FtxMapView : public QWidget {
     Q_OBJECT
@@ -37,6 +38,10 @@ public:
         std::function<bool(double&, double&, QString&)> home;  // my locator's place, my call
         std::function<void(const QString&)> call;              // a double click: that station called
         std::function<bool()> miles;                           // the distances in miles
+        // ANAN fork build 1164: the band ("40m") and the mode ("FT8", "JS8")
+        // of the window -- who hears me there (PskHeardMe)
+        std::function<QString()> band;
+        std::function<QString()> mode;
         bool js8 = false;
     };
 
@@ -60,6 +65,9 @@ private:
     QCheckBox* m_labels = nullptr;
     QCheckBox* m_terminator = nullptr;
     QCheckBox* m_dark = nullptr;
+    QCheckBox* m_heardMe = nullptr;     // build 1164: who hears me (PSK Reporter)
+    PskHeardMe* m_heard = nullptr;
+    void updateLegend();
     QLabel* m_status = nullptr;
     QTimer* m_fade = nullptr;
     Source m_source;

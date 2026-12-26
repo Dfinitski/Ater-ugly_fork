@@ -23,6 +23,7 @@
 #include "core/AppSettings.h"
 #include "ftx/FtUnit.h"
 #include "ftx/FtWaterfall.h"
+#include "ftx/FtNet.h"            // build 1164: FtLog::band
 #include "models/PanadapterModel.h"
 #include "models/SliceModel.h"
 
@@ -204,12 +205,18 @@ static void ftxWireMap(FtxView* view, FtPanel* ft, Js8Panel* js8, bool useJs8)
         src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
         src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
         src.miles = [p]() { return p && p->milesShown(); };
+        // Build 1164: who hears me on this band, in JS8 (PskHeardMe)
+        src.band = [p]() { return p ? FtLog::band(p->dialHz()) : QString(); };
+        src.mode = []() { return QStringLiteral("JS8"); };
     } else if (ft) {
         QPointer<FtPanel> p(ft);
         src.stations = [p](int maxAgeSec) { return p ? p->mapStations(maxAgeSec) : QVector<FtxMapStation>(); };
         src.home = [p](double& lat, double& lon, QString& label) { return p && p->mapHome(lat, lon, label); };
         src.call = [p](const QString& call) { if (p) p->callStationByCall(call); };
         src.miles = [p]() { return p && p->milesShown(); };
+        // Build 1164: who hears me on this band and mode (PskHeardMe)
+        src.band = [p]() { return p ? FtLog::band(p->dialHz()) : QString(); };
+        src.mode = [p]() { return p ? QString::fromLatin1(FtUnit::modeName(p->mode())) : QString(); };
     }
     view->map()->setSource(src);
 }
