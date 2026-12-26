@@ -258,6 +258,28 @@ bool readWav12k(const QString &path, std::vector<float> &out, QString *err)
     return true;
 }
 
+// AetherSDR, build 1150: the gain of the decoder input (float -> int16). FT8 / FT4: the median of
+// the rms of 50 ms blocks to 1000 (was 50), the peak kept below 24000, rounded. At 50 the noise
+// between the signals of a busy band lay a few counts above the 16-bit steps: a WAV of MSHV (by TCI)
+// gave 65 decodes at 50, 66 at 200, 67 at 1000 and 3000 and at its own level (rms 1800). Never
+// below the old gain; JS8 and WSPR as before (50, truncated)
+double ftxInputGain(double med, double peak, bool ftx)
+{
+    const double g0 = 50.0 / std::max(1e-12, med);
+    if(!ftx)
+        return g0;
+    double g = 1000.0 / std::max(1e-12, med);
+    if(peak > 0.0)
+        g = std::min(g, 24000.0 / peak);
+    return std::max(g, g0);
+}
+
+short ftxToShort(double v, bool ftx)
+{
+    v = std::max(-32767.0, std::min(32767.0, v));
+    return ftx ? (short)lround(v) : (short)v;
+}
+
 // AetherSDR, build 1145: x[0 .. upto) to int16 as a period of the receiver: the median of the
 // rms of 50 ms blocks to 50 (zeros after upto); false: too little audio
 bool wavToDecoder(const std::vector<float> &x, int upto, std::vector<short> &b16)
@@ -275,9 +297,12 @@ bool wavToDecoder(const std::vector<float> &x, int upto, std::vector<short> &b16
     if(blk.size() < 10)
         return false;
     std::nth_element(blk.begin(), blk.begin() + blk.size() / 2, blk.end());
-    const double g = 50.0 / std::max(1e-12, blk[blk.size() / 2]);
+    double pk = 0.0;
     for(int q = 0; q < upto; q++)
-        b16[(size_t)q] = (short)std::max(-32767.0, std::min(32767.0, x[(size_t)q] * g));
+        pk = std::max(pk, (double)fabs(x[(size_t)q]));
+    const double g = ftxInputGain(blk[blk.size() / 2], pk, true);     // build 1150: as the receiver
+    for(int q = 0; q < upto; q++)
+        b16[(size_t)q] = ftxToShort(x[(size_t)q] * g, true);
     return true;
 }
 
@@ -1068,9 +1093,13 @@ void FtUnit::run()
                     if((int)blk.size() >= std::min(100, EARLY / 1200) && firstPos < 12000)  // the period from its start
                     {
                         std::nth_element(blk.begin(), blk.begin() + blk.size() / 2, blk.end());
-                        const double g = 50.0 / std::max(1e-12, blk[blk.size() / 2]);
+                        // AetherSDR, build 1150: FT8 a higher level (ftxInputGain), JS8 as before
+                        double pk = 0.0;
+                        for(int q = from; q <= to; q++)
+                            pk = std::max(pk, (double)fabs(pbuf[q]));
+                        const double g = ftxInputGain(blk[blk.size() / 2], pk, !js8);
                         for(int q = 0; q < N; q++)
-                            buf16[q] = (short)std::max(-32767.0, std::min(32767.0, pbuf[q] * g));
+                            buf16[q] = ftxToShort(pbuf[q] * g, !js8);
                         const QTime tm = QDateTime::fromMSecsSinceEpoch(curP * P, Qt::UTC).time();
                         const int nutc = tm.hour() * 10000 + tm.minute() * 100 + tm.second();
                         DecodeCtx ctx { &earlyList };
@@ -1124,7 +1153,12 @@ void FtUnit::run()
                 }
                 std::nth_element(blk.begin(), blk.begin() + blk.size() / 2, blk.end());
                 const double med = std::max(1e-12, blk[blk.size() / 2]);
-                const double g = 50.0 / med;
+                // AetherSDR, build 1150: FT8 / FT4 a higher level (ftxInputGain), JS8 / WSPR as before
+                const bool ftxLevel = !js8 && !wspr;
+                double pk = 0.0;
+                for(int q = from; q <= to; q++)
+                    pk = std::max(pk, (double)fabs(pbuf[q]));
+                const double g = ftxInputGain(med, pk, ftxLevel);
                 {
                     float nd, pd;
                     levelOf(pbuf, from, to, &nd, &pd);
@@ -1135,7 +1169,7 @@ void FtUnit::run()
                 for(int q = 0; q < N; q++)
                 {
                     const double v = pbuf[q] * g;
-                    buf16[q] = (short)std::max(-32767.0, std::min(32767.0, v));
+                    buf16[q] = ftxToShort(v, ftxLevel);
                 }
                 const QDateTime dt = QDateTime::fromMSecsSinceEpoch(curP * P, Qt::UTC);
                 const QTime tm = dt.time();
@@ -1205,7 +1239,7 @@ void FtUnit::run()
                 {
                     writeWav("ft_audio.wav", buf16.data(), N, 1);
                     for(int q = 0; q < 2 * N; q++)
-                        c16[q] = (short)std::max(-32767.0, std::min(32767.0, cbuf[q] * g));
+                        c16[q] = (short)std::max(-32767.0, std::min(32767.0, cbuf[q] * 50.0 / med));   // build 1150: the level of before
                     writeWav("ft_iq.wav", c16.data(), N, 2);
                     {
                         // the receiver audio (what the speaker gets, before the volume)
