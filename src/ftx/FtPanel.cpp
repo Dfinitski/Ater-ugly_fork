@@ -50,6 +50,79 @@ static const struct { int mode, band; qint64 hz; const char *note; } ALT_FREQ[] 
 // AetherSDR: no stylesheet of its own -- the window takes the program's theme
 // (applyAppTheme() where it is created).
 
+namespace {
+
+// AetherSDR, build 1154: the clock of the top row. Looks as the label it was (its font, colour,
+// place); the digits are drawn in cells of the widest digit, so a second does not change the
+// width of the text: it neither jitters nor moves the row. Its size: six such cells and the
+// two colons, nothing more
+class FtxClockLabel : public QLabel
+{
+public:
+    explicit FtxClockLabel(const QString &t) : QLabel(t) {}
+    QSize sizeHint() const override
+    {
+        const QFontMetrics fm = fontMetrics();
+        const QMargins m = contentsMargins();
+        return QSize(6 * digitW(fm) + 2 * fm.horizontalAdvance(QLatin1Char(':')) + m.left() + m.right(),
+                     QLabel::sizeHint().height());
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+protected:
+    static int digitW(const QFontMetrics &fm)
+    {
+        int w = 0;
+        for(char c = '0'; c <= '9'; c++)
+            w = std::max(w, fm.horizontalAdvance(QLatin1Char(c)));
+        return w;
+    }
+    void changeEvent(QEvent *e) override
+    {
+        QLabel::changeEvent(e);
+        if(e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange)
+            updateGeometry();
+    }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.setFont(font());
+        p.setPen(palette().color(foregroundRole()));
+        const QFontMetrics fm = fontMetrics();
+        const int dw = digitW(fm);
+        const QRect r = contentsRect();
+        int x = r.left();
+        for(const QChar c : text())
+        {
+            const int w = c.isDigit() ? dw : fm.horizontalAdvance(c);
+            p.drawText(QRect(x, r.top(), w, r.height()), Qt::AlignCenter, QString(c));
+            x += w;
+        }
+    }
+};
+
+// AetherSDR, build 1154: the band list of the top row -- its look as before, the text centred in
+// the field the style gives it (the combo less its frame, padding and arrow)
+class FtxCenterCombo : public QComboBox
+{
+public:
+    FtxCenterCombo() : QComboBox() {}
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QStylePainter p(this);
+        QStyleOptionComboBox opt;
+        initStyleOption(&opt);
+        const QString t = opt.currentText;
+        opt.currentText.clear();
+        p.drawComplexControl(QStyle::CC_ComboBox, opt);
+        const QRect r = style()->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
+        p.setPen(opt.palette.color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::ButtonText));
+        p.drawText(r, Qt::AlignCenter, fontMetrics().elidedText(t, Qt::ElideRight, r.width()));
+    }
+};
+
+} // namespace
+
 FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     : QWidget(parent), unit(u), curMode(FtUnit::FT8), dial(0), running(false), rxFreq(1500), txFreq(1500),
       autoSaved(0), ctyLoaded(false), lastPeriodShown(0)
@@ -81,6 +154,10 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
         b->setCheckable(true);
         b->setMinimumWidth(46);   // AetherSDR: no fixed width -- the theme's font and padding cut "WSPR"
         b->setFocusPolicy(Qt::NoFocus);
+        // AetherSDR, build 1154: "WSPR" was cut by the 9 px side padding of the window style
+        // (the button is no wider for it); its padding narrower, the size of the button as before
+        if(modes[i] == FtUnit::WSPR)
+            b->setStyleSheet("QPushButton { padding-left: 1px; padding-right: 1px; }");
         bgMode->addButton(b, modes[i]);
         h1->addWidget(b);
     }
@@ -96,12 +173,13 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     }
     connect(bgMode, &QButtonGroup::idClicked, this, [this](int m) { setMode(m); });
     h1->addSpacing(10);
-    cbBand = new QComboBox;
+    cbBand = new FtxCenterCombo;          // AetherSDR, build 1154: the text centred
     cbBand->setFixedWidth(74);   // AetherSDR, 390: room for the arrow
     h1->addWidget(cbBand);
     cbFreq = new QComboBox;
     cbFreq->setEditable(true);
     cbFreq->setFixedWidth(112);
+    cbFreq->lineEdit()->setAlignment(Qt::AlignCenter);   // AetherSDR, build 1154: the text centred
     cbFreq->view()->setMinimumWidth(200);   // AetherSDR, 390: the notes of the list
     cbFreq->setToolTip("The dial frequency, kHz (USB). Type another one and Enter: kept for this band and mode");
     h1->addWidget(cbFreq);
@@ -123,12 +201,11 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     pbSettings->setToolTip("The settings of the mode");
     h1->addWidget(pbSettings);
     h1->addSpacing(8);
-    lbUtc = new QLabel("--:--:--");
+    lbUtc = new FtxClockLabel("--:--:--");    // AetherSDR, build 1154: no jitter, no room to spare
     QFont fu = lbUtc->font();
     fu.setPointSize(fu.pointSize() + 4);
     fu.setBold(true);
     lbUtc->setFont(fu);
-    lbUtc->setAlignment(Qt::AlignCenter);  // AetherSDR, build 1153: centred in its room (onTick)
     h1->addWidget(lbUtc);
     v->addLayout(h1);
     connect(cbBand, QOverload<int>::of(&QComboBox::activated), this, &FtPanel::onBand);
@@ -1009,18 +1086,6 @@ void FtPanel::onTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     lbUtc->setText(QDateTime::fromMSecsSinceEpoch(now, Qt::UTC).toString("HH:mm:ss"));
-    // AetherSDR, build 1153: the clock's room fixed -- its width followed the digits and moved the
-    // whole row. The widest digit six times and two colons in the font it is drawn with (the
-    // window style is applied by now), a little to spare; it only grows
-    {
-        const QFontMetrics fm = lbUtc->fontMetrics();
-        int dig = 0;
-        for(char c = '0'; c <= '9'; c++)
-            dig = std::max(dig, fm.horizontalAdvance(QLatin1Char(c)));
-        const int w = 6 * dig + 2 * fm.horizontalAdvance(QLatin1Char(':')) + 8;
-        if(lbUtc->minimumWidth() < w)
-            lbUtc->setMinimumWidth(w);
-    }
     const int P = FtUnit::periodMs(curMode);
     const int corr = unit->manualTimeMs() + (unit->autoTimeOn() ? unit->autoOffsetMs() : 0);
     if(chbAutoT->isChecked())
