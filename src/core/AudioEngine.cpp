@@ -1117,9 +1117,11 @@ AudioEngine::createMnrFilter(const QString& label, int producerRate) const
 #endif
 
 std::unique_ptr<NnrFilter>
-AudioEngine::createNnrFilter(const QString& label, int producerRate) const
+AudioEngine::createNnrFilter(const QString& label, int producerRate, double resampleTransBandPct) const
 {
-    auto filter = std::make_unique<NnrFilter>(producerRate);
+    // ANAN fork build 1163: the main receiver path with 30 % (as the
+    // receivers' own filters of 591 / 596: 2 x 4.4 ms instead of 2 x 70.6 ms).
+    auto filter = std::make_unique<NnrFilter>(producerRate, 2, resampleTransBandPct);
     if (!filter->isValid()) {
         qCWarning(lcAudio).noquote()
             << "AudioEngine: NNR create_nnr() failed for" << label;
@@ -1150,9 +1152,9 @@ NnrFilter* AudioEngine::nnrForSource(
 
 #ifdef HAVE_DFNR
 std::unique_ptr<DeepFilterFilter>
-AudioEngine::createDfnrFilter(const QString& label, int producerRate) const
+AudioEngine::createDfnrFilter(const QString& label, int producerRate, double resampleTransBandPct) const
 {
-    auto filter = std::make_unique<DeepFilterFilter>(producerRate);
+    auto filter = std::make_unique<DeepFilterFilter>(producerRate, 2, resampleTransBandPct);   // build 1163
     if (!filter->isValid()) {
         qCWarning(lcAudio).noquote()
             << "AudioEngine: DFNR df_create() failed for" << label;
@@ -5059,12 +5061,12 @@ bool AudioEngine::prepareMainPcmDsp()
     m_nnr.reset();
     m_kiwiSdrNnr.reset();
     if (m_nnrEnabled) {
-        m_nnr = createNnrFilter(QStringLiteral("main RX"), rate);
+        m_nnr = createNnrFilter(QStringLiteral("main RX"), rate, 30.0);   // build 1163
     }
 #ifdef HAVE_DFNR
     m_dfnr.reset();
     if (m_dfnrEnabled) {
-        m_dfnr = createDfnrFilter(QStringLiteral("main RX"), rate);
+        m_dfnr = createDfnrFilter(QStringLiteral("main RX"), rate, 30.0);   // build 1163
         if (m_dfnr) {
             applyDfnrSettingsFromAppSettings(*m_dfnr);
         }
@@ -8261,11 +8263,10 @@ void AudioEngine::setNr2Enabled(bool on)
         // Build 590: no reading until the radio sends one.
         m_nrGainActive.store(false, std::memory_order_relaxed);
         if (on) {
-            // Build 591: one method per receiver -- the receiver's own
-            // methods exclude each other; and the post-processing
-            // ones too (build 1118) -- one noise reduction at a time.
-            if (m_nnrProxy)  setNnrEnabled(false);
-            if (m_dfnrProxy) setDfnrEnabled(false);
+            // Build 1163: one noise reduction at a time -- NNR and DFNR are
+            // again the common audio's (client filters), as the others.
+            if (m_nnrEnabled)  setNnrEnabled(false);
+            if (m_dfnrEnabled) setDfnrEnabled(false);
             dropPostProcessingNr();
         }
         qCDebug(lcAudio) << "AudioEngine: NR2 (in the radio)" << (on ? "on" : "off");
@@ -9124,27 +9125,15 @@ void AudioEngine::setNnrEnabled(bool on)
         emit nnrEnabledChanged(false);
         return;
     }
-    // Build 591: NNR is the selected receiver's own (Hl2AudioMixer) -- only
-    // its state is kept here, the client filter is not made.
-    if (m_nr2External.load() && !m_nnrEnabled) {
-        if (m_nnrProxy == on)
-            return;
-        m_nnrProxy = on;
-        m_nrGainActive.store(false, std::memory_order_relaxed);
-        if (on) {
-            if (m_nr2Proxy)  setNr2Enabled(false);
-            if (m_dfnrProxy) setDfnrEnabled(false);
-            dropPostProcessingNr();   // build 1118: one noise reduction at a time
-        }
-        qCDebug(lcAudio) << "AudioEngine: NNR (the receiver's)" << (on ? "on" : "off");
-        emit nnrEnabledChanged(on);
-        return;
-    }
+    // ANAN fork build 1163 (operator, 26.12: "all the noise reductions alike
+    // again, on the common audio"): NNR is no longer each receiver's own
+    // (591, Hl2AudioMixer) -- the client filter on the mixed audio again.
     if (m_nnrEnabled == on) return;
     std::unique_lock<std::recursive_mutex> lock(m_dspMutex);
     ++m_dspConfigurationGeneration;
     if (on) {
         // Disable all other NR modes — they're mutually exclusive
+        dropReceiverNr();   // build 1163: the receivers' NR2 (EMNR) too
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_rn2Enabled)  setRn2Enabled(false);
         if (m_nr4Enabled)  setNr4Enabled(false);
@@ -9153,7 +9142,7 @@ void AudioEngine::setNnrEnabled(bool on)
         if (m_mnrEnabled)  setMnrEnabled(false);
         m_nnrStrength.store(NnrSettings::strength());
         m_nnrModel.store(NnrSettings::model());
-        m_nnr = createNnrFilter(QStringLiteral("main RX"), m_rxProducerRate.load());
+        m_nnr = createNnrFilter(QStringLiteral("main RX"), m_rxProducerRate.load(), 30.0);   // build 1163
         if (!m_nnr) {
             m_nnr.reset();
             emit nnrEnabledChanged(false);
@@ -9321,34 +9310,21 @@ void AudioEngine::setDfnrEnabled(bool on)
         emit dfnrEnabledChanged(false);
         return;
     }
-    // Build 591: DFNR is the selected receiver's own (Hl2AudioMixer) -- only
-    // its state is kept here, the client filter is not made.
-    if (m_nr2External.load() && !m_dfnrEnabled) {
-        if (m_dfnrProxy == on)
-            return;
-        m_dfnrProxy = on;
-        m_nrGainActive.store(false, std::memory_order_relaxed);
-        if (on) {
-            if (m_nr2Proxy) setNr2Enabled(false);
-            if (m_nnrProxy) setNnrEnabled(false);
-            dropPostProcessingNr();   // build 1118: one noise reduction at a time
-        }
-        qCDebug(lcAudio) << "AudioEngine: DFNR (the receiver's)" << (on ? "on" : "off");
-        emit dfnrEnabledChanged(on);
-        return;
-    }
+    // ANAN fork build 1163: DFNR is no longer each receiver's own (591,
+    // Hl2AudioMixer) -- the client filter on the mixed audio again.
     if (m_dfnrEnabled == on) return;
     std::unique_lock<std::recursive_mutex> lock(m_dspMutex);
     ++m_dspConfigurationGeneration;
     if (on) {
         // Mutual exclusion with all other NR modes
+        dropReceiverNr();   // build 1163: the receivers' NR2 (EMNR) too
         if (m_nr2Enabled)  setNr2Enabled(false);   // build 591: the client's only (never, on ANAN)
         if (m_rn2Enabled)  setRn2Enabled(false);
         if (m_nr4Enabled)  setNr4Enabled(false);
         if (m_mnrEnabled)  setMnrEnabled(false);
         if (m_nvAfxEnabled) setNvAfxEnabled(false);
         if (m_nnrEnabled)  setNnrEnabled(false);
-        m_dfnr = createDfnrFilter(QStringLiteral("Flex"), m_rxProducerRate.load());
+        m_dfnr = createDfnrFilter(QStringLiteral("main RX"), m_rxProducerRate.load(), 30.0);   // build 1163
         if (!m_dfnr) {
             m_dfnr.reset();
             emit dfnrEnabledChanged(false);

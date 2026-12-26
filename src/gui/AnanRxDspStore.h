@@ -14,6 +14,11 @@
 // receiver with its own; the engine's switches stand for the SELECTED
 // receiver's (MainWindow::ananRxNrApply). NR4, RN2, BNR and MNR are the
 // post-processing of the mixed audio and are not kept per receiver.
+// Build 1163 (operator, 26.12): every noise reduction is the common audio's
+// again, one for all receivers (NR2: the same EMNR in every receiver at
+// once); the receiver row's NR button is gone. "NrOn" / "NrMethod" here only
+// mirror what runs (MainWindow::ananRxNrSyncFromEngine) for TCI's
+// rx_nr_enable; the NB keys are per receiver as before.
 
 #include "core/AppSettings.h"
 #include "core/backends/NoiseBlankerKind.h"
