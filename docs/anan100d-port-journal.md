@@ -19465,6 +19465,32 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 - **Окно AetherRX / апплет.** Строка METHOD снова без «Receiver B · » / «Common audio · ». Сноска 591 «* This noise reduction is part of the post-processing…» на страницах NR4 / MNR / RN2 / BNR убрана.
 - **При выходе** сохраняется метод, который работает, любой из семи (раньше только метод постобработки).
 
+### Релиз сборки 1163 — заметки, README, переносной архив (26.12.2026)
+
+Оператор, 26.12: «делаем релиз».
+
+- `docs/release-notes-build-1163.md` — изменения после релиза 1142, без упоминания Micron и Thetis:
+  - декодер FT8 / FT4: выборки без скачков времени и без скачка посреди периода, громче вход, MTD убран, части полосы одновременно с общими хэшами позывных, станции по мере декода, AP decoding рядом с Early decode (1143–1151, 1158–1160);
+  - Save WAVs и Decode WAV… в своём потоке (1145, 1159);
+  - одна коррекция времени для всех режимов, поле показывает применяемую (1147, 1148);
+  - окно FTX: часы, WSPR, текст диапазона и частоты (1144, 1153–1157);
+  - RTTY: кнопка Log, %m из окна FTX (1161);
+  - шумодавы снова на общем звуке, кнопка NR в апплете приёма убрана (1163);
+  - FreeDV Reporter: позывной и локатор из окна FTX (1162);
+  - «Not tested on a radio»: всё новое пока не подтверждено.
+- Обновление Windows с 1142: `AetherSDR.exe` и семь копий `libftx-part1..3.dll` / `libftx-file0..3.dll` (без них программа сделает копии сама); `ALLCALL7.TXT` больше не нужен. С 1123/1120 — ещё `libftx.dll`, с 1103 — папка `models`.
+- README: раздел «## Build 1163»; раздел 1120 убран, его заметки в начале списка прежних.
+- Архив `AetherSDR-ANAN-build1163-win64-portable.zip` (папка `AetherSDR-ANAN-build1163`):
+  - собран из архива 1142;
+  - `AetherSDR.exe` с рабочего стола: 93 371 392 байта, SHA-256 d9304290…fe38c70. В нём есть строки «Log the RTTY QSO» (1161), «FT/MyGrid» (1162), «AnanNrLastMethod» (1163), «libftx-%1%2» (1160);
+  - `ALLCALL7.TXT` убран; добавлены `libftx-part1..3.dll` и `libftx-file0..3.dll` — копии `libftx.dll` 1.30 (совпадает с `third_party/libftx/win64`);
+  - `README-build1163.md` вместо `README-build1142.md`;
+  - остальные записи без изменений;
+  - 111 записей, 222 087 218 байт, SHA-256 `ca3063fb3cf16695f5340c32994157ac4470fe79ca2b9eafe20fecd051608af7`;
+  - записан в `C:\Users\user\Desktop\AetherSDR-Release`.
+- Установщик Windows собирается не в CI: в него нужно положить семь копий libftx и убрать `ALLCALL7.TXT`. AppImage и dmg `ALLCALL7.TXT` больше не берут (1160).
+- Тег `build-1163`, релиз на GitHub, установщик, AppImage и dmg — оператор.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

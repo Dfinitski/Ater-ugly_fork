@@ -87,6 +87,20 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1163
+
+Full notes: [docs/release-notes-build-1163.md](docs/release-notes-build-1163.md).
+
+- **FT8 / FT4:** the received audio without time jumps (about a third more decodes) and a louder
+  decoder input; the MTD removed again, the standard decoder decodes the band in parts at the
+  same time (66 stations in about 1 s on a reference recording), callsigns shared between the
+  parts; stations shown as they are decoded; Save WAVs and Decode WAV... (in its own thread).
+- **Time correction:** one for all modes (FT and JS8); the field shows the correction applied.
+- **RTTY:** a Log button -- the QSO into the ADIF log, to the logger (WSJT-X UDP) and to QRZ.com;
+  `%m` takes My call of the FTX window.
+- **Noise reduction:** all methods on the common audio again, one for all receivers; the receiver
+  row's NR button removed.
+
 ## Build 1142
 
 Full notes: [docs/release-notes-build-1142.md](docs/release-notes-build-1142.md).
@@ -116,24 +130,7 @@ Full notes: [docs/release-notes-build-1123.md](docs/release-notes-build-1123.md)
 - **Marker:** the level is the signal under the cross again, on the waterfall too; Show Max in
   Filter keeps a third line with the difference to the strongest bubble; Peaks 0 hides the bubbles.
 
-## Build 1120
-
-Full notes: [docs/release-notes-build-1120.md](docs/release-notes-build-1120.md).
-
-- **RTTY:** RTTY mode for the ANAN radios; DeepRTTY neural decoder included, switchable with the
-  classic one in the RTTY pane; RTTY transmit after MMTTY -- a keyboard with F1 ... F12 macros
-  (%c %m %r %t, `\` back to receive), Call field, Pause / Esc.
-- **CW:** DeepCW and DeepFist models included, nothing downloaded.
-- **CAT and PTT:** PTT by the RTS / DTR line of a virtual COM port pair in the CAT applet (no
-  bridge script); the Serial & Controllers PTT input also keys in DIGU / DIGL.
-- **Panadapter:** the marker shows the scale's level at its height; Show Max in Filter bubbles
-  (Peaks, Hold, Drop) and the marker's difference to the strongest one; band memory no longer
-  stores another band's width.
-- **Noise reduction:** the applet's height follows the method; one noise reduction at a time,
-  each receiver with its own (NR2 / NNR / DFNR), the common audio's (NR4 / MNR / RN2 / BNR) only
-  when no receiver has one; the METHOD line says whose method runs.
-
-Earlier notes: [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
