@@ -12,6 +12,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QDebug>
+#include <QSignalBlocker>
 #include <QDesktopServices>
 #include <QUrl>
 #include <cmath>
@@ -229,6 +230,7 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     sbOffset->setSingleStep(10);
     sbOffset->setToolTip("Added to the time of the received samples: the delay of the device and of\n"
                          "the program; set it so that DT of the stations is about 0");
+    offsetTip = sbOffset->toolTip();     // AetherSDR, build 1147
     g->addWidget(sbOffset, 2, 3);
     chbPsk = new QCheckBox("PSK Reporter");
     chbPsk->setToolTip("Spots of the stations heard to pskreporter.info (FT8, FT4, WSPR; needs my call and locator)");
@@ -365,6 +367,13 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     connect(chbMtd, &QCheckBox::toggled, this, &FtPanel::applySettings);     // AetherSDR, build 1133
     connect(sbMtdThr, QOverload<int>::of(&QSpinBox::valueChanged), this, &FtPanel::applySettings);
     connect(chbMiles, &QCheckBox::toggled, this, [this]() { distUnitsUi(); });
+    // AetherSDR, build 1147: a value typed in (auto correction off) is the one set by hand; the
+    // display of the applied one (auto on) is set with the signals blocked. Before applySettings.
+    connect(sbOffset, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v) {
+        if(!chbAutoT->isChecked())
+            manOffsetMs = v;
+    });
+    connect(chbAutoT, &QCheckBox::toggled, this, [this]() { offsetFieldUi(); });
     for(QSpinBox *s : { sbFa, sbFb, sbOffset })
         connect(s, QOverload<int>::of(&QSpinBox::valueChanged), this, &FtPanel::applySettings);
 
@@ -582,11 +591,16 @@ void FtPanel::loadSettings()
     chbAp->setChecked(st.value("AP", true).toBool());
     sbFa->setValue(st.value("Fa", 200).toInt());
     sbFb->setValue(st.value("Fb", 3500).toInt());
-    sbOffset->setValue(st.value("TimeOffsetMs", 0).toInt());
+    manOffsetMs = st.value("TimeOffsetMs", 0).toInt();     // AetherSDR, build 1147: set by hand
+    {
+        QSignalBlocker b(sbOffset);
+        sbOffset->setValue(manOffsetMs);
+    }
     chbPsk->setChecked(st.value("PskReporter", false).toBool());
     chbWsprNet->setChecked(st.value("WsprNet", false).toBool());
     leQrzKey->setText(st.value("QrzApiKey", "").toString());
     chbAutoT->setChecked(st.value("AutoTime", true).toBool());
+    offsetFieldUi();                    // AetherSDR, build 1147
     chbEarly->setChecked(st.value("EarlyDecode", true).toBool());
     chbMtd->setChecked(st.value("MtdDecode", true).toBool());       // AetherSDR, build 1133
     sbMtdThr->setValue(st.value("MtdThreads", 0).toInt());
@@ -669,7 +683,7 @@ void FtPanel::saveSettings()
     st.setValue("AP", chbAp->isChecked());
     st.setValue("Fa", sbFa->value());
     st.setValue("Fb", sbFb->value());
-    st.setValue("TimeOffsetMs", sbOffset->value());
+    st.setValue("TimeOffsetMs", manOffsetMs);      // AetherSDR, build 1147: the one set by hand
     st.setValue("PskReporter", chbPsk->isChecked());
     st.setValue("WsprNet", chbWsprNet->isChecked());
     st.setValue("QrzApiKey", leQrzKey->text().trimmed());
@@ -735,7 +749,7 @@ void FtPanel::applySettings()
     s.nfb = qMax(sbFa->value() + 200, sbFb->value());
     s.nfqso = rxFreq;
     s.mycall = leCall->text().trimmed().toUpper();
-    s.timeOffsetMs = sbOffset->value();
+    s.timeOffsetMs = manOffsetMs;       // AetherSDR, build 1147: set by hand (the auto part is the unit's)
     s.autoTime = chbAutoT->isChecked();
     s.early = chbEarly->isChecked();
     s.mtd = chbMtd->isChecked();            // AetherSDR, build 1133
@@ -979,12 +993,38 @@ void FtPanel::stop()
     saveSettings();
 }
 
+// AetherSDR, build 1147: Time corr. -- auto correction on: disabled, the correction applied now
+// (by hand + automatic, the tool tip says which and whether it searches); off: the value set by hand
+void FtPanel::offsetFieldUi()
+{
+    const bool autoT = chbAutoT->isChecked();
+    QSignalBlocker b(sbOffset);
+    sbOffset->setEnabled(!autoT);
+    QString tip = offsetTip;
+    if(!autoT)
+        sbOffset->setValue(manOffsetMs);
+    else
+    {
+        const int a = unit->autoOffsetMs();
+        sbOffset->setValue(manOffsetMs + a);
+        tip = QString("Applied now: %1 ms = %2 ms set by hand %3 %4 ms automatic\n"
+                      "(the automatic part: %5).\n"
+                      "Auto time correction off: the value set by hand again, to be edited")
+                  .arg(manOffsetMs + a).arg(manOffsetMs).arg(a >= 0 ? "+" : "-").arg(qAbs(a))
+                  .arg(unit->autoSearching() ? QString("searching, no decodes yet") : QString("from the DT of the stations"));
+    }
+    if(sbOffset->toolTip() != tip)
+        sbOffset->setToolTip(tip);
+}
+
 void FtPanel::onTick()
 {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     lbUtc->setText(QDateTime::fromMSecsSinceEpoch(now, Qt::UTC).toString("HH:mm:ss"));
     const int P = FtUnit::periodMs(curMode);
-    const int corr = sbOffset->value() + (chbAutoT->isChecked() ? unit->autoOffsetMs() : 0);
+    const int corr = manOffsetMs + (chbAutoT->isChecked() ? unit->autoOffsetMs() : 0);
+    if(chbAutoT->isChecked())
+        offsetFieldUi();                // AetherSDR, build 1147: the correction applied now, 5 times a second
     pbPeriod->setValue((int)(((now + corr) % P + P) % P * 1000 / P));
     QString lv = unit->levelDb() > -199.0f
                  ? QString("In %1 dBFS, pk %2").arg(unit->levelDb(), 0, 'f', 0).arg(unit->peakDb(), 0, 'f', 0)

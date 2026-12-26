@@ -220,6 +220,11 @@ private:
     QString dist(double km) const;     // km or miles (the setting), "" for none
     void distUnitsUi();
     QSpinBox *sbFa, *sbFb, *sbOffset;
+    // AetherSDR, build 1147: the time correction set by hand (saved as TimeOffsetMs); while Auto
+    // time correction is on, sbOffset is disabled and shows what is applied now (by hand + auto)
+    int manOffsetMs = 0;
+    QString offsetTip;
+    void offsetFieldUi();
     QTimer *tick;
 
     // cty.dat
