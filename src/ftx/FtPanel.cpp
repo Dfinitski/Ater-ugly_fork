@@ -144,14 +144,20 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     lbDt = new QLabel("DT --");
     lbDt->setToolTip("The average DT of the stations heard: about 0 when the time of this computer\n"
                      "and the time correction (Settings) are right (FT4 within +-0.15 s, WSPR +-1 s)");
-    lbDt->setMinimumWidth(96);
+    // AetherSDR, build 1144 (operator: "the DT group together with the level group 6 spaces to the
+    // right, then the DT group 3 more"): the row is packed from the right (lbStat stretches), and
+    // each label's text starts at its left edge, so a group moves right by a narrower box:
+    // the level box 6 spaces narrower (DT and the level 6 spaces right), the DT box 3 spaces
+    // narrower (DT 3 more)
+    const int spaceW = lbDt->fontMetrics().horizontalAdvance(QLatin1Char(' '));
+    lbDt->setMinimumWidth(96 - 3 * spaceW);
     h2->addWidget(lbDt);
     lbLevel = new QLabel("In --");
     lbLevel->setToolTip("The decoder input before its level setting (the receiver IQ), dBFS:\n"
                         "In - the noise in 3000 Hz (the median of the spectrum of the period: the signals left out),\n"
                         "pk - the peak of the period; new at each decode (WSPR: every 2 min).\n"
                         "ATT Auto steps wait for the end of the period (after the decoding point)");
-    lbLevel->setMinimumWidth(240);
+    lbLevel->setMinimumWidth(240 - 6 * spaceW);   // build 1144, see lbDt
     h2->addWidget(lbLevel);
     pbQrz = new QPushButton("QRZ");
     pbQrz->setFocusPolicy(Qt::NoFocus);
