@@ -68,9 +68,7 @@ public:
         qint64  dialHz = 0;         // WSPR: the dial frequency (the frequencies of the decodes)
         bool    early = true;       // the early decode: FT8 at 11.8 s (as WSJT-X, Normal / Deep), JS8 at 90 % of the signal
         // AetherSDR, build 1133 (MicronSDR v405): libftx 1.30
-        bool    mtd = true;         // FT8, the full decode by the multithreaded decoder of WSJT-X 3.0 (MTD)
-        int     mtdThreads = 0;     // its threads: 0 = auto (as WSJT-X), 1 .. 12
-        int     nftx = 1500;        // the TX audio frequency (Hz): the MTD decodes the answers there first
+        int     nftx = 1500;        // the TX audio frequency (Hz) (build 1151: not used, the MTD is gone)
         // AetherSDR, build 1145: the decoder input of every period (FT8 / FT4 / WSPR) into
         // %USERPROFILE%/AetherSDR-FTX/save/yymmdd_hhmmss.wav (UTC of the period start)
         bool    saveWavs = false;
@@ -85,8 +83,8 @@ public:
     QString errorJs8() const { return errJs8; }
     bool hasWspr() const { return fnWspr != 0; }     // libftx.dll 1.10 (with wspr_decode)
     bool hasEncoder() const { return fnEncode != 0; } // libftx.dll 1.20 (ftx_encode, wspr_encode)
-    bool hasMtd() const { return fnMtd != 0; }        // AetherSDR, build 1133: libftx 1.30 (ftx_decode_mtd)
-    int mtdThreads(int n) const { return fnMtdThreads ? fnMtdThreads(n) : 0; }  // the threads for n (0 = auto)
+    // AetherSDR, build 1151: the parts of the band decoded at the same time (copies of libftx)
+    int decoderParts() const { return nParts; }
     // the transmitter: a message encoded in the worker thread (the library is not thread safe:
     // not while it decodes) -> encoded(); mode FT8 / FT4 / WSPR
     void requestEncode(int mode, const QString &msg);
@@ -98,7 +96,7 @@ public:
     Settings settings();
     // AetherSDR, build 1145: WAV files decoded in the worker thread, one between the live steps,
     // in the order given, with the settings of now (FT8 or FT4) and as a period of the receiver:
-    // the level to the same noise, the early decode (FT8, when on), MTD (when on); 12 / 24 / 48 kHz,
+    // the level to the same noise, the early decode (FT8, when on), the parts of the band (build 1151); 12 / 24 / 48 kHz,
     // 16 / 24 / 32-bit PCM or float, the first channel. The decodes are appended to outPath (text);
     // fileDecoded() for each file, fileBatchDone() at the end
     void requestFileDecode(const QStringList &files, const QString &outPath);
@@ -211,7 +209,7 @@ signals:
     void earlyDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> list, int decodeMs);
     // AetherSDR, build 1146: FT8 / FT4, one decode as soon as the decoder finds it (early: of the
     // early decode); decoded() / earlyDecoded() still bring the whole list at the end of the call.
-    // From the worker thread or a thread of the MTD
+    // From the worker thread or a thread of a part of the band (build 1151)
     void decodeFound(qint64 periodStartMs, int mode, FtUnit::Decode d, bool early);
     void timeCorrChanged();             // AetherSDR, build 1148: setTimeCorr()
     void periodStarted(qint64 periodStartMs, int mode);
@@ -231,14 +229,28 @@ private:
     typedef int  (*FtxDecode)(int, const short *, int, int, int, int, int, int, int, int, int,
                               const char *, const char *, const char *, FtxCallback, void *);
     FtxDecode fnDecode;
-    // AetherSDR, build 1133 -- 1.30: the multithreaded FT8 decoder (MTD of WSJT-X 3.0), its
-    // threads, the folder of ALLCALL7.TXT
-    typedef int  (*FtxDecodeMtd)(const short *, int, int, int, int, int, int, int, int, int,
-                                 const char *, const char *, const char *, FtxCallback, void *);
-    typedef int  (*FtxMtdThreads)(int);
-    typedef void (*FtxSetDataDir)(const char *);
-    FtxDecodeMtd fnMtd = 0;
-    FtxMtdThreads fnMtdThreads = 0;
+    // AetherSDR, build 1151: the MTD (build 1133) is gone -- on the reference WAV it found 58 of
+    // the 67 stations of the standard decoder and none of its own, and it was not faster. Instead
+    // the standard decoder runs in parallel: copies of libftx (each with its own state, the
+    // library is not thread safe), each decodes a part of the band nfa .. nfb (50 Hz of overlap,
+    // a message found twice is kept once) in a thread of its own; fnPart[0] = fnDecode
+    enum { MAX_PARTS = 4 };
+    FtxDecode fnPart[MAX_PARTS] = { 0, 0, 0, 0 };
+    int nParts = 1;
+    struct BandJob
+    {
+        int mode = 0;
+        const short *audio = nullptr;
+        int n = 0;
+        int nfa = 0, nfb = 0, nfqso = 0, depth = 0, ap = 0, nutc = 0;
+        int nz = 0;
+        int zs[2] = { 0, 0 };           // the nzhsym of the calls, in order (41; 47 + 50; 50)
+        const char *my = nullptr, *his = nullptr, *grid = nullptr;
+        void *ctx = nullptr;            // DecodeCtx
+    };
+    void loadParts(const QString &libPath);
+    void decodeBands(const BandJob &j);
+    void decodeBand(int k, int parts, const BandJob &j);
     typedef void (*WsprCallback)(void *, float, float, double, float, int, const char *);
     typedef int  (*WsprDecode)(const short *, int, double, const char *, int, int, int, WsprCallback, void *);
     WsprDecode fnWspr;

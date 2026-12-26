@@ -256,21 +256,9 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
                          "about 2 s before the period ends; the full decode at 14.4 s adds the weak ones.\n"
                          "With Decoding Normal or Deep.");
     g->addWidget(chbEarly, 5, 0);
-    // AetherSDR, build 1133 (MicronSDR v405): the multithreaded FT8 decoder of WSJT-X 3.0 (MTD,
-    // libftx 1.30) and its threads
-    QHBoxLayout *hm = new QHBoxLayout;
-    chbMtd = new QCheckBox("MTD FT8");
-    sbMtdThr = new QSpinBox;
-    sbMtdThr->setRange(0, 12);
-    sbMtdThr->setSpecialValueText("auto");
-    sbMtdThr->setSuffix(" thr.");
-    sbMtdThr->setFixedWidth(70);
-    sbMtdThr->setToolTip("The threads of the multithreaded decoder: auto (as WSJT-X: from the logical cores,\n"
-                         "1 to 4 cores: one less, 5 to 8: two less, 9 to 15: three less, more: 12) or 1 .. 12");
-    hm->addWidget(chbMtd);
-    hm->addWidget(sbMtdThr);
-    hm->addStretch(1);
-    g->addLayout(hm, 5, 1);
+    // AetherSDR, build 1151: the MTD (build 1133) is gone: it decoded fewer stations than the
+    // standard decoder and was not faster; the standard one now decodes the band in parts at the
+    // same time (FtUnit::decodeBands)
     chbMiles = new QCheckBox("Distances in miles");
     chbMiles->setToolTip("The distances of the stations in miles (off: km)");
     g->addWidget(chbMiles, 5, 2, 1, 2);
@@ -324,7 +312,7 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     pbDecWav->setFocusPolicy(Qt::NoFocus);
     pbDecWav->setToolTip("WAV files (WSJT-X / MSHV Save All, or Save WAVs above) decoded one after the other\n"
                          "as periods of the receiver, with the settings of now (FT8 or FT4: the mode of the window,\n"
-                         "the depth, AP, Search, early decode, MTD): the decodes and the times go into a text file\n"
+                         "the depth, AP, Search, early decode): the decodes and the times go into a text file\n"
                          "(AetherSDR-FTX\\wavtest), opened at the end. 12 / 24 / 48 kHz, 16 / 24 / 32 bit or float.\n"
                          "The live decoding goes on between the files");
     hwv->addWidget(pbDecWav);
@@ -364,8 +352,6 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     connect(chbPsk, &QCheckBox::toggled, this, &FtPanel::applySettings);
     connect(chbAutoT, &QCheckBox::toggled, this, &FtPanel::applySettings);
     connect(chbEarly, &QCheckBox::toggled, this, &FtPanel::applySettings);
-    connect(chbMtd, &QCheckBox::toggled, this, &FtPanel::applySettings);     // AetherSDR, build 1133
-    connect(sbMtdThr, QOverload<int>::of(&QSpinBox::valueChanged), this, &FtPanel::applySettings);
     connect(chbMiles, &QCheckBox::toggled, this, [this]() { distUnitsUi(); });
     // AetherSDR, build 1147: a value typed in (auto correction off) is the one set by hand; the
     // display of the applied one (auto on) is set with the signals blocked. Before applySettings.
@@ -604,8 +590,6 @@ void FtPanel::loadSettings()
     leQrzKey->setText(st.value("QrzApiKey", "").toString());
     syncTimeUi();                       // AetherSDR, build 1147 / 1148
     chbEarly->setChecked(st.value("EarlyDecode", true).toBool());
-    chbMtd->setChecked(st.value("MtdDecode", true).toBool());       // AetherSDR, build 1133
-    sbMtdThr->setValue(st.value("MtdThreads", 0).toInt());
     chbMiles->setChecked(st.value("Miles", false).toBool());
     // the correction with decodes (AutoOffsetMs of old could be a search step: not taken)
     unit->setSavedAutoMs(st.value("AutoOffsetGoodMs", 0).toInt());     // AetherSDR, build 1148
@@ -691,8 +675,8 @@ void FtPanel::saveSettings()
     st.setValue("QrzApiKey", leQrzKey->text().trimmed());
     st.setValue("AutoTime", unit->autoTimeOn());
     st.setValue("EarlyDecode", chbEarly->isChecked());
-    st.setValue("MtdDecode", chbMtd->isChecked());                  // AetherSDR, build 1133
-    st.setValue("MtdThreads", sbMtdThr->value());
+    st.remove("MtdDecode");             // AetherSDR, build 1151: the MTD is gone
+    st.remove("MtdThreads");
     st.setValue("Miles", chbMiles->isChecked());
     st.setValue("AutoOffsetGoodMs", unit->savedAutoMs());     // AetherSDR, build 1148
     st.setValue("RxFreq", rxFreq);
@@ -754,8 +738,6 @@ void FtPanel::applySettings()
     s.timeOffsetMs = unit->manualTimeMs();  // AetherSDR, build 1147 / 1148: set by hand, for all the modes
     s.autoTime = unit->autoTimeOn();
     s.early = chbEarly->isChecked();
-    s.mtd = chbMtd->isChecked();            // AetherSDR, build 1133
-    s.mtdThreads = sbMtdThr->value();
     s.nftx = txFreq;
     s.saveWavs = chbSaveWav && chbSaveWav->isChecked();   // AetherSDR, build 1145
     s.dialHz = dial > 0 ? dial : freqs[modeIndex(curMode)][bandOf[modeIndex(curMode)]];
@@ -776,16 +758,6 @@ void FtPanel::modeUi()
     const bool w = (curMode == FtUnit::WSPR);
     chbAp->setEnabled(!w);
     chbEarly->setEnabled(curMode == FtUnit::FT8);
-    // AetherSDR, build 1133: the MTD -- FT8, libftx 1.30 (the tip says why it is off)
-    const bool mtdOk = unit->hasMtd();
-    chbMtd->setEnabled(curMode == FtUnit::FT8 && mtdOk);
-    sbMtdThr->setEnabled(curMode == FtUnit::FT8 && mtdOk);
-    chbMtd->setToolTip(mtdOk
-        ? QString("As WSJT-X 3.0 \"Use multithreaded FT8 decoder\" (MTD): the full decode of the period\n"
-                  "by the decoder of lib/ft8var, the band split between the threads; it also uses the\n"
-                  "messages of the last periods and the callsign data base ALLCALL7.TXT against false\n"
-                  "decodes. Off: the standard decoder (as before). The early decode is the standard one.")
-        : QString("The multithreaded FT8 decoder needs libftx 1.30 or newer"));
     sbFa->setEnabled(!w);
     sbFb->setEnabled(!w);
     twAct->horizontalHeaderItem(5)->setText(w ? "Dr" : "AP");

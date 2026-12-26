@@ -205,8 +205,7 @@ private:
     QLineEdit *leCall, *leGrid, *leAnt, *leRig;
     QComboBox *cbDepth;
     QCheckBox *chbAp, *chbPsk, *chbAutoT, *chbEarly, *chbMiles;
-    QCheckBox *chbMtd;              // AetherSDR, build 1133: FT8, the multithreaded decoder of WSJT-X 3.0
-    QSpinBox *sbMtdThr;             // its threads (0 = auto)
+    // AetherSDR, build 1151: the MTD check box and its threads (build 1133) are gone
     // AetherSDR, build 1145: the decoder input of every period into WAV files (off at every
     // start), and WAV files decoded as periods of the receiver (a reference to compare with)
     QCheckBox *chbSaveWav = nullptr;

@@ -16,6 +16,9 @@
 #include <QRegularExpression>
 #include <QTextStream>
 #include <QSet>
+#include <QStandardPaths>
+#include <QMutexLocker>
+#include <vector>
 #include <cmath>
 #include <cstring>
 #include <algorithm>
@@ -143,6 +146,10 @@ struct DecodeCtx
     qint64 periodMs = 0;
     int mode = 0;
     bool early = false;
+    // AetherSDR, build 1151: the parts of the band at the same time -- the list behind a lock,
+    // a message (found by two parts in their overlap) once
+    QMutex *lock = nullptr;
+    QSet<QString> *seen = nullptr;
 };
 
 
@@ -373,24 +380,116 @@ bool FtUnit::load()
     fnWspr = (WsprDecode)lib.resolve("wspr_decode");    // 1.10 on
     fnEncode = (FtxEncode)lib.resolve("ftx_encode");    // 1.20 on
     fnWsprEnc = (WsprEncode)lib.resolve("wspr_encode");
-    // AetherSDR, build 1133 -- 1.30 on: the multithreaded FT8 decoder; its callsign data base
-    // (ALLCALL7.TXT) next to cty.dat (the program's folder; macOS: Contents/Resources)
-    fnMtd = (FtxDecodeMtd)lib.resolve("ftx_decode_mtd");
-    fnMtdThreads = (FtxMtdThreads)lib.resolve("ftx_mtd_threads");
-    FtxSetDataDir setDir = (FtxSetDataDir)lib.resolve("ftx_set_data_dir");
-    const QString dataDir = ModuleFiles::dataDir();
-    if(setDir)
-        setDir(QDir::toNativeSeparators(dataDir).toLocal8Bit().constData());
-    if(fnMtd && !QFile::exists(QDir(dataDir).filePath("ALLCALL7.TXT")))
-        qWarning().noquote() << "FT: no ALLCALL7.TXT in" << QDir::toNativeSeparators(dataDir)
-                             << "- the multithreaded FT8 decoder checks less";
+    // AetherSDR, build 1151: the parts of the band (copies of the library), instead of the MTD
+    loadParts(lib.fileName());
     qDebug() << "FT: libftx" << ver() << "loaded" << (fnWspr ? "(WSPR)" : "(no WSPR: an old one)")
              << (fnEncode ? "(TX)" : "(no TX: older than 1.20)")
-             << (fnMtd ? QString("(MTD, %1 threads auto)").arg(fnMtdThreads ? fnMtdThreads(0) : 0)
-                       : QString("(no MTD: older than 1.30)"));
+             << QString("(FT8 / FT4: %1 part(s) of the band at the same time)").arg(nParts);
     if(!isRunning())
         start(QThread::LowPriority);
     return true;
+}
+
+// AetherSDR, build 1151: copies of libftx for the parts of the band, one per two logical cores,
+// at most MAX_PARTS (16 / 20 cores: 4). Windows loads a copy under another name as a library of
+// its own (its own static state), so the parts decode at the same time; Linux as well (dlopen of
+// another file). macOS: one part (dyld may take a copy with the same install name for the same
+// image). The copies: <the program's data>/ftx-parts, named by the size and the time of the
+// library (a new library: new copies; the old ones are left as they are).
+void FtUnit::loadParts(const QString &libPath)
+{
+    fnPart[0] = fnDecode;
+    nParts = 1;
+#ifndef Q_OS_MACOS
+    const int want = std::max(1, std::min((int)MAX_PARTS, QThread::idealThreadCount() / 2));
+    if(want <= 1)
+        return;
+    QFileInfo src(libPath);
+    if(!src.exists())
+        src = QFileInfo(QDir(QCoreApplication::applicationDirPath()).filePath(ModuleFiles::fileName("libftx")));
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/ftx-parts";
+    if(!src.exists() || !QDir().mkpath(dir))
+    {
+        qWarning().noquote() << "FT: the parts of the band: no copy of" << src.filePath() << "into" << dir;
+        return;
+    }
+    for(int k = 1; k < want; k++)
+    {
+        const QString dst = QDir(dir).filePath(QString("libftx-part%1-%2-%3.%4").arg(k).arg(src.size())
+                                               .arg(src.lastModified().toMSecsSinceEpoch()).arg(src.suffix()));
+        if(!QFile::exists(dst) && !QFile::copy(src.absoluteFilePath(), dst))
+        {
+            qWarning().noquote() << "FT: the parts of the band: cannot copy the library to" << dst;
+            break;
+        }
+        QLibrary pl(dst);
+        FtxDecode f = pl.load() ? (FtxDecode)pl.resolve("ftx_decode") : 0;
+        if(!f)
+        {
+            qWarning().noquote() << "FT: the parts of the band:" << dst << "does not load:" << pl.errorString();
+            break;
+        }
+        fnPart[k] = f;
+        nParts = k + 1;
+    }
+#else
+    Q_UNUSED(libPath);
+#endif
+}
+
+// AetherSDR, build 1151: FT8 / FT4 by the standard decoder, the band in parts at the same time
+// (each part at least 400 Hz wide); the calls of a part (j.zs) one after the other in its thread,
+// part 0 in this one. The same parts (and copies) for the early and the full decode of a period
+void FtUnit::decodeBands(const BandJob &j)
+{
+    DecodeCtx *ctx = (DecodeCtx *)j.ctx;
+    const int parts = std::max(1, std::min(nParts, (j.nfb - j.nfa) / 400));
+    if(parts <= 1)
+    {
+        decodeBand(0, 1, j);
+        return;
+    }
+    QMutex lock;
+    QSet<QString> seen;
+    for(const Decode &d : *ctx->list)
+        seen.insert(d.msg.simplified());
+    ctx->lock = &lock;
+    ctx->seen = &seen;
+    std::vector<QThread *> th;
+    for(int k = 1; k < parts; k++)
+    {
+        QThread *t = QThread::create([this, k, parts, &j]() { decodeBand(k, parts, j); });
+        t->setStackSize(64u * 1024u * 1024u);   // as this thread: the decoder takes much stack
+        t->start();
+        th.push_back(t);
+    }
+    decodeBand(0, parts, j);
+    for(QThread *t : th)
+    {
+        t->wait();
+        delete t;
+    }
+    ctx->lock = nullptr;
+    ctx->seen = nullptr;
+}
+
+void FtUnit::decodeBand(int k, int parts, const BandJob &j)
+{
+    const FtxDecode fn = (k > 0 && fnPart[k]) ? fnPart[k] : fnDecode;
+    int a = j.nfa, b = j.nfb;
+    if(parts > 1)
+    {
+        const int w = j.nfb - j.nfa;
+        a = j.nfa + w * k / parts;
+        b = j.nfa + w * (k + 1) / parts;
+        if(k > 0)
+            a -= 50;                    // 50 Hz of overlap (the reference WAV, 2 parts: 63 without, 65 with)
+        if(k < parts - 1)
+            b += 50;
+    }
+    for(int i = 0; i < j.nz; i++)
+        fn(j.mode, j.audio, j.n, a, b, j.nfqso, j.depth, j.ap, 0, j.nutc, j.zs[i], j.my, j.his, j.grid,
+           &FtUnit::onDecode, j.ctx);
 }
 
 bool FtUnit::loadJs8()
@@ -639,9 +738,8 @@ void FtUnit::doFileDecodes()
     if(outOk && of.size() == 0)
         ts << "# AetherSDR FTX: WAV files decoded, " << modeName(mode) << ", depth " << s.depth
            << ", AP " << (s.ap && !s.mycall.isEmpty() ? "on" : "off") << ", early "
-           << (mode == FT8 && s.early && s.depth >= 2 ? "on" : "off") << ", MTD "
-           << (mode == FT8 && s.mtd && fnMtd ? QString("on, %1 threads").arg(fnMtdThreads ? fnMtdThreads(s.mtdThreads) : 0)
-                                             : QString("off"))
+           << (mode == FT8 && s.early && s.depth >= 2 ? "on" : "off") << ", "
+           << std::max(1, std::min(nParts, (s.nfb - s.nfa) / 400)) << " part(s) of the band at the same time"
            << ", " << s.nfa << " .. " << s.nfb << " Hz\n"
            << "# the lines: UTC, dB, DT, Hz, the message; 'e' = from the early decode\n";
     QString error;
@@ -664,14 +762,29 @@ void FtUnit::doFileDecodes()
         const QByteArray my = s.mycall.toLatin1(), his = s.hiscall.toLatin1(), hg = s.hisgrid.toLatin1();
         const int apOn = s.ap && !s.mycall.isEmpty() ? 1 : 0;
         // as a period of the receiver (run()): FT8 the early decode on the first 11.8 s, then 47
-        // and 50 (or the MTD); FT4 50
+        // and 50; FT4 50 (build 1151: the band in parts at the same time, as there)
+        BandJob job;
+        job.mode = mode;
+        job.audio = b16.data();
+        job.n = N;
+        job.nfa = s.nfa;
+        job.nfb = s.nfb;
+        job.nfqso = s.nfqso;
+        job.depth = s.depth;
+        job.ap = apOn;
+        job.nutc = nutc;
+        job.my = my.constData();
+        job.his = his.constData();
+        job.grid = hg.constData();
         if(mode == FT8 && s.early && s.depth >= 2 && wavToDecoder(x, 41 * 3456, b16))
         {
             DecodeCtx ctx { &early };
             QElapsedTimer et;
             et.start();
-            fnDecode(mode, b16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn, 0, nutc, 41,
-                     my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
+            job.nz = 1;
+            job.zs[0] = 41;
+            job.ctx = &ctx;
+            decodeBands(job);
             earlyMs = (int)et.elapsed();
         }
         if(!wavToDecoder(x, N, b16))
@@ -681,17 +794,12 @@ void FtUnit::doFileDecodes()
             DecodeCtx ctx { &full };
             QElapsedTimer et;
             et.start();
-            if(mode == FT8 && s.mtd && fnMtd)
-                fnMtd(b16.data(), N, s.nfa, s.nfb, s.nfqso, s.nftx, apOn, 0, nutc, s.mtdThreads,
-                      my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
-            else
-            {
-                if(mode == FT8)
-                    fnDecode(mode, b16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn, 0, nutc, 47,
-                             my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
-                fnDecode(mode, b16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn, 0, nutc, 50,
-                         my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
-            }
+            job.nz = 0;
+            if(mode == FT8)
+                job.zs[job.nz++] = 47;
+            job.zs[job.nz++] = 50;
+            job.ctx = &ctx;
+            decodeBands(job);
             fullMs = (int)et.elapsed();
         }
         // the same message twice (early + full): once, as the FTX window shows them
@@ -812,8 +920,21 @@ void FtUnit::onDecode(void *user, int snr, float dt, float freq, const char *msg
     d.nap = nap;
     d.qual = qual;
     d.bits = 0;
-    c->list->append(d);
-    if(c->unit)
+    bool dup = false;
+    if(c->lock)
+        c->lock->lock();                // AetherSDR, build 1151: from the threads of the parts
+    if(c->seen)
+    {
+        const QString k = d.msg.simplified();
+        dup = c->seen->contains(k);
+        if(!dup)
+            c->seen->insert(k);
+    }
+    if(!dup)
+        c->list->append(d);
+    if(c->lock)
+        c->lock->unlock();
+    if(c->unit && !dup)
         emit c->unit->decodeFound(c->periodMs, c->mode, d, c->early);   // AetherSDR, build 1146
 }
 
@@ -943,10 +1064,6 @@ void FtUnit::run()
             case WSPR: N = 1368000; trigger = 1368000; break;  // wsprd takes 114 s
             default:   N = 180000; trigger = 172800; break;
         }
-        // AetherSDR, build 1146: the MTD takes the first 14.1 s of the period (ftx_api.h: nzhsym 49,
-        // as WSJT-X with the decoder start "Normal"): it starts then, not at 14.4 s
-        if(s.mode == FT8 && s.mtd && fnMtd)
-            trigger = 169200;
         const bool js8 = isJs8(s.mode);
         const bool wspr = (s.mode == WSPR);
 
@@ -1118,8 +1235,26 @@ void FtUnit::run()
                         if(js8)
                             fnJs8(s.mode - JS8N, buf16.data(), N, s.nfa, s.nfb, s.nfqso, nutc, &FtUnit::onDecodeJs8, &ctx);
                         else
-                            fnDecode(s.mode, buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn,
-                                     0, nutc, 41, my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
+                        {
+                            // AetherSDR, build 1151: the band in parts at the same time
+                            BandJob job;
+                            job.mode = s.mode;
+                            job.audio = buf16.data();
+                            job.n = N;
+                            job.nfa = s.nfa;
+                            job.nfb = s.nfb;
+                            job.nfqso = s.nfqso;
+                            job.depth = s.depth;
+                            job.ap = apOn;
+                            job.nutc = nutc;
+                            job.nz = 1;
+                            job.zs[0] = 41;
+                            job.my = my.constData();
+                            job.his = his.constData();
+                            job.grid = hg.constData();
+                            job.ctx = &ctx;
+                            decodeBands(job);
+                        }
                         qDebug() << "FT:" << modeName(s.mode) << tm.toString("HH:mm:ss") << "early:" << earlyList.size()
                                  << "decodes," << et.elapsed() << "ms";
                         emit earlyDecoded(curP * P, s.mode, earlyList, (int)et.elapsed());
@@ -1202,27 +1337,33 @@ void FtUnit::run()
                     if(r < 0)
                         qWarning() << "FT: WSPR decoder error" << r << "(the directory" << dir << ")";
                 }
-                else if(s.mode == FT8 && s.mtd && fnMtd)
-                {
-                    // AetherSDR, build 1133 (MicronSDR v405): the multithreaded decoder of WSJT-X 3.0
-                    // (MTD) for the whole period, as WSJT-X with "Use multithreaded FT8 decoder" (the
-                    // early decode at 11.8 s stays the standard one); the decodes of the early one
-                    // again are shown once (FtPanel)
-                    fnMtd(buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.nftx, apOn, 0, nutc, s.mtdThreads,
-                          my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
-                }
-                else if(s.mode == FT8)
+                else
                 {
                     // FT8 (ft8_decode.f90): the audio is taken in at nzhsym 41 / 47 only - the call
                     // at 50 alone decodes the old (empty) buffer. As WSJT-X: 47 first (after the
                     // early decode: it subtracts those signals; without it: just takes the audio),
-                    // then the full decode at 50 (the early messages not again).
-                    fnDecode(s.mode, buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn,
-                             0, nutc, 47, my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
+                    // then the full decode at 50 (the early messages not again). FT4: 50.
+                    // AetherSDR, build 1151: the band in parts at the same time (decodeBands)
+                    BandJob job;
+                    job.mode = s.mode;
+                    job.audio = buf16.data();
+                    job.n = N;
+                    job.nfa = s.nfa;
+                    job.nfb = s.nfb;
+                    job.nfqso = s.nfqso;
+                    job.depth = s.depth;
+                    job.ap = apOn;
+                    job.nutc = nutc;
+                    job.nz = 0;
+                    if(s.mode == FT8)
+                        job.zs[job.nz++] = 47;
+                    job.zs[job.nz++] = 50;
+                    job.my = my.constData();
+                    job.his = his.constData();
+                    job.grid = hg.constData();
+                    job.ctx = &ctx;
+                    decodeBands(job);
                 }
-                if(!js8 && !wspr && !(s.mode == FT8 && s.mtd && fnMtd))
-                    fnDecode(s.mode, buf16.data(), N, s.nfa, s.nfb, s.nfqso, s.depth, apOn,
-                             0, nutc, 50, my.constData(), his.constData(), hg.constData(), &FtUnit::onDecode, &ctx);
                 qDebug() << "FT:" << modeName(s.mode) << pt.toString("HH:mm:ss.zzz") << "audio" << filled / 12
                          << "ms from" << firstPos / 12 << "ms, noise" << QString::number(20.0 * log10(med), 'f', 1)
                          << "dBFS, gain" << gainDbNow.load() << "dB," << list.size() << "decodes (early"
