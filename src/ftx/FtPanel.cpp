@@ -309,7 +309,8 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     pbSettings->setFocusPolicy(Qt::NoFocus);
     pbSettings->setToolTip("The settings of the mode");
     h1->addWidget(pbSettings);
-    h1->addSpacing(8);
+    // AetherSDR, build 1157: no extra 8 px before the clock -- the gap to Settings is the row's
+    // spacing (6, from the window's layout), as the right margin of the window (6) after it
     lbUtc = new FtxClockLabel("--:--:--");    // AetherSDR, build 1154: no jitter, no room to spare
     QFont fu = lbUtc->font();
     fu.setPointSize(fu.pointSize() + 4);
