@@ -259,6 +259,12 @@ void MainWindow::activateFtx(int sliceId)
                 border: 1px solid {{color.accent.bright}};
             }
             QPushButton:disabled { color: {{color.text.disabled}}; border-color: {{color.background.1}}; }
+            QPushButton[ftxTop="true"] { padding: 3px 6px; text-align: center; }
+            QLabel#ftxUtc {
+                font-size: 17px; font-weight: bold; color: {{color.text.primary}};
+                background: {{color.background.1}}; border: 1px solid {{color.border.strong}};
+                border-radius: 3px; padding: 1px 10px;
+            }
             QLineEdit, QSpinBox {
                 background-color: {{color.background.1}}; color: {{color.text.primary}};
                 border: 1px solid {{color.border.strong}}; border-radius: 3px;

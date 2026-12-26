@@ -79,7 +79,11 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     {
         QPushButton *b = new QPushButton(FtUnit::modeName(modes[i]));
         b->setCheckable(true);
-        b->setMinimumWidth(46);   // AetherSDR: no fixed width -- the theme's font and padding cut "WSPR"
+        // AetherSDR, build 1152: no minimum width of its own -- the layout squeezed the buttons
+        // down to it, and the 9 px padding of the theme cut the text long before the edge; now
+        // its size hint (the text + the padding of the window style) is the minimum. The
+        // property: the narrower padding and the centred text of the top row (MainWindow_Ftx)
+        b->setProperty("ftxTop", true);
         b->setFocusPolicy(Qt::NoFocus);
         bgMode->addButton(b, modes[i]);
         h1->addWidget(b);
@@ -88,7 +92,7 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     // AetherSDR, build 406: the JS8 sub-mode -- its own window (MicronSDR: the JS8 button)
     {
         QPushButton *bJs8 = new QPushButton("JS8");
-        bJs8->setMinimumWidth(46);
+        bJs8->setProperty("ftxTop", true);     // build 1152, as the mode buttons
         bJs8->setFocusPolicy(Qt::NoFocus);
         bJs8->setToolTip("JS8 (JS8Call): its own window instead of this one");
         connect(bJs8, &QPushButton::clicked, this, [this]() { emit js8Requested(); });
@@ -121,6 +125,7 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     pbSettings->setCheckable(true);
     pbSettings->setFocusPolicy(Qt::NoFocus);
     pbSettings->setToolTip("The settings of the mode");
+    pbSettings->setProperty("ftxTop", true);    // AetherSDR, build 1152
     h1->addWidget(pbSettings);
     h1->addSpacing(8);
     lbUtc = new QLabel("--:--:--");
@@ -128,6 +133,17 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     fu.setPointSize(fu.pointSize() + 4);
     fu.setBold(true);
     lbUtc->setFont(fu);
+    // AetherSDR, build 1152: the time a box of its own, of a fixed width, the text centred -- its
+    // width followed the digits and moved the whole row. The window style draws the box and sets
+    // the font (#ftxUtc: 17 px bold); the width from that font with room to spare
+    lbUtc->setObjectName("ftxUtc");
+    lbUtc->setAlignment(Qt::AlignCenter);
+    {
+        QFont fw = fu;
+        fw.setPixelSize(17);
+        fw.setBold(true);
+        lbUtc->setFixedWidth(QFontMetrics(fw).horizontalAdvance("00:00:00") + 2 * 10 + 2 + 16);
+    }
     h1->addWidget(lbUtc);
     v->addLayout(h1);
     connect(cbBand, QOverload<int>::of(&QComboBox::activated), this, &FtPanel::onBand);
