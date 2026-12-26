@@ -516,6 +516,21 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     hwv->addWidget(pbDecWav);
     hwv->addStretch(1);
     g->addLayout(hwv, 11, 1);
+    // AetherSDR, build 1165 (operator, 26.12: "the transmitter free for the other receiver on
+    // another band while FTX is on: FTX takes it when it transmits and gives it back")
+    chbShareTx = new QCheckBox("Share the transmitter");
+    chbShareTx->setToolTip("Off: the FTX receiver keeps the transmitter while the mode is on (the other\n"
+                           "receiver cannot transmit). On: the other receiver keeps it (any band, its own\n"
+                           "mode and frequency); FTX takes it for each of its transmissions (0.15 s before\n"
+                           "its key; the signal still starts on time) and gives it back after. FTX skips a period while the\n"
+                           "other receiver transmits; a PTT of the other receiver ends the FTX transmission\n"
+                           "(press it again). On another band the relays, the antenna and an amplifier\n"
+                           "following the band switch there and back at every FTX transmission");
+    g->addWidget(chbShareTx, 11, 2, 1, 2);
+    connect(chbShareTx, &QCheckBox::toggled, this, [this](bool on) {
+        saveSettings();
+        emit shareTxChanged(on);
+    });
     connect(chbSaveWav, &QCheckBox::toggled, this, &FtPanel::applySettings);
     connect(pbDecWav, &QPushButton::clicked, this, &FtPanel::decodeWavFiles);
     g->addWidget(lbPsk, 12, 0, 1, 4);
@@ -789,6 +804,10 @@ void FtPanel::loadSettings()
     syncTimeUi();                       // AetherSDR, build 1147 / 1148
     chbEarly->setChecked(st.value("EarlyDecode", true).toBool());
     chbMiles->setChecked(st.value("Miles", false).toBool());
+    {
+        const QSignalBlocker b(chbShareTx);   // AetherSDR, build 1165: read by MainWindow at the start
+        chbShareTx->setChecked(st.value("ShareTx", false).toBool());
+    }
     // the correction with decodes (AutoOffsetMs of old could be a search step: not taken)
     unit->setSavedAutoMs(st.value("AutoOffsetGoodMs", 0).toInt());     // AetherSDR, build 1148
     st.remove("AutoOffsetMs");
@@ -876,6 +895,7 @@ void FtPanel::saveSettings()
     st.remove("MtdDecode");             // AetherSDR, build 1151: the MTD is gone
     st.remove("MtdThreads");
     st.setValue("Miles", chbMiles->isChecked());
+    st.setValue("ShareTx", chbShareTx->isChecked());   // AetherSDR, build 1165
     st.setValue("AutoOffsetGoodMs", unit->savedAutoMs());     // AetherSDR, build 1148
     st.setValue("RxFreq", rxFreq);
     st.setValue("TxFreq", txFreq);

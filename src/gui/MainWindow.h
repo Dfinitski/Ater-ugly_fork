@@ -2398,6 +2398,17 @@ private:
     void ftxUpdateAddRx();   // build 388
     void ftxPtt(bool on);    // build 391: the mode's own key
     bool m_ftxTxOn = false, m_ftxKeying = false;
+    // Build 1165: the transmitter shared with the other receiver (FtPanel's
+    // "Share the transmitter"): FTX borrows it for each transmission.
+    void ftxKeyNow();                 // the key itself (ftxPtt / after the borrow)
+    void ftxSetShareTx(bool on);
+    void ftxReturnTx(int tries = 0);  // the borrowed transmitter back
+    void ftxPreempt();                // a manual PTT while FTX has it
+    int  ftxCurrentTxSliceId() const;
+    bool m_ftxShareTx{false};
+    bool m_ftxBorrowing{false};
+    bool m_ftxKeyPending{false};
+    int  m_ftxBorrowFromId{-1};
     bool m_ftxTuning{false};
     QMetaObject::Connection m_ftxLockConn, m_ftxNewSliceConn;
     QString m_ftxSavedMode;

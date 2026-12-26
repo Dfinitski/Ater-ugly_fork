@@ -74,6 +74,16 @@ public:
     // its question to the backend; the carrier itself is known to the
     // backend as m_tuning).
     bool tuneAsking = false;
+    // ANAN fork build 1165 (operator, 26.12: "can the transmitter be free for
+    // the other receiver on another band while FTX is on -- FTX takes it when
+    // it transmits and gives it back"): shareTx -- the mode does not keep the
+    // transmitting receiver; onAir -- it has borrowed the transmitter now
+    // (keying or about to). A key of anybody else while onAir is refused and
+    // preempt() called (from the backend's thread): the manual PTT has the
+    // priority -- the mode's transmission ends and the transmitter goes back.
+    bool shareTx = false;
+    bool onAir = false;
+    std::function<void()> preempt;
     // Build 387: true when a step of the receiver's level (the attenuator)
     // does no harm -- the decoding point of the period has passed and the
     // next period has not begun (MicronSDR: FtUnit::levelGap). Set by the

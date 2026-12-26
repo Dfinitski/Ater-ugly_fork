@@ -3677,7 +3677,10 @@ void Hl2Backend::fdvTick()
             qCInfo(lcHl2) << "ANAN: FTX" << (ftxDdc >= 0 ? "has taken over receiver" : "released the receiver")
                           << (ftxDdc >= 0 ? ftxDdc + 1 : 0);
         }
-        m_ftxMicHoldIo.store(ftxDdc >= 0, std::memory_order_relaxed);
+        // Build 1165: the microphone held only while the FTX receiver is the
+        // transmitting one (with the transmitter shared, the other receiver
+        // keeps its microphone); the compressor follows the same rule.
+        m_ftxMicHoldIo.store(ftxDdc >= 0 && ftxDdc == m_txDdc, std::memory_order_relaxed);
         // Build 391: whose I/Q the decoders take. Refreshed every tick -- a
         // receiver's DSP object is replaced when it is rebuilt.
         const Receiver* ftxRx = ftxDdc >= 0 ? rx(ftxDdc) : nullptr;
@@ -6984,6 +6987,8 @@ void Hl2Backend::setTxSlice(int sliceId)
             Q_ARG(WdspChannel::Mode, modeFromString(r->mode)));
         pushTxPassband(r->mode);
     }
+    pushTxCompressor();   // build 1165: off for the FTX receiver's transmission only
+    m_ftxMicHoldIo.store(m_ftxDdc >= 0 && m_ftxDdc == m_txDdc, std::memory_order_relaxed);   // build 1165
     // The band filter's keyed-TX override follows m_txDdc, so re-evaluate it.
     applyBandFilter("tx slice");
     publishWideState();
@@ -8962,6 +8967,14 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
     // PTT is covered too: the radio reports it, and it is this host's MOX
     // that puts the radio on the air.
     if (key && !m_keyed && ftxKeyRefused()) {
+        // Build 1165: with the transmitter shared, a manual key has the
+        // priority -- the mode is told to end its transmission and give the
+        // transmitter back (it is refused this once).
+        {
+            const auto& fs = ftx::FtxState::instance();
+            if (fs.shareTx && fs.onAir && fs.preempt)
+                fs.preempt();
+        }
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (now - m_txBandWarnMs >= 3000) {
             m_txBandWarnMs = now;
@@ -9787,8 +9800,14 @@ QString Hl2Backend::transmitRefusalMessage() const
     // key then changes nothing but the message at the bottom.
     if (!m_txAllowed || m_keyed)
         return {};   // the capability gate covers !m_txAllowed; keyed = already on air
-    if (ftxKeyRefused())   // build 383
+    if (ftxKeyRefused()) {   // build 383
+        // Build 1165: the transmitter shared -- the manual key has the
+        // priority: the mode ends its transmission and gives it back.
+        const auto& fs = ftx::FtxState::instance();
+        if (fs.shareTx && fs.onAir && fs.preempt)
+            fs.preempt();
         return ftxKeyRefusalText();
+    }
     const Receiver* txRx = rx(m_txDdc);
     const double txHz = m_txWantedHz > 0.0 ? m_txWantedHz : (txRx ? txRx->sliceFreqHz : 0.0);
     if (txHz <= 0.0 || txInAmateurBand(txHz))
@@ -9804,11 +9823,18 @@ bool Hl2Backend::ftxKeyRefused() const
     // the second receiver never transmits).
     // Build 395: and TUNE (the carrier for the tuner / the amplifier) -- asked
     // about (tuneAsking) or already up (m_tuning, set before its key).
+    // Build 1165: with the transmitter shared (FtxState::shareTx) only while
+    // the mode has borrowed it (onAir); otherwise the other receiver keys.
+    if (st.shareTx)
+        return st.sliceId >= 0 && st.onAir && !st.ownTx && !st.tuneAsking && !m_tuning;
     return st.sliceId >= 0 && !st.ownTx && !st.tuneAsking && !m_tuning;
 }
 
 QString Hl2Backend::ftxKeyRefusalText() const
 {
+    if (ftx::FtxState::instance().shareTx)   // build 1165
+        return QStringLiteral("FTX was transmitting: its transmission ends and the transmitter "
+                              "comes back to your receiver -- press PTT again.");
     return QStringLiteral("Transmit refused: the receiver is in the FTX mode -- "
                           "only the FTX window transmits (close it to leave the mode).");
 }
@@ -10553,7 +10579,8 @@ void Hl2Backend::pushTxCompressor()
     // TXA then is the modem signal, not speech (MicronSDR: txFdv).
     // Build 391: nor for the FTX mode (constant-envelope tones, full scale).
     // Build 1109: nor for RTTY (RttyTx, constant envelope).
-    const bool on = !m_ananTestTone && m_fdvTxBandKey < 0 && m_ftxDdc < 0
+    // Build 1165: FTX only when its receiver is the transmitting one.
+    const bool on = !m_ananTestTone && m_fdvTxBandKey < 0 && (m_ftxDdc < 0 || m_ftxDdc != m_txDdc)
                     && !m_rttyTxIo.load(std::memory_order_relaxed);
     const double gain = m_codecProcOn ? kGainDb[std::clamp(m_codecProcLevel, 0, 2)] : 10.0;
     // ANAN fork build 1089 (a user: "every start the SSB power is gone until

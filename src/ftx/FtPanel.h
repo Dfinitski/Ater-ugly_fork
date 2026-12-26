@@ -98,6 +98,9 @@ public:
     void loadSettings();
     void saveSettings();
     int  mode() const { return curMode; }
+    // AetherSDR, build 1165: the transmitter shared with the other receiver (FTX takes it for its
+    // transmissions only; MainWindow)
+    bool shareTx() const { return chbShareTx && chbShareTx->isChecked(); }
     void setMode(int mode);             // FtUnit::FT8 / FT4 / WSPR
     qint64 dialHz() const { return dial; }
     void setDialShown(qint64 hz);       // the dial frequency the receiver is on
@@ -144,6 +147,7 @@ signals:
     void txRearmed();                   // the message changed just after the start (the same period)
     void txHalted();                    // Halt TX (the remote server: its transmission off now)
     void stationsChanged();             // AetherSDR, build 1131: the map to be drawn again
+    void shareTxChanged(bool on);       // AetherSDR, build 1165: Share the transmitter
 
 protected:
     void closeEvent(QCloseEvent *e) override;
@@ -209,6 +213,7 @@ private:
     // AetherSDR, build 1145: the decoder input of every period into WAV files (off at every
     // start), and WAV files decoded as periods of the receiver (a reference to compare with)
     QCheckBox *chbSaveWav = nullptr;
+    QCheckBox *chbShareTx = nullptr;    // AetherSDR, build 1165
     QPushButton *pbDecWav = nullptr;
     QString wavDir;
     void decodeWavFiles();

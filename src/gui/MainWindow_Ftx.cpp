@@ -358,6 +358,8 @@ void MainWindow::activateFtx(int sliceId)
         // window keys at the start of its period and unkeys at the end; the
         // waveform replaces the microphone on the transmit thread.
         connect(m_ftPanel, &FtPanel::pttRequest, this, [this](bool on) { ftxPtt(on); });
+        // Build 1165: "Share the transmitter" switched while the mode is on.
+        connect(m_ftPanel, &FtPanel::shareTxChanged, this, [this](bool on) { ftxSetShareTx(on); });
         // The transmitter released by anything else while the mode transmits
         // (the MOX button, an interlock, the link lost): its transmission
         // ends, Enable TX off.
@@ -366,6 +368,10 @@ void MainWindow::activateFtx(int sliceId)
                 return;
             m_ftxTxOn = false;
             ftx::FtxState::instance().ownTx = false;
+            if (m_ftxBorrowing)             // build 1165
+                QTimer::singleShot(300, this, [this] { ftxReturnTx(); });
+            else
+                ftx::FtxState::instance().onAir = false;
             ftxTxAborted(QStringLiteral("The transmitter was released"));
         });
         // Build 395 (operator, 14.11: "stop the waterfall while
@@ -512,10 +518,27 @@ void MainWindow::activateFtx(int sliceId)
         if (other && other->isTxSlice())
             m_ftxSavedTxSliceId = other->sliceId();
     }
-    if (!s->isTxSlice())
+    // Build 1165: with "Share the transmitter" the transmitting receiver stays
+    // where it is; FTX borrows it for each of its transmissions (ftxPtt).
+    m_ftxShareTx = m_ftPanel && m_ftPanel->shareTx();
+    m_ftxBorrowing = false;
+    m_ftxKeyPending = false;
+    m_ftxBorrowFromId = -1;
+    {
+        auto& fs = ftx::FtxState::instance();
+        fs.shareTx = m_ftxShareTx;
+        fs.onAir = false;
+        QPointer<MainWindow> self(this);
+        fs.preempt = [self] {
+            if (self)
+                QMetaObject::invokeMethod(self.data(), [self] { if (self) self->ftxPreempt(); },
+                                          Qt::QueuedConnection);
+        };
+    }
+    if (!m_ftxShareTx && !s->isTxSlice())
         s->setTxSlice(true);
     m_ftxTxSliceConn = connect(s, &SliceModel::txSliceChanged, this, [this, sliceId](bool tx) {
-        if (tx || m_ftxSliceId != sliceId)
+        if (tx || m_ftxSliceId != sliceId || m_ftxShareTx)
             return;
         QMetaObject::invokeMethod(this, [this, sliceId] {
             SliceModel* sl = m_radioModel.slice(sliceId);
@@ -707,8 +730,72 @@ void MainWindow::ftxPtt(bool on)
         if (m_ftxSliceId < 0 || !m_radioModel.isConnected())
             why = QStringLiteral("TX not allowed now (no radio)");
         else if (tm.isMox() || tm.isTransmitting())
-            why = QStringLiteral("TX not allowed now (the transmitter is on already)");
+            why = m_ftxShareTx
+                ? QStringLiteral("TX skipped this period (the other receiver is transmitting)")
+                : QStringLiteral("TX not allowed now (the transmitter is on already)");
+        // Build 1165: the transmitter shared -- borrowed first, keyed when the
+        // radio has its frequency, band and transmit chain (about 150 ms).
+        SliceModel* fs = m_radioModel.slice(m_ftxSliceId);
+        if (why.isEmpty() && m_ftxShareTx && fs && !fs->isTxSlice()) {
+            if (!m_ftxBorrowing) {
+                m_ftxBorrowFromId = ftxCurrentTxSliceId();
+                m_ftxBorrowing = true;
+            }
+            st.onAir = true;
+            fs->setTxSlice(true);
+            m_ftxKeyPending = true;
+            m_ftxTxOn = true;
+            qInfo() << "MainWindow: FTX borrows the transmitter from slice" << m_ftxBorrowFromId;
+            QTimer::singleShot(150, this, [this] {
+                if (!m_ftxKeyPending)
+                    return;
+                m_ftxKeyPending = false;
+                ftxKeyNow();
+            });
+            return;
+        }
         if (why.isEmpty()) {
+            if (m_ftxShareTx)
+                st.onAir = true;
+            m_ftxTxOn = true;
+            ftxKeyNow();
+            return;
+        }
+        if (!why.isEmpty()) {
+            qInfo().noquote() << "MainWindow: FTX TX refused --" << why;
+            ftxTxAborted(why);
+            return;
+        }
+    }
+    if (m_ftxKeyPending) {
+        // Build 1165: ended before the key (the window, a preemption).
+        m_ftxKeyPending = false;
+        m_ftxTxOn = false;
+        st.ownTx = false;
+        ftxReturnTx();
+        return;
+    }
+    if (!m_ftxTxOn)
+        return;
+    m_ftxTxOn = false;
+    m_ftxKeying = true;
+    m_radioModel.setTransmit(false, TransmitModel::PttSource::Dax);
+    m_ftxKeying = false;
+    st.ownTx = false;
+    qInfo() << "MainWindow: FTX TX off";
+    if (m_ftxBorrowing)
+        QTimer::singleShot(300, this, [this] { ftxReturnTx(); });   // after the transmitter's tail
+    else
+        st.onAir = false;               // build 1165: its own transmitter (nothing borrowed)
+}
+
+// Build 391 / 1165: the key of the mode (FtxState::ownTx lets it through the
+// backend's refusal of every other key).
+void MainWindow::ftxKeyNow()
+{
+    auto& st = ftx::FtxState::instance();
+    {
+        {
             m_ftxKeying = true;
             st.ownTx = true;
             // Build 394: as a digital-audio source, not as MOX. Log 14.11
@@ -728,27 +815,90 @@ void MainWindow::ftxPtt(bool on)
                     return;
                 m_ftxTxOn = false;
                 ftx::FtxState::instance().ownTx = false;
+                if (m_ftxBorrowing)         // build 1165
+                    ftxReturnTx();
+                else
+                    ftx::FtxState::instance().onAir = false;
                 qInfo() << "MainWindow: FTX TX refused by the transmitter";
                 ftxTxAborted(QStringLiteral("TX refused (the band, the transmit limits, an interlock?)"));
             });
         }
-        if (!why.isEmpty()) {
-            qInfo().noquote() << "MainWindow: FTX TX refused --" << why;
-            ftxTxAborted(why);
-            return;
-        }
-        m_ftxTxOn = true;
-        qInfo() << "MainWindow: FTX TX on";
+    }
+    qInfo() << "MainWindow: FTX TX on";
+}
+
+int MainWindow::ftxCurrentTxSliceId() const
+{
+    for (SliceModel* other : m_radioModel.slices()) {
+        if (other && other->isTxSlice())
+            return other->sliceId();
+    }
+    return -1;
+}
+
+// Build 1165: the borrowed transmitter back to the receiver it came from --
+// at its frequency of now (tuned meanwhile: there). Not while anything
+// transmits (a little later then), nor if FTX keys again.
+void MainWindow::ftxReturnTx(int tries)
+{
+    if (!m_ftxBorrowing || m_ftxTxOn || m_ftxKeyPending)
+        return;
+    TransmitModel& tm = m_radioModel.transmitModel();
+    if ((tm.isMox() || tm.isTransmitting() || m_radioModel.isRadioTransmitting()) && tries < 20) {
+        QTimer::singleShot(100, this, [this, tries] { ftxReturnTx(tries + 1); });
         return;
     }
-    if (!m_ftxTxOn)
+    m_ftxBorrowing = false;
+    ftx::FtxState::instance().onAir = false;
+    SliceModel* was = m_radioModel.slice(m_ftxBorrowFromId);
+    if (was && m_ftxBorrowFromId != m_ftxSliceId && !was->isTxSlice())
+        was->setTxSlice(true);
+    qInfo() << "MainWindow: FTX gives the transmitter back to slice" << m_ftxBorrowFromId;
+    m_ftxBorrowFromId = -1;
+}
+
+// Build 1165: a manual key (the other receiver's PTT, MOX, the radio's PTT)
+// while FTX has the shared transmitter -- the manual one has the priority:
+// the FTX transmission ends, the transmitter goes back.
+void MainWindow::ftxPreempt()
+{
+    if (!m_ftxShareTx || (!m_ftxTxOn && !m_ftxKeyPending))
         return;
-    m_ftxTxOn = false;
-    m_ftxKeying = true;
-    m_radioModel.setTransmit(false, TransmitModel::PttSource::Dax);
-    m_ftxKeying = false;
-    st.ownTx = false;
-    qInfo() << "MainWindow: FTX TX off";
+    qInfo() << "MainWindow: FTX transmission ended -- a manual PTT has the priority";
+    ftxPtt(false);
+    ftxTxAborted(QStringLiteral("TX ended: the other receiver's PTT has the priority (press it again)"));
+    QTimer::singleShot(150, this, [this] { ftxReturnTx(); });
+}
+
+// Build 1165: "Share the transmitter" switched while the mode is on.
+void MainWindow::ftxSetShareTx(bool on)
+{
+    if (m_ftxSliceId < 0) {
+        ftx::FtxState::instance().shareTx = false;
+        return;
+    }
+    m_ftxShareTx = on;
+    ftx::FtxState::instance().shareTx = on;
+    SliceModel* s = m_radioModel.slice(m_ftxSliceId);
+    if (on) {
+        // The transmitter back to the receiver it had before the mode (if FTX
+        // is not transmitting now; else after it).
+        if (!m_ftxTxOn && s && s->isTxSlice() && m_ftxSavedTxSliceId >= 0
+            && m_ftxSavedTxSliceId != m_ftxSliceId && m_radioModel.slice(m_ftxSavedTxSliceId)) {
+            m_ftxBorrowFromId = m_ftxSavedTxSliceId;
+            m_ftxBorrowing = true;
+            ftxReturnTx();
+        }
+    } else {
+        // FTX keeps the transmitter again (as before 1165).
+        m_ftxBorrowing = false;
+        ftx::FtxState::instance().onAir = false;
+        if (s && !s->isTxSlice()) {
+            m_ftxSavedTxSliceId = ftxCurrentTxSliceId();
+            s->setTxSlice(true);
+        }
+    }
+    qInfo() << "MainWindow: FTX shares the transmitter:" << on;
 }
 
 void MainWindow::ftxUpdateAddRx()
@@ -840,10 +990,24 @@ void MainWindow::deactivateFtx(bool restoreMode)
         if (SliceModel* s = m_radioModel.slice(sliceId))
             s->setLocked(true);
     }
-    // The transmitting receiver as before the mode.
-    if (m_ftxSavedTxSliceId >= 0 && m_ftxSavedTxSliceId != sliceId) {
+    // The transmitting receiver as before the mode. Build 1165: with the
+    // transmitter shared it never left (the operator may have moved it since):
+    // only a borrowed one goes back.
+    if (m_ftxShareTx) {
+        m_ftxKeyPending = false;
+        m_ftxTxOn = false;
+        if (m_ftxBorrowing)
+            ftxReturnTx();
+    } else if (m_ftxSavedTxSliceId >= 0 && m_ftxSavedTxSliceId != sliceId) {
         if (SliceModel* was = m_radioModel.slice(m_ftxSavedTxSliceId); was && !was->isTxSlice())
             was->setTxSlice(true);
+    }
+    {
+        auto& fs = ftx::FtxState::instance();
+        fs.shareTx = false;
+        fs.preempt = nullptr;
+        if (!m_ftxBorrowing)
+            fs.onAir = false;
     }
     qInfo() << "MainWindow: FTX off, slice" << sliceId;
 }
