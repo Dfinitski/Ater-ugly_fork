@@ -54,6 +54,11 @@ public:
     std::atomic<const void*> iqOwner{nullptr};
     // The mode's own transmission is on the air (between its PTT on and off).
     std::atomic<bool> txOnAir{false};
+    // ANAN fork build 1167: the FTX receiver is the transmitting one (set by
+    // the backend). Only then the transmit thread takes the mode's waveform
+    // instead of the microphone -- with the transmitter shared (1165) the
+    // other receiver keeps its microphone (the radio's too).
+    std::atomic<bool> txOwner{false};
 
     // ---- I/O thread ----
     void feedIq(const float* q, const float* i, unsigned long n)

@@ -120,7 +120,9 @@ void AnanTxEngine::onMicPacket(const std::vector<float>& s48)
     // gain, no fade (the waveform has its own ramps). MicronSDR does the same
     // in its audio callback (micronsdr.cpp: txUnit()->audio()).
     auto& ftxBridge = ftx::FtxBridge::instance();
-    if (ftxBridge.hasTx() && !s48.empty()) {
+    // Build 1167: only while the FTX receiver transmits (FtxBridge::txOwner);
+    // with the transmitter shared the microphone of the other receiver.
+    if (ftxBridge.hasTx() && ftxBridge.txOwner.load(std::memory_order_relaxed) && !s48.empty()) {
         m_ftx48.assign(s48.size(), 0.0f);
         if (ftxBridge.fillTx(m_ftx48.data(), static_cast<unsigned long>(m_ftx48.size()))) {
             m_down.down(m_ftx48.data(), m_ftx48.size(), m_scratch);

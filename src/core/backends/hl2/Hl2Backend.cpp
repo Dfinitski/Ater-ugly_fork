@@ -3681,6 +3681,8 @@ void Hl2Backend::fdvTick()
         // transmitting one (with the transmitter shared, the other receiver
         // keeps its microphone); the compressor follows the same rule.
         m_ftxMicHoldIo.store(ftxDdc >= 0 && ftxDdc == m_txDdc, std::memory_order_relaxed);
+        ftx::FtxBridge::instance().txOwner.store(ftxDdc >= 0 && ftxDdc == m_txDdc,
+                                                 std::memory_order_relaxed);   // build 1167
         // Build 391: whose I/Q the decoders take. Refreshed every tick -- a
         // receiver's DSP object is replaced when it is rebuilt.
         const Receiver* ftxRx = ftxDdc >= 0 ? rx(ftxDdc) : nullptr;
@@ -6989,6 +6991,8 @@ void Hl2Backend::setTxSlice(int sliceId)
     }
     pushTxCompressor();   // build 1165: off for the FTX receiver's transmission only
     m_ftxMicHoldIo.store(m_ftxDdc >= 0 && m_ftxDdc == m_txDdc, std::memory_order_relaxed);   // build 1165
+    ftx::FtxBridge::instance().txOwner.store(m_ftxDdc >= 0 && m_ftxDdc == m_txDdc,
+                                             std::memory_order_relaxed);   // build 1167
     // The band filter's keyed-TX override follows m_txDdc, so re-evaluate it.
     applyBandFilter("tx slice");
     publishWideState();
