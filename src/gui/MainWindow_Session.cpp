@@ -2253,16 +2253,26 @@ void MainWindow::wireRadioModel()
             if (const SliceModel* txs = m_radioModel.txSlice())
                 dupTxMode = txs->mode().toUpper();
         }
+        // ANAN fork build 1172 (operator, 27.12: "the panorama of one
+        // receiver still goes down -- changes its size -- while the other one
+        // transmits"): only the pan that holds the transmitting receiver
+        // takes the over (TX scale 0 .. -80 dBFS, zoom, freeze); the others
+        // go on showing their receivers, whose data stays in dBm. DUP as
+        // before. No TX receiver known: every pan, as before.
+        const SliceModel* txOf = (ananTxScale && panTx) ? m_radioModel.txSlice() : nullptr;
+        const QString txPanId = txOf ? txOf->panId() : QString();
         for (auto* pan : m_radioModel.panadapters()) {
             if (auto* sw = m_panStack ? m_panStack->spectrum(pan->panId()) : nullptr) {
-                if (panTx)
+                const bool otherPan = !txPanId.isEmpty() && pan->panId() != txPanId;
+                const bool thisPanTx = panTx && !otherPan;
+                if (thisPanTx)
                     sw->setTxFixedDbmRange(ananTxScale && txZoomWanted);
-                sw->setTxFreezeView(txFreeze);
+                sw->setTxFreezeView(txFreeze && !otherPan);
                 if (dupHold) {
                     sw->setDupStopWaterfall(dupStopWf);
                     sw->setDupTxMode(dupTxMode);
                 }
-                sw->setTransmitting(panTx);
+                sw->setTransmitting(thisPanTx);
                 sw->setDuplexTxHold(dupHold);
             }
         }
