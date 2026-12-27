@@ -905,12 +905,18 @@ QString FtPanel::dist(double km) const
 void FtPanel::distUnitsUi()
 {
     const QString u = chbMiles->isChecked() ? "mi" : "km";
-    twAct->horizontalHeaderItem(7)->setText(u);
-    for(int r = 0; r < twAct->rowCount(); r++)
+    // AetherSDR, build 1176: the Rx frequency window (build 1175) too
+    for(QTableWidget *t : { twAct, twRx })
     {
-        QTableWidgetItem *it = twAct->item(r, 7);
-        if(it && it->data(Qt::UserRole).isValid())
-            it->setText(dist(it->data(Qt::UserRole).toDouble()));
+        if(!t)
+            continue;
+        t->horizontalHeaderItem(7)->setText(u);
+        for(int r = 0; r < t->rowCount(); r++)
+        {
+            QTableWidgetItem *it = t->item(r, 7);
+            if(it && it->data(Qt::UserRole).isValid())
+                it->setText(dist(it->data(Qt::UserRole).toDouble()));
+        }
     }
 }
 
