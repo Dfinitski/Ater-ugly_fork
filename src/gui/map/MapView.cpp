@@ -369,31 +369,12 @@ MapView::MapView(QWidget* parent, ViewportMode viewportMode)
     // has focus — it would otherwise consume the arrows for scrolling.
     m_map->geoView()->setFocusProxy(this);
 
-    connect(m_map, &QGVMap::mapMousePress, this, [this](QPointF projPos) {
-        if (m_markerBatch == nullptr) {
-            return;
-        }
-        const int index = m_markerBatch->markerAt(projPos);
-        if (index >= 0) {
-            emit markerClicked(m_markerBatch->marker(index));
-        }
-    });
-    // Double-click anywhere: zoom in anchored on the clicked point.
-    connect(m_map, &QGVMap::mapMouseDoubleClicked, this,
-            [this](QPointF projPos) {
-                // ANAN fork build 1131: on a marker, the FTX map calls it.
-                if (m_markerDoubleClick && m_markerBatch != nullptr) {
-                    const int index = m_markerBatch->markerAt(projPos);
-                    if (index >= 0) {
-                        emit markerDoubleClicked(m_markerBatch->marker(index));
-                        return;
-                    }
-                }
-                m_map->cameraTo(QGVCameraActions(m_map)
-                                    .moveTo(projPos)
-                                    .scaleBy(kZoomStep),
-                                true);
-            });
+    // ANAN fork build 1174 (operator, 27.12: "a double click on a station of
+    // the FT8 map does nothing"): QGVMap's mapMousePress /
+    // mapMouseDoubleClicked come from the events the viewport passes up to
+    // it, and build 1054 stops them at the viewport (WA_NoMousePropagation).
+    // The press and the double click are taken in eventFilter() instead
+    // (handleMapPress / handleMapDoubleClick).
 
     // Instant hover tooltip. QGeoView's built-in tooltip fires on the OS
     // QEvent::ToolTip (a multi-second wake-up delay), and its mapMouseMove
@@ -467,9 +448,50 @@ void MapView::fallBackToRasterViewport()
         << "OpenGL map viewport unavailable; using raster rendering";
 }
 
+void MapView::handleMapPress(const QPointF& projPos)
+{
+    if (m_markerBatch == nullptr) {
+        return;
+    }
+    const int index = m_markerBatch->markerAt(projPos);
+    if (index >= 0) {
+        emit markerClicked(m_markerBatch->marker(index));
+    }
+}
+
+void MapView::handleMapDoubleClick(const QPointF& projPos)
+{
+    // ANAN fork build 1131: on a marker, the FTX map calls it.
+    if (m_markerDoubleClick && m_markerBatch != nullptr) {
+        const int index = m_markerBatch->markerAt(projPos);
+        if (index >= 0) {
+            emit markerDoubleClicked(m_markerBatch->marker(index));
+            return;
+        }
+    }
+    // Double-click anywhere else: zoom in anchored on the clicked point.
+    m_map->cameraTo(QGVCameraActions(m_map)
+                        .moveTo(projPos)
+                        .scaleBy(kZoomStep),
+                    true);
+}
+
 bool MapView::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == m_map->geoView()->viewport()) {
+        // Build 1174: the press and the double click (see the constructor).
+        if (event->type() == QEvent::MouseButtonPress
+            || event->type() == QEvent::MouseButtonDblClick) {
+            auto* me = static_cast<QMouseEvent*>(event);
+            if (me->button() == Qt::LeftButton) {
+                const QPointF projPos = m_map->geoView()->mapToScene(me->pos());
+                if (event->type() == QEvent::MouseButtonPress)
+                    handleMapPress(projPos);
+                else
+                    handleMapDoubleClick(projPos);
+            }
+            return QWidget::eventFilter(watched, event);
+        }
         if (event->type() == QEvent::MouseMove) {
             auto* me = static_cast<QMouseEvent*>(event);
             if (me->buttons() != Qt::NoButton) {

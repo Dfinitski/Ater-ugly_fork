@@ -181,6 +181,11 @@ private:
     // Instant hover tooltip driven by mouse-move (QGeoView's built-in
     // tooltip waits for the OS hover delay, which is too slow here).
     void showHoverTooltip(const QPointF& projPos);
+    // ANAN fork build 1174: a press / double click on the map, taken at the
+    // viewport (build 1054 stops mouse events there, so QGVMap's
+    // mapMousePress / mapMouseDoubleClicked never came).
+    void handleMapPress(const QPointF& projPos);
+    void handleMapDoubleClick(const QPointF& projPos);
     void handleWeatherRadarFrameReady(WeatherRadarTileLayer* layer,
                                       const QDateTime& frameTime);
     void configureViewportInput(QWidget* viewport);
