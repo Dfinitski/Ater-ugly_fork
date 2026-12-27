@@ -989,6 +989,9 @@ private:
     std::vector<float> m_edgeProfScratch;
     std::array<std::deque<std::pair<qint64, double>>, 4> m_smHist;   // S-meter, before the key
     std::array<double, 4> m_smPreTx{-200.0, -200.0, -200.0, -200.0};
+    // Build 1169: the receivers audible on this over (decided at the key
+    // edge, as their AGC): their S-meters keep running through it.
+    std::array<bool, 4> m_smAudibleOnTx{false, false, false, false};
     QElapsedTimer m_smClock;
     // S-meter rise trace (operator 05.11, "the meter takes long to come up"):
     // when a reading jumps 15 dB over the last 0.6 s minimum, the next 1.2 s

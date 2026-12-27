@@ -5923,7 +5923,9 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
     // silence (the hold), at most kRxTxFreezeWaitMs -- so the fade-out the
     // mixer puts on its last block (build 1037) goes through the NR and the
     // chain as the sound before it did, and what they then hold is faded.
-    bool keyedBypass = m_radioTransmitting && !externalSource;
+    // Build 1169: not while a receiver stays audible on the transmission.
+    bool keyedBypass = m_radioTransmitting && !externalSource
+        && !m_rxAudibleOnTx.load(std::memory_order_relaxed);
     if (mainRxSource && keyedBypass && !m_rxChainWasBypassedForTx) {
         const auto* ks = reinterpret_cast<const float*>(pcm.constData());
         const int kn = pcm.size() / static_cast<int>(sizeof(float));

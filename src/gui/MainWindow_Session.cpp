@@ -2154,6 +2154,26 @@ void MainWindow::wireRadioModel()
             // tx_client_handle attribution before emitting this signal, so the
             // pair is one consistent snapshot — the CW over machinery tracks
             // OUR transmission, not any client's (#4281).
+            // ANAN fork build 1169: a receiver that stays audible through the
+            // over (Setup -> Auto Mute off for it; as Hl2Backend's
+            // ananRxAudibleOnTx: not the transmitting one, not the FTX one,
+            // not muted) keeps the common audio's noise reduction running.
+            bool audibleOnTx = false;
+            if (tx && !m_radioModel.usesFlexCommandPlane()) {
+                auto& as = AppSettings::instance();
+                for (SliceModel* s : m_radioModel.slices()) {
+                    if (!s || s->isTxSlice() || s->sliceId() == m_ftxSliceId || s->audioMute()
+                        || s->sliceId() >= 4)
+                        continue;
+                    const QString key = s->sliceId() == 0 ? QStringLiteral("AnanAutoMuteRxAOnOtherTx")
+                                                          : QStringLiteral("AnanAutoMuteOtherRxOnTx");
+                    if (as.value(key, QStringLiteral("True")).toString() != QLatin1String("True")) {
+                        audibleOnTx = true;
+                        break;
+                    }
+                }
+            }
+            m_audio->setRxAudibleOnTx(audibleOnTx);
             m_audio->setRadioTransmitting(tx, m_radioModel.txOwnedByUs());
         }
         // Waterfall freeze/unfreeze: gate on the actual interlock TRANSMITTING

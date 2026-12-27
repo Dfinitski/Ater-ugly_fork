@@ -2362,7 +2362,10 @@ bool Hl2Backend::openReceiverDsp(int ddc, std::string* error)
                     h.pop_front();
             }
         }
-        if (m_keyed || m_radioPtt) {
+        // Build 1169: a receiver heard through the over (Auto Mute off for
+        // it -- with the transmitter shared, e.g. FTX's overs on another
+        // band) is not our transmitter's: its meter keeps running.
+        if ((m_keyed || m_radioPtt) && !m_smAudibleOnTx[mi]) {
             r->sMeter.reset();
             m_smTrace[mi].startMs = -1;
             return;
@@ -9182,6 +9185,8 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
         // Build 971: for the codec mixer (MON alone on the radio's speaker).
         m_rxAudibleOnTxIo.store(key && (m_txMonitor || ananAnyRxAudibleOnTx()),
                                 std::memory_order_relaxed);
+        for (std::size_t i = 0; i < m_smAudibleOnTx.size(); ++i)   // build 1169
+            m_smAudibleOnTx[i] = key && i < audibleOnTx.size() && audibleOnTx[i];
         auto agcHold = [this, key, audibleOnTx] {
             for (std::size_t i = 0; i < m_rx.size(); ++i) {   // full duplex: AGC held, all else runs
                 const Receiver& r = m_rx[i];

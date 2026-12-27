@@ -349,6 +349,12 @@ public:
     // Raw interlock state plus its tx_client_handle attribution, delivered as
     // one snapshot (the parse stores ownership before emitting the signal).
     void setRadioTransmitting(bool tx, bool ownedByUs);
+    // ANAN fork build 1169: a receiver stays audible through the transmission
+    // (Setup: Auto Mute off for it; with the transmitter shared, FTX's overs
+    // while another receiver is heard): the common audio goes on as on
+    // receive -- the TX bypass of the noise reduction / AetherRX chain is not
+    // taken (it would switch the noise reduction off for the over).
+    void setRxAudibleOnTx(bool on) { m_rxAudibleOnTx.store(on, std::memory_order_relaxed); }
     // Self-marshals onto the AudioEngine thread; safe from any caller.
     Q_INVOKABLE void clearTxAccumulators();
     void discardTxMedia(const TxCoordinator::Context& context);
@@ -1232,6 +1238,7 @@ private:
     std::atomic<bool>  m_daxTxUseRadioRoute{false}; // false = low-latency route (dax=0)
     std::atomic<bool>  m_transmitting{false}; // true when radio is in TX AND we own TX
     std::atomic<bool>  m_radioTransmitting{false}; // true when radio is in TX (any owner)
+    std::atomic<bool>  m_rxAudibleOnTx{false};     // build 1169: see setRxAudibleOnTx
     std::atomic<bool>  m_opusTxEnabled{false}; // Opus TX encoding for SmartLink
     std::unique_ptr<class OpusCodec> m_opusTxCodec; // lazy-init on first TX with Opus
     QByteArray    m_opusTxAccumulator;  // accumulate stereo samples for Opus frame
