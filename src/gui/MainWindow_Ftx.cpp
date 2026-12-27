@@ -391,14 +391,24 @@ void MainWindow::activateFtx(int sliceId)
             // and the later mox=false brought no re-check. The radio's
             // published transmit edge (RadioModel::radioTransmittingChanged)
             // stands for it now: it has a signal and drops with the unkey.
-            const bool hold = model.isTransmitting() || model.isTuning()
-                || m_radioModel.isRadioTransmitting();
+            // Build 1168 (operator, 26.12: "the waterfall stops while the
+            // other band transmits -- but the reception goes on, FTX may use
+            // the other ADC with its own antenna"): held only while the FTX
+            // receiver is the transmitting one (its own transmissions, TUNE
+            // on it). With the transmitter shared the other receiver's
+            // transmissions leave it running (its I/Q reaches the decoders
+            // then too).
+            const SliceModel* ftxSlice = m_radioModel.slice(m_ftxSliceId);
+            const bool ftxIsTx = !ftxSlice || ftxSlice->isTxSlice();
+            const bool hold = ftxIsTx && (model.isTransmitting() || model.isTuning()
+                || m_radioModel.isRadioTransmitting());
             if (*wfHoldLogged != (hold ? 1 : 0)) {
                 *wfHoldLogged = hold ? 1 : 0;
                 qInfo().nospace() << "FTX waterfall: " << (hold ? "held" : "running")
                                   << " (transmitting " << model.isTransmitting()
                                   << ", tune " << model.isTuning()
-                                  << ", radio TX " << m_radioModel.isRadioTransmitting() << ")";
+                                  << ", radio TX " << m_radioModel.isRadioTransmitting()
+                                  << ", FTX receiver transmits " << ftxIsTx << ")";
             }
             m_ftPanel->waterfall()->setPaused(hold);
             if (m_js8Panel && m_js8Panel->waterfall())
