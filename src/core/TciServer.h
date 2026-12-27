@@ -166,6 +166,9 @@ public:
     void wireSlice(int trx, SliceModel* slice);
     void wireSpotModel();
     void notifySpotClicked(int spotIndex, SliceModel* slice = nullptr);
+    // ANAN fork build 1177: clicked_on_spot / rx_clicked_on_spot for a call
+    // picked outside the spot model (the DX Cluster window's spot list).
+    void notifyCallClicked(const QString& callsign, long long frequencyHz, SliceModel* slice);
     void rearmDaxForProfileLoad();
 
 public slots:

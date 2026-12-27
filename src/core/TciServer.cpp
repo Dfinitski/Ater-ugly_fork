@@ -3630,6 +3630,23 @@ void TciServer::notifySpotClicked(int spotIndex, SliceModel* slice)
     broadcastSpotClicked(it->callsign, hz, trx, 0);
 }
 
+// ANAN fork build 1177 (operator, 27.12: "UCXLog gets only the frequency and
+// the mode of a spot clicked here; with Thetis it gets the callsign too"):
+// as notifySpotClicked, for a call picked in the DX Cluster window's list.
+void TciServer::notifyCallClicked(const QString& callsign, long long frequencyHz, SliceModel* slice)
+{
+    if (!m_model)
+        return;
+    SliceModel* s = slice;
+    if (!s) {
+        const auto slices = m_model->slices();
+        if (!slices.isEmpty())
+            s = slices.first();
+    }
+    const int trx = s ? m_trxMap.trxForSlice(m_model, s) : 0;
+    broadcastSpotClicked(callsign, frequencyHz, trx, 0);
+}
+
 void TciServer::wireSpotModel()
 {
 

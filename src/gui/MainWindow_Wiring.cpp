@@ -6329,6 +6329,18 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
         if (tciSpot) {
             if (tciServer() && s && !s->isLocked())
                 tciServer()->notifySpotClicked(spotIndex, s);
+        } else if (!m_radioModel.usesFlexCommandPlane()) {
+            // ANAN fork build 1177 (operator, 27.12: UCXLog gets the callsign
+            // of a clicked spot from Thetis, from us only the frequency and
+            // the mode). Thetis tells its TCI clients clicked_on_spot for any
+            // spot clicked on its display; here that came only for the TCI
+            // clients' own spots -- every other one went to the radio as
+            // "spot trigger" (a Flex confirms it and its "triggered" status
+            // reaches TciServer through spotTriggered), which the ANAN has
+            // not. Without a radio spot control: TCI told at once, with the
+            // TCI spots' gate (a receiver, not locked).
+            if (tciServer() && s && !s->isLocked())
+                tciServer()->notifySpotClicked(spotIndex, s);
         } else if (!isPassiveLocalSpotId(spotIndex)) {
             SpotRequest request;
             request.action = SpotAction::Trigger;

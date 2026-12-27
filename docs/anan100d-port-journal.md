@@ -19637,6 +19637,21 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/ftx/FtPanel.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1177 — щелчок по споту передаёт TCI-клиентам позывной (clicked_on_spot), как Thetis (27.12.2026)
+
+Оператор (со слов пользователя UCXLog, SSB): при щелчке по споту Thetis передаёт логу и позывной, наша программа — только частоту и моду.
+
+**Как у Thetis.** На щелчок по любому споту панорамы Thetis шлёт TCI-клиентам `clicked_on_spot:<CALL>,<Гц>;`, и лог (UCXLog, Log4OM) ставит позывной в поле QSO.
+
+**Как было у нас.** `clicked_on_spot` и `rx_clicked_on_spot` (`TciServer::broadcastSpotClicked`) уходили только для спотов с источником «TCI», то есть присланных самим логом. Все остальные (DX-кластер, RBN и т. д.) шли радио как `spot trigger`. На Flex радио подтверждает статусом «triggered», и через `spotTriggered` это доходит до `TciServer`. У ANAN управления спотами нет, запрос отклонялся (`RadioModel::requestSpot` → Unsupported), и TCI ничего не получал. Частота и мода доходили только через перестройку приёмника.
+
+**Исправление.**
+- `MainWindow_Wiring` (щелчок по споту на панораме): без управления спотами со стороны радио (не Flex) `notifySpotClicked` вызывается сразу для любого спота, кроме памяти. Условие то же, что у TCI-спотов: есть приёмник, он не заблокирован. На Flex всё как раньше.
+- **Окно DX Cluster, двойной щелчок по строке:** после перестройки TCI-клиенты получают `clicked_on_spot` с позывным и частотой спота. Для этого новый `TciServer::notifyCallClicked`, частота берётся из `tuneRequested`.
+- Лог должен быть подключён по TCI. По CAT позывной не передать ни у нас, ни у Thetis.
+
+Файлы: `src/core/TciServer.h/.cpp`, `src/gui/MainWindow_Wiring.cpp`, `src/gui/MainWindow_Menus.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

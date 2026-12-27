@@ -1001,8 +1001,12 @@ void MainWindow::buildMenuBar()
                 a->spectrumWidget()->setSHistoryMarkers({});
             }
         });
+        // ANAN fork build 1177: the frequency of the spot just double-clicked,
+        // for its callsign to the TCI clients (callsignPicked comes after).
+        auto pickedMhz = std::make_shared<double>(0.0);
         connect(dlg, &DxClusterDialog::tuneRequested,
-                this, [this](double freqMhz, const QString& spotMode, const QString& comment) {
+                this, [this, pickedMhz](double freqMhz, const QString& spotMode, const QString& comment) {
+            *pickedMhz = freqMhz;
             auto* sl = activeSlice();
             if (!sl) return;
             applyTuneRequest(sl, freqMhz, TuneIntent::AbsoluteJump, "dx-cluster");
@@ -1017,7 +1021,16 @@ void MainWindow::buildMenuBar()
                 sl->setMode(radioMode);
         });
         connect(dlg, &DxClusterDialog::callsignPicked, this,
-                [this](const QString& call) { rttyKeyerSetCall(call); });   // ANAN fork build 1140
+                [this, pickedMhz](const QString& call) {
+            rttyKeyerSetCall(call);   // ANAN fork build 1140
+            // Build 1177: as a spot clicked on the panadapter (Thetis): the
+            // TCI clients (UCXLog, Log4OM) get clicked_on_spot with the call.
+            auto* sl = activeSlice();
+            if (!m_radioModel.usesFlexCommandPlane() && tciServer() && sl && !sl->isLocked()
+                && *pickedMhz > 0.0)
+                tciServer()->notifyCallClicked(call, std::llround(*pickedMhz * 1e6), sl);
+            *pickedMhz = 0.0;
+        });
         connect(dlg, &QDialog::finished, this, refreshSpots);  // refresh on close
     });
     auto* multiFlexAction = settingsMenu->addAction("multiFLEX...");
