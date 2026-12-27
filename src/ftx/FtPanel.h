@@ -33,6 +33,7 @@
 #include "FtUdp.h"
 
 class QTableWidget;
+class QSplitter;
 class QComboBox;
 class QLabel;
 class QProgressBar;
@@ -193,6 +194,19 @@ private:
     QLabel *lbUtc, *lbDt, *lbLevel, *lbStat, *lbRx, *lbPsk;
     QProgressBar *pbPeriod;
     QTableWidget *twAct;
+    // AetherSDR, build 1175 (operator, 27.12): the Rx frequency window, as WSJT-X -- a table above
+    // Band activity (the border between the two dragged by hand, kept), shown by a check box of
+    // Settings: the decodes at the RX frequency (+-kRxWinHz), the messages to my call and my
+    // transmissions; a double click calls as in Band activity. Not in WSPR.
+    static const int kRxWinHz = 10;
+    QTableWidget *twRx = nullptr;
+    QSplitter *spAct = nullptr;
+    QCheckBox *chbRxWin = nullptr;
+    qint64 lastPeriodRx = 0;
+    void rxWinUi();
+    void addRxRow(int actRow, qint64 periodStartMs);
+    void addPeriodLine(QTableWidget *t);
+    void syncRxColumns();
     bool colFitting = false;                   // the columns set by the program (not by hand)
     void fitColumns();
     void onColumnResized(int col, int oldSize, int newSize);
@@ -326,7 +340,7 @@ private:
     void onEncoded(int mode, QString msg, QVector<int> tones, QString sent);
     void autoSeq(qint64 periodStartMs, const QVector<FtUnit::Decode> &list, bool early);
     int  replyFor(const QStringList &w, bool &done) const;
-    void callStation(int row);
+    void callStation(int row, QTableWidget *t = nullptr);   // AetherSDR, build 1175: t (null: Band activity)
     void addTxRow(const QString &msg, qint64 periodStartMs);
     QString encKey(int mode, const QString &m) const { return QString::number(mode) + "|" + m; }
     QString currentTxMsg() const;

@@ -549,6 +549,8 @@ void FtPanel::addTxRow(const QString &msg, qint64 periodStartMs)
         twAct->setItem(r, c, it);
     }
     twAct->scrollToBottom();
+    if(curMode != FtUnit::WSPR)
+        addRxRow(r, periodStartMs);     // AetherSDR, build 1175: my transmissions in the Rx frequency window
 }
 
 // the answer to a message to me: the Tx number (-1: none); done: the QSO is over (73 after my RR73 / 73)
@@ -658,12 +660,14 @@ void FtPanel::autoSeq(qint64 periodStartMs, const QVector<FtUnit::Decode> &list,
 }
 
 // a double click on a decode: that station called
-void FtPanel::callStation(int row)
+// (AetherSDR, build 1175: or on one in the Rx frequency window, t)
+void FtPanel::callStation(int row, QTableWidget *t)
 {
+    QTableWidget *tb = t ? t : twAct;
     if(curMode == FtUnit::WSPR || row < 0)
         return;
-    QTableWidgetItem *iu = twAct->item(row, 0), *is = twAct->item(row, 1), *iff = twAct->item(row, 3),
-                     *im = twAct->item(row, 4), *ia = twAct->item(row, 5);
+    QTableWidgetItem *iu = tb->item(row, 0), *is = tb->item(row, 1), *iff = tb->item(row, 3),
+                     *im = tb->item(row, 4), *ia = tb->item(row, 5);
     if(!iu || !im || !iff || (ia && ia->text() == "TX") || !iu->data(Qt::UserRole).isValid())
         return;
     const qint64 pstart = iu->data(Qt::UserRole).toLongLong();

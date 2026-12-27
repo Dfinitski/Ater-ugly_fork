@@ -387,6 +387,14 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     cbDepth->addItems(QStringList() << "Fast" << "Normal" << "Deep");
     cbDepth->setFixedWidth(156);   // AetherSDR, 394: as My call
     g->addWidget(cbDepth, 1, 1);
+    // AetherSDR, build 1175: the Rx frequency window (the table above Band activity)
+    chbRxWin = new QCheckBox("Rx frequency window");
+    chbRxWin->setToolTip("A second table above Band activity, as the Rx Frequency window of WSJT-X:\n"
+                         "the decodes at the RX frequency (+-10 Hz), the messages to my call (any\n"
+                         "frequency) and my transmissions - the QSO of now in one short list.\n"
+                         "A double click calls as in Band activity; the border between the two\n"
+                         "tables: drag it. Not in WSPR");
+    g->addWidget(chbRxWin, 1, 2, 1, 2);
     chbAp = new QCheckBox("AP decoding");
     chbAp->setToolTip("A priori decoding (as WSJT-X): weaker signals with the known parts of the\n"
                       "messages (CQ, my call); needs my call. The decodes: the column AP (a1 .. a6).\n"
@@ -583,12 +591,24 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
 
     // band activity (the stations heard are not shown: kept for the PSK Reporter spots)
     twAct = new QTableWidget(0, 9);
-    twAct->setHorizontalHeaderLabels(QStringList() << "UTC" << "dB" << "DT" << "Hz" << "Message" << "AP" << "Country" << "km" << QString::fromUtf8("Az°"));
+    const QStringList actHeader = QStringList() << "UTC" << "dB" << "DT" << "Hz" << "Message" << "AP" << "Country" << "km" << QString::fromUtf8("Az°");
+    twAct->setHorizontalHeaderLabels(actHeader);
     twAct->horizontalHeaderItem(5)->setToolTip("A priori decoding (AP), as WSJT-X:\n"
         "a1  CQ ? ?\na2  MyCall ? ?\na3  MyCall DxCall ?\na4  MyCall DxCall RRR\n"
         "a5  MyCall DxCall 73\na6  MyCall DxCall RR73\n'?' - a doubtful AP decode");
-    v->addWidget(twAct, 1);
-    for(QTableWidget *t : { twAct })
+    // AetherSDR, build 1175: the Rx frequency window above Band activity, a splitter between
+    twRx = new QTableWidget(0, 9);
+    twRx->setHorizontalHeaderLabels(actHeader);
+    twRx->horizontalHeaderItem(5)->setToolTip(twAct->horizontalHeaderItem(5)->toolTip());
+    spAct = new QSplitter(Qt::Vertical);
+    spAct->setChildrenCollapsible(false);
+    spAct->setHandleWidth(5);
+    spAct->addWidget(twRx);
+    spAct->addWidget(twAct);
+    spAct->setStretchFactor(0, 1);
+    spAct->setStretchFactor(1, 3);
+    v->addWidget(spAct, 1);
+    for(QTableWidget *t : { twAct, twRx })
     {
         // the whole line copied (Ctrl+C, the right mouse button): the cells with tabs between
         auto copyRows = [t]() {
@@ -641,6 +661,28 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     twAct->viewport()->installEventFilter(this);
     connect(twAct->horizontalHeader(), &QHeaderView::sectionResized, this, &FtPanel::onColumnResized);
     connect(twAct, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { callStation(row); });
+    // AetherSDR, build 1175: the Rx frequency window -- the columns of Band activity (set there,
+    // syncRxColumns), a double click / a click as there
+    twRx->horizontalHeader()->setStretchLastSection(false);
+    twRx->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+    twRx->horizontalHeader()->setMinimumSectionSize(24);
+    twRx->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    twRx->viewport()->installEventFilter(this);
+    connect(twRx, &QTableWidget::cellDoubleClicked, this, [this](int row, int) { callStation(row, twRx); });
+    connect(twRx, &QTableWidget::cellClicked, this, [this](int row, int) {
+        QTableWidgetItem *it = twRx->item(row, 3);
+        if(it && !it->text().trimmed().isEmpty())
+        {
+            rxFreq = it->text().trimmed().toInt();
+            applySettings();
+            wfSettings();
+        }
+    });
+    connect(chbRxWin, &QCheckBox::toggled, this, [this](bool) {
+        rxWinUi();
+        saveSettings();
+    });
+    twRx->setVisible(false);            // (loadSettings: rxWinUi)
     connect(twAct, &QTableWidget::cellClicked, this, [this](int row, int) {
         QTableWidgetItem *it = twAct->item(row, 3);
         if(it && !it->text().trimmed().isEmpty())
@@ -652,6 +694,8 @@ FtPanel::FtPanel(FtUnit *u, QWidget *parent)
     });
     connect(pbClear, &QPushButton::clicked, this, [this]() {
         twAct->setRowCount(0);
+        twRx->setRowCount(0);           // AetherSDR, build 1175
+        lastPeriodRx = 0;
         dtHist.clear();
         mapClearedAt = QDateTime::currentDateTimeUtc();   // AetherSDR, build 1131
         emit stationsChanged();
@@ -808,6 +852,15 @@ void FtPanel::loadSettings()
         const QSignalBlocker b(chbShareTx);   // AetherSDR, build 1165: read by MainWindow at the start
         chbShareTx->setChecked(st.value("ShareTx", false).toBool());
     }
+    {
+        // AetherSDR, build 1175: the Rx frequency window and the border above Band activity
+        const QSignalBlocker b(chbRxWin);
+        chbRxWin->setChecked(st.value("RxWindow", true).toBool());
+        const QByteArray sp = st.value("RxWindowSplit").toByteArray();
+        if(!sp.isEmpty())
+            spAct->restoreState(sp);
+        rxWinUi();
+    }
     // the correction with decodes (AutoOffsetMs of old could be a search step: not taken)
     unit->setSavedAutoMs(st.value("AutoOffsetGoodMs", 0).toInt());     // AetherSDR, build 1148
     st.remove("AutoOffsetMs");
@@ -896,6 +949,8 @@ void FtPanel::saveSettings()
     st.remove("MtdThreads");
     st.setValue("Miles", chbMiles->isChecked());
     st.setValue("ShareTx", chbShareTx->isChecked());   // AetherSDR, build 1165
+    st.setValue("RxWindow", chbRxWin->isChecked());     // AetherSDR, build 1175
+    st.setValue("RxWindowSplit", spAct->saveState());
     st.setValue("AutoOffsetGoodMs", unit->savedAutoMs());     // AetherSDR, build 1148
     st.setValue("RxFreq", rxFreq);
     st.setValue("TxFreq", txFreq);
@@ -982,6 +1037,7 @@ void FtPanel::modeUi()
         : QString("A priori decoding (AP), as WSJT-X:\n"
                   "a1  CQ ? ?\na2  MyCall ? ?\na3  MyCall DxCall ?\na4  MyCall DxCall RRR\n"
                   "a5  MyCall DxCall 73\na6  MyCall DxCall RR73\n'?' - a doubtful AP decode"));
+    rxWinUi();                          // AetherSDR, build 1175: not in WSPR
     if(w && unit->error().isEmpty() && !unit->hasWspr() && running)
         lbStat->setText("libftx.dll is old (no WSPR): build FT_src again (build.sh)");
 }
@@ -1036,6 +1092,7 @@ void FtPanel::setMode(int m)
     wfSettings();
     modeUi();
     lastPeriodShown = 0;
+    lastPeriodRx = 0;                   // AetherSDR, build 1175
     dtHist.clear();                     // the DT of another mode
     genMessages();
     txUi();
@@ -1399,17 +1456,7 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
     const bool atEnd = sb->value() >= sb->maximum() - 2;
     if(!list.isEmpty() && twAct->rowCount() > 0 && lastPeriodShown != periodStartMs)
     {
-        // a thin line between the periods
-        const int r = twAct->rowCount();
-        twAct->insertRow(r);
-        twAct->setRowHeight(r, 3);
-        for(int c = 0; c < twAct->columnCount(); c++)
-        {
-            QTableWidgetItem *it = new QTableWidgetItem;
-            it->setBackground(QColor(0x4a, 0x68, 0x80));   // AetherSDR, 392: the applet panel's scroll bar colour (was grey)
-            it->setFlags(Qt::NoItemFlags);
-            twAct->setItem(r, c, it);
-        }
+        addPeriodLine(twAct);           // a thin line between the periods (build 1175: a function)
     }
     if(!list.isEmpty())
         lastPeriodShown = periodStartMs;    // (an empty early decode: the line before the full one still)
@@ -1544,6 +1591,9 @@ void FtPanel::onDecoded(qint64 periodStartMs, int mode, QVector<FtUnit::Decode> 
                 it->setData(Qt::UserRole + 1, call);            // AetherSDR, build 1131: called from the map
             twAct->setItem(r, c, it);
         }
+        // AetherSDR, build 1175: the Rx frequency window -- at the RX frequency, or to my call
+        if(!wspr && (toMe || std::abs(qRound(d.freq) - rxFreq) <= kRxWinHz))
+            addRxRow(r, periodStartMs);
         udpDecoded(periodStartMs, mode, d, r);                  // AetherSDR, build 1135: WSJT-X UDP
         if(!call.isEmpty())
         {
@@ -1859,6 +1909,74 @@ int FtPanel::entityOf(const QString &callIn) const
 
 static const int COL_MSG = 4;
 
+// AetherSDR, build 1175: a thin line between the periods (Band activity, the Rx frequency window)
+void FtPanel::addPeriodLine(QTableWidget *t)
+{
+    const int r = t->rowCount();
+    t->insertRow(r);
+    t->setRowHeight(r, 3);
+    for(int c = 0; c < t->columnCount(); c++)
+    {
+        QTableWidgetItem *it = new QTableWidgetItem;
+        it->setBackground(QColor(0x4a, 0x68, 0x80));   // AetherSDR, 392: the applet panel's scroll bar colour (was grey)
+        it->setFlags(Qt::NoItemFlags);
+        t->setItem(r, c, it);
+    }
+}
+
+// AetherSDR, build 1175: the row actRow of Band activity copied into the Rx frequency window
+// (its colours, its data: a double click there calls as here)
+void FtPanel::addRxRow(int actRow, qint64 periodStartMs)
+{
+    if(!twRx || actRow < 0 || actRow >= twAct->rowCount())
+        return;
+    const QScrollBar *sb = twRx->verticalScrollBar();
+    const bool atEnd = sb->value() >= sb->maximum() - 2;
+    if(twRx->rowCount() > 0 && lastPeriodRx != periodStartMs)
+        addPeriodLine(twRx);
+    lastPeriodRx = periodStartMs;
+    const int r = twRx->rowCount();
+    twRx->insertRow(r);
+    for(int c = 0; c < twAct->columnCount(); c++)
+    {
+        if(QTableWidgetItem *it = twAct->item(actRow, c))
+            twRx->setItem(r, c, it->clone());
+    }
+    while(twRx->rowCount() > 500)
+        twRx->removeRow(0);
+    if(atEnd)
+        twRx->scrollToBottom();
+}
+
+// AetherSDR, build 1175: shown by its check box, not in WSPR
+void FtPanel::rxWinUi()
+{
+    if(!twRx || !chbRxWin)
+        return;
+    twRx->setVisible(chbRxWin->isChecked() && curMode != FtUnit::WSPR);
+    if(twRx->isVisible())
+        QTimer::singleShot(0, this, [this]() { syncRxColumns(); });
+}
+
+// AetherSDR, build 1175: the columns of the Rx frequency window as those of Band activity, the
+// Message column the width its own view leaves
+void FtPanel::syncRxColumns()
+{
+    if(!twRx)
+        return;
+    QHeaderView *h = twAct->horizontalHeader();
+    int others = 0;
+    for(int c = 0; c < twAct->columnCount(); c++)
+    {
+        if(c == COL_MSG)
+            continue;
+        twRx->setColumnWidth(c, h->sectionSize(c));
+        others += h->sectionSize(c);
+    }
+    const int W = twRx->viewport()->width();
+    twRx->setColumnWidth(COL_MSG, W > 0 ? qMax(h->minimumSectionSize(), W - others) : h->sectionSize(COL_MSG));
+}
+
 // the Message column: the width the others leave (the table as wide as its view)
 void FtPanel::fitColumns()
 {
@@ -1884,6 +2002,7 @@ void FtPanel::fitColumns()
         }
     }
     colFitting = false;
+    syncRxColumns();                    // AetherSDR, build 1175
 }
 
 // a border dragged by hand: the column next to it gives / takes the width (as a splitter)
@@ -1913,5 +2032,7 @@ bool FtPanel::eventFilter(QObject *o, QEvent *e)
 {
     if(o == twAct->viewport() && e->type() == QEvent::Resize)
         QTimer::singleShot(0, this, [this]() { fitColumns(); });
+    if(twRx && o == twRx->viewport() && e->type() == QEvent::Resize)     // AetherSDR, build 1175
+        QTimer::singleShot(0, this, [this]() { syncRxColumns(); });
     return QWidget::eventFilter(o, e);
 }
