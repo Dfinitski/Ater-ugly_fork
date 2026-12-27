@@ -134,6 +134,8 @@ signals:
     void addReceiverRequested();
     // ANAN fork build 565: the noise reduction button of the first row. The
     // engine is MainWindow's; it answers with refreshRxDspButtons().
+    void rxNrToggled(bool on);
+    void rxNrMethodChosen(const QString& method);
     // Emitted when the user requests the AGC-T noise calibration panel
     // (right-click on the AGC-T slider). Carries the active slice id.
     void calibrateAgcTRequested(int sliceId);
@@ -247,6 +249,7 @@ private:
     ControlAvailabilityRegistry* m_filterAvailability{nullptr};
     QPushButton* m_autoAgcTButton{nullptr};
     QPushButton* m_rxNbBtn{nullptr};   // build 565
+    QPushButton* m_rxNrBtn{nullptr};
     QMetaObject::Connection m_rxNbConn;
     SliceModel* rxDspSlice() const;    // the receiver itself, or a sub receiver's owner
     QPushButton* m_binauralBtn{nullptr};   // build 307

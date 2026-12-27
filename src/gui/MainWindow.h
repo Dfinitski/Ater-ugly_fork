@@ -1258,7 +1258,6 @@ private:
     // method NR2 / NNR / DFNR) from MIDI, shortcuts, CAT, TCI. sliceId < 0:
     // the selected one.
     bool ananReceiverNrOn(int sliceId = -1) const;
-    QString ananRunningNrMethod() const;   // build 1163: the method running, "" none
     void ananSetReceiverNr(int sliceId, bool on);
     void ananCycleReceiverNr();   // off -> NR2 -> NNR -> DFNR -> off
     // ANAN fork build 587: NR2 on an ANAN is WDSP's EMNR in each receiver

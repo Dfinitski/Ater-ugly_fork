@@ -1082,13 +1082,13 @@ private:
 #endif
 #ifdef HAVE_DFNR
     std::unique_ptr<DeepFilterFilter> createDfnrFilter(const QString& label,
-        int producerRate = DEFAULT_SAMPLE_RATE, double resampleTransBandPct = 2.0) const;   // build 1163
+        int producerRate = DEFAULT_SAMPLE_RATE) const;
     DeepFilterFilter* dfnrForSource(
         RxDspSource source,
         ExternalRxAudioSourceState* externalSource) const;
 #endif
     std::unique_ptr<NnrFilter> createNnrFilter(const QString& label,
-        int producerRate = DEFAULT_SAMPLE_RATE, double resampleTransBandPct = 2.0) const;   // build 1163
+        int producerRate = DEFAULT_SAMPLE_RATE) const;
     NnrFilter* nnrForSource(
         RxDspSource source,
         ExternalRxAudioSourceState* externalSource) const;

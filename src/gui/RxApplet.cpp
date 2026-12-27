@@ -352,9 +352,11 @@ void RxApplet::buildUI()
             m_rxNbBtn = mk("rxAppletNb", tr("Noise blanker"));
             m_rxNbBtn->setToolTip(tr("Noise blanker of this receiver.\n"
                                      "Left click: on / off. Right click: NB or NB2."));
-            // Build 1163 (operator, 26.12): no noise reduction button here
-            // any more -- the methods are the common audio's, one for all
-            // receivers (the noise reduction applet, AetherRX, the flag).
+            m_rxNrBtn = mk("rxAppletNr", tr("Noise reduction"));
+            m_rxNrBtn->setToolTip(tr("Noise reduction, as set for this receiver.\n"
+                                     "Left click: on / off. Right click: the method.\n"
+                                     "It works on the sound of all receivers together and\n"
+                                     "follows the receiver that is selected."));
             connect(m_rxNbBtn, &QPushButton::clicked, this, [this](bool on) {
                 if (SliceModel* s = rxDspSlice()) {
                     s->setNbKind(on ? AetherSDR::anan_rxdsp::nbKind(
@@ -388,7 +390,33 @@ void RxApplet::buildUI()
                     now->setNbKind(kind);
                 refreshRxDspButtons();
             });
+            connect(m_rxNrBtn, &QPushButton::clicked, this, [this](bool on) {
+                emit rxNrToggled(on);
+            });
+            connect(m_rxNrBtn, &QWidget::customContextMenuRequested, this, [this](const QPoint&) {
+                if (!m_slice)
+                    return;
+                const QString cur = AetherSDR::anan_rxdsp::nrMethod(
+                    AetherSDR::anan_rxdsp::ownerOf(m_slice->sliceId()));
+                // ANAN fork build 591 (operator, 21.11): the methods that run
+                // in the receiver's own audio -- each receiver its own. NR4,
+                // RN2, BNR and MNR are the program's post-processing (AetherRX).
+                QStringList methods{QStringLiteral("NR2"), QStringLiteral("NNR")};
+#ifdef HAVE_DFNR
+                methods << QStringLiteral("DFNR");
+#endif
+                QMenu menu(m_rxNrBtn);
+                for (const QString& m : std::as_const(methods)) {
+                    QAction* a = menu.addAction(m);
+                    a->setCheckable(true);
+                    a->setChecked(m == cur);
+                }
+                if (const QAction* sel =
+                        menu.exec(m_rxNrBtn->mapToGlobal(QPoint(0, m_rxNrBtn->height()))))
+                    emit rxNrMethodChosen(sel->text());
+            });
             tabLayout->addWidget(m_rxNbBtn);
+            tabLayout->addWidget(m_rxNrBtn);
         }
 
         root->addWidget(m_sliceTabRow);
@@ -2292,11 +2320,12 @@ SliceModel* RxApplet::rxDspSlice() const
 
 void RxApplet::refreshRxDspButtons()
 {
-    if (!m_rxNbBtn)
+    if (!m_rxNbBtn || !m_rxNrBtn)
         return;
     SliceModel* s = rxDspSlice();
     const bool show = ananRow() && s;
     m_rxNbBtn->setVisible(show);
+    m_rxNrBtn->setVisible(show);
     if (!show)
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(s->sliceId());
@@ -2323,6 +2352,7 @@ void RxApplet::refreshRxDspButtons()
     show1(m_rxNbBtn, kind == AetherSDR::NoiseBlankerKind::Advanced ? QStringLiteral("NB2")
                                                                    : QStringLiteral("NB"),
           s->nbOn());
+    show1(m_rxNrBtn, AetherSDR::anan_rxdsp::nrMethod(owner), AetherSDR::anan_rxdsp::nrOn(owner));
 }
 
 void RxApplet::applySubReceiverLock()
