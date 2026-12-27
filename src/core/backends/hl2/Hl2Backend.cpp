@@ -10365,9 +10365,14 @@ void Hl2Backend::ananIoCodecAudio(const void* dsp, const std::vector<float>& pcm
         feed.take(m_ioProcOut.data(), frames48);
         if (monAlone)
             std::fill(m_ioProcOut.begin(), m_ioProcOut.end(), 0.0f);   // build 971
+        // ANAN fork build 1173: a receiver kept audible on the over -- the
+        // feed (the computer's loudspeaker stream) carries MON already
+        // (Hl2AudioMixer adds it to the mix): not a second copy here, some
+        // tens of ms apart (the comb of build 971).
+        const bool monInFeed = monWantedNow && !monAlone;
         float monPrev = m_ioMonPrev;
         for (std::size_t f = 0; f < frames24; ++f) {
-            const float mon = m_ioMonOut[f];
+            const float mon = monInFeed ? 0.0f : m_ioMonOut[f];
             const float mid = 0.5f * (monPrev + mon);
             m_ioProcOut[4 * f] += mid;
             m_ioProcOut[4 * f + 1] += mid;

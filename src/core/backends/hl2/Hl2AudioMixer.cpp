@@ -303,6 +303,8 @@ void Hl2AudioMixer::startStream()
         qCWarning(lcHl2) << "ANAN audio thread: the speaker stream refused to start -- no receive audio";
     for (auto& q : m_pending)
         q.clear();
+    m_monQ.clear();   // build 1173
+    m_monQPrimed = false;
 }
 
 void Hl2AudioMixer::stopStream()
@@ -311,6 +313,8 @@ void Hl2AudioMixer::stopStream()
     m_producer.invalidate();
     for (auto& q : m_pending)
         q.clear();
+    m_monQ.clear();   // build 1173
+    m_monQPrimed = false;
 }
 
 void Hl2AudioMixer::diag(const std::vector<float>& pcm, bool dropped)
@@ -341,6 +345,29 @@ void Hl2AudioMixer::emitOut(const std::vector<float>& pcm, const Params& p)
 {
     if (pcm.empty())
         return;
+    // ANAN fork build 1173: the monitor queued while the mix runs through an
+    // over goes into this block (primed by 40 ms so its bursts from the
+    // transmit thread do not leave holes; primed again after it ran out).
+    if (!m_monQ.empty() || m_monQPrimed) {
+        if (!m_monQPrimed && m_monQ.size() >= kMonQPrime)
+            m_monQPrimed = true;
+        if (m_monQPrimed) {
+            m_monMix = pcm;
+            const std::size_t take = std::min(m_monMix.size(), m_monQ.size()) & ~std::size_t{1};
+            for (std::size_t k = 0; k < take; ++k)
+                m_monMix[k] = std::clamp(m_monMix[k] + m_monQ[k], -kCeiling, kCeiling);
+            m_monQ.erase(m_monQ.begin(), m_monQ.begin() + static_cast<std::ptrdiff_t>(take));
+            if (m_monQ.empty())
+                m_monQPrimed = false;
+            emitOutBlock(m_monMix, p);
+            return;
+        }
+    }
+    emitOutBlock(pcm, p);
+}
+
+void Hl2AudioMixer::emitOutBlock(const std::vector<float>& pcm, const Params& p)
+{
     // ANAN fork build 597 (operator, 21.11: with DFNR the return to receive
     // is good now, without noise reduction the pause is clearer; heard in
     // the computer's headphones). The 596 traces: with DFNR the engine gets
@@ -627,6 +654,23 @@ void Hl2AudioMixer::passthrough(const std::vector<float>& pcm)
         m_codecSink(pcm);
     if (!p.live || !m_streaming)
         return;
+    // ANAN fork build 1173: the mix runs through the over (a receiver kept
+    // audible, Auto Mute off): the monitor is added to its blocks (emitOut)
+    // instead of being a second stream interleaved with them -- heard as a
+    // squeak on both. Otherwise (the receive audio held) out as before.
+    bool mixRuns = !m_muted.load(std::memory_order_acquire) && p.silenceClock;
+    for (int i = 0; i < kSlots && !mixRuns; ++i)
+        mixRuns = !m_muted.load(std::memory_order_acquire) && p.dsp[static_cast<std::size_t>(i)];
+    if (mixRuns) {
+        m_monQ.insert(m_monQ.end(), pcm.begin(),
+                      pcm.end() - static_cast<std::ptrdiff_t>(pcm.size() & 1));
+        if (m_monQ.size() > kMonQMax)
+            m_monQ.erase(m_monQ.begin(), m_monQ.begin()
+                         + static_cast<std::ptrdiff_t>((m_monQ.size() - kMonQMax + 1) & ~std::size_t{1}));
+        return;
+    }
+    m_monQ.clear();
+    m_monQPrimed = false;
     QVector<float> samples(static_cast<qsizetype>(pcm.size()));
     std::copy(pcm.begin(), pcm.end(), samples.begin());
     if (const auto frame = m_producer.produce(std::move(samples))) {

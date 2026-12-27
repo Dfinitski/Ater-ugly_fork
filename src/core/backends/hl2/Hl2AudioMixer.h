@@ -221,6 +221,9 @@ private:
     void mixIn(int receiver, const std::vector<float>& pcm, const Params& p);
     void applyFlush();   // build 513: a pending flushAll(), once
     void emitOut(const std::vector<float>& pcm, const Params& p);
+    // ANAN fork build 1173: emitOut() itself, after the transmit monitor
+    // queued by passthrough() is added to the block (see m_monQ).
+    void emitOutBlock(const std::vector<float>& pcm, const Params& p);
     void diag(const std::vector<float>& pcm, bool dropped);
 
     fdv::FdvEngine* m_fdv = nullptr;
@@ -244,6 +247,17 @@ private:
     // receiver's own pace instead of nothing -- unless the transmit monitor
     // is playing to it then (passthrough within the last 200 ms).
     QElapsedTimer m_passClock;
+    // ANAN fork build 1173 (operator, 27.12: two receivers in SSB, Auto
+    // Mute off, MON on -- a squeak on the modulation and on the monitor).
+    // While the mix is running through an over (a receiver kept audible),
+    // the monitor is not a stream of its own: its blocks are queued here and
+    // added to the mix's blocks in emitOut(), so the loudspeaker gets one
+    // stream instead of two interleaved. Mixer thread only.
+    std::deque<float> m_monQ;
+    bool m_monQPrimed = false;
+    std::vector<float> m_monMix;
+    static constexpr std::size_t kMonQPrime = 1920;   // 40 ms of stereo at 24 kHz
+    static constexpr std::size_t kMonQMax = 9600;     // 200 ms
     bool m_resumeFlushPending = false;   // build 599, mixer thread
     // ANAN fork build 1033: the receive audio comes back after an over with
     // a raised-cosine fade-in (no click), starting at its first sound.
