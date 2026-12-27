@@ -3135,6 +3135,16 @@ bool Hl2Backend::ananRxAudibleOnTx(int ddc) const
     const Hl2ReceiverIds* ids = m_ids.byDdc(ddc);
     if (!ids)
         return false;
+    // ANAN fork build 1170 (operator, 26.12: "that is DUP for one receiver --
+    // it just goes on working"; "yes, do it"): with the transmitter shared, an
+    // FTX over (the FTX receiver transmitting, borrowed) leaves every other
+    // receiver working as in DUP, whatever its Auto Mute -- it is muted only
+    // on its own transmissions.
+    {
+        const auto& fs = ftx::FtxState::instance();
+        if (fs.shareTx && fs.onAir && m_ftxDdc >= 0 && m_txDdc == m_ftxDdc && ddc != m_ftxDdc)
+            return true;
+    }
     auto& st = AppSettings::instance();
     const QString key = ids->uiNumber == 0 ? QStringLiteral("AnanAutoMuteRxAOnOtherTx")
                                            : QStringLiteral("AnanAutoMuteOtherRxOnTx");

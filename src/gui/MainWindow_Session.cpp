@@ -2161,10 +2161,19 @@ void MainWindow::wireRadioModel()
             bool audibleOnTx = false;
             if (tx && !m_radioModel.usesFlexCommandPlane()) {
                 auto& as = AppSettings::instance();
+                // Build 1170: an FTX over with the transmitter shared -- the
+                // other receivers work as in DUP whatever their Auto Mute.
+                const SliceModel* ftxS = m_radioModel.slice(m_ftxSliceId);
+                const bool ftxOver = m_ftxShareTx && ftxS && ftxS->isTxSlice()
+                    && (m_ftxTxOn || m_ftxKeyPending);
                 for (SliceModel* s : m_radioModel.slices()) {
                     if (!s || s->isTxSlice() || s->sliceId() == m_ftxSliceId || s->audioMute()
                         || s->sliceId() >= 4)
                         continue;
+                    if (ftxOver) {
+                        audibleOnTx = true;
+                        break;
+                    }
                     const QString key = s->sliceId() == 0 ? QStringLiteral("AnanAutoMuteRxAOnOtherTx")
                                                           : QStringLiteral("AnanAutoMuteOtherRxOnTx");
                     if (as.value(key, QStringLiteral("True")).toString() != QLatin1String("True")) {
