@@ -19974,6 +19974,14 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1200 — апплет DIV: зазор в строке Ref (28.12.2026)
+
+Оператор: «между кнопками ряда Ref можно сделать небольшой зазор».
+
+**Сделано** (`src/gui/DivApplet.cpp`). Между списком ADC1 / ADC2 и кнопкой «Div View...» добавлено `addSpacing(4)`: вместе с промежутками строки получается 12 px вместо 4. Отступы от подписи и от края апплета (4 px, сборка 1199) не менялись.
+
+Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

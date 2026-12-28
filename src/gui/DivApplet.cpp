@@ -489,6 +489,7 @@ DivApplet::DivApplet(QWidget* parent)
                                 "The best auxiliary antenna hears the local noise at least as strongly as\n"
                                 "the main one, distant stations weakly"));
         row->addWidget(m_refAdc, 1);
+        row->addSpacing(4);   // build 1200 (operator): a gap between the list and the button (12 px)
         // Build 1195: the Diversity window (as PS's Amp View...).
         m_viewBtn = button(tr("Div View..."), false);
         m_viewBtn->setToolTip(tr("The Diversity window: the estimator's settings, the multiplier on a\n"
