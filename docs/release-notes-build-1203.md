@@ -29,6 +29,9 @@ noise antenna on the second ADC (the RX2 input) can cancel local noise heard by 
 antenna. The mixer and the adaptive null estimator are those of WDSP 2.2.0 (Warren Pratt,
 NR0V), added to this fork's WDSP.
 
+A guide in English and Russian comes with the Windows archive (`Docs/Diversity-Guide-EN.pdf`,
+`Docs/Diversity-Guide-RU.pdf`; also in the source, `docs/diversity/`).
+
 - **Div applet** (new button **Div** on the applet bar): **DIV** on / off, **AUTO** (the
   estimator finds and follows the gain and phase of the noise antenna), **Wideband** (noise
   across the band: switching supplies, power lines -- nothing to press) or **Passband** with

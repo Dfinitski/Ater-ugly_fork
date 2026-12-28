@@ -99,7 +99,9 @@ Full notes: [docs/release-notes-build-1203.md](docs/release-notes-build-1203.md)
 - **Diversity (new):** the Div applet for the radios with two ADCs, over Protocol 2 and 1 -- a
   noise antenna on the second ADC cancels local noise, by hand or automatically (WDSP 2.2.0's
   adaptive null estimator, Wideband / Passband); the Div View window with the settings, a polar
-  plot to set the null by hand, its history and the readings.
+  plot to set the null by hand, its history and the readings. Guide:
+  [English](docs/diversity/Diversity-Guide-EN.pdf), [Russian](docs/diversity/Diversity-Guide-RU.pdf)
+  (also in the Windows archive's `Docs` folder).
 - **FTX:** who hears me (PSK Reporter on the map); Share the transmitter (FTX borrows the other
   receiver's transmitter for its transmissions only); the Rx frequency window above Band
   activity; Band activity filters (CQ / to me / hide worked / DX / continent / country); RX=TX;
