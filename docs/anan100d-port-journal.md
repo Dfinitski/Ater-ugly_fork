@@ -19781,6 +19781,23 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 - новые: `src/core/backends/anan/AnanDiversity.h`, `src/gui/DivApplet.h/.cpp`, `third_party/wdsp/upstream/anull.c/.h`;
 - изменённые: `third_party/wdsp/upstream/div.c/.h`, `third_party/wdsp/include/aether_wdsp.h`, `third_party/wdsp/AETHERSDR-PATCHES.md`, `src/core/backends/anan/P2Transport.h/.cpp`, `src/core/backends/hl2/Hl2Backend.cpp`, `src/gui/AppletPanel.h/.cpp`, `CMakeLists.txt`, `src/core/ForkBuild.h`.
 
+### Сборка 1185 — Ulanzi Dial: D100H по Bluetooth опознаётся (мягче проверка названия), отказы пишутся в лог (28.12.2026)
+
+Оператор (со слов пользователя): Ulanzi D100H по Bluetooth, Windows показывает `…_Dev_VID&02fff1_PID&0082…`; программа его не видит.
+
+**Причина.** VID/PID совпадают с теми, что ищет `UlanziDialWindowsManager` (0xFFF1 / 0x0082; `02` — признак USB-кода производителя в имени Bluetooth). Но устройство принималось, только если в названии было «Ulanzi Dial» (#3485: на этих VID/PID бывают другие устройства). D100H по Bluetooth, видимо, называется иначе, а отказ писался в лог только на отладочном уровне (в логе 1143: `Ulanzi Dial: on`, но нет `attached`).
+
+**Исправление** (`src/core/UlanziDialWindowsManager.cpp`).
+- **Название.** На этих VID/PID принимается название, в котором без учёта регистра есть «Ulanzi», «Dial», «D100» или «D200», а также пустое: Windows может не отдать строки BLE-устройства.
+- **Лог.** Один раз на название или путь, на обычном уровне, с usage page, usage и номером интерфейса, пишется:
+  - что отброшено;
+  - что не открылось (клавиатурную коллекцию Windows держит у себя, читается коллекция consumer control);
+  - что открыто;
+  - что на этих VID/PID вообще нет интерфейсов.
+- Если название пустое, устройство называется «Ulanzi Dial».
+
+Файлы: `src/core/UlanziDialWindowsManager.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

@@ -8,6 +8,7 @@
 #include "core/UlanziDialIds.h"
 
 #include <QDebug>
+#include <QSet>
 #include <QTimer>
 
 #include <hidapi/hidapi.h>
@@ -46,6 +47,36 @@ int hidKbdToLinuxKey(unsigned char keycode)
 }
 
 constexpr const wchar_t* kProductMatch = L"Ulanzi Dial";
+
+// ANAN fork build 1185 (operator, 28.12: a Ulanzi D100H over Bluetooth --
+// Windows lists it as ..._Dev_VID&02fff1_PID&0082..., the dial's VID/PID --
+// is not seen by the program). Only a product name with "Ulanzi Dial" was
+// taken (#3485: other devices at this VID/PID); the D100H may name itself
+// otherwise over Bluetooth. Taken now, any case: "Ulanzi", "Dial", "D100",
+// "D200" -- or no name at all at this VID/PID (a BLE device whose strings
+// Windows does not give). What is set aside, or cannot be opened, is logged
+// once per name / path at the normal level (the debug line was not seen).
+bool ulanziNameMatches(const wchar_t* product)
+{
+    if (!product || !*product)
+        return true;
+    const QString n = QString::fromWCharArray(product);
+    if (n.contains(QString::fromWCharArray(kProductMatch), Qt::CaseInsensitive))
+        return true;
+    for (const char* k : {"ulanzi", "dial", "d100", "d200"})
+        if (n.contains(QLatin1String(k), Qt::CaseInsensitive))
+            return true;
+    return false;
+}
+
+bool ulanziLogOnce(const QString& what)
+{
+    static QSet<QString> seen;
+    if (seen.contains(what))
+        return false;
+    seen.insert(what);
+    return true;
+}
 
 } // namespace
 
@@ -106,25 +137,44 @@ bool UlanziDialWindowsManager::rescan()
     struct hid_device_info* infos =
         HidDiscovery::enumerate(static_cast<unsigned short>(kUlanziVendorId),
                       static_cast<unsigned short>(kUlanziProductId));
+    int seenAtIds = 0;   // build 1185
     for (auto* info = infos; info; info = info->next) {
-        if (!info->product_string) continue;
-        if (wcsstr(info->product_string, kProductMatch) == nullptr) {
-            qCDebug(lcDevices) << "UlanziDialWindowsManager: ignoring"
-                               << QString::fromWCharArray(info->product_string)
-                               << "at the dial's VID/PID (#3485)";
+        ++seenAtIds;
+        const QString name = info->product_string ? QString::fromWCharArray(info->product_string) : QString();
+        const QString where = QStringLiteral("usage page 0x%1 usage 0x%2 interface %3")
+                                  .arg(info->usage_page, 4, 16, QLatin1Char('0'))
+                                  .arg(info->usage, 4, 16, QLatin1Char('0'))
+                                  .arg(info->interface_number);
+        if (!ulanziNameMatches(info->product_string)) {
+            if (ulanziLogOnce(QStringLiteral("name:") + name))
+                qCInfo(lcDevices).noquote() << "UlanziDialWindowsManager: ignoring" << name
+                                            << "at the dial's VID/PID (#3485;" << where << ")";
             continue;
         }
         hid_device* h = HidDiscovery::openPath(info->path);
-        if (!h) continue;
+        if (!h) {
+            // Windows keeps a keyboard / mouse collection to itself; the
+            // dial's other collections (consumer control) are read.
+            if (ulanziLogOnce(QStringLiteral("open:") + QString::fromUtf8(info->path)))
+                qCInfo(lcDevices).noquote() << "UlanziDialWindowsManager:" << (name.isEmpty() ? QStringLiteral("(no name)") : name)
+                                            << where << "-- not opened (Windows keeps it)";
+            continue;
+        }
+        if (ulanziLogOnce(QStringLiteral("opened:") + QString::fromUtf8(info->path)))
+            qCInfo(lcDevices).noquote() << "UlanziDialWindowsManager: opened"
+                                        << (name.isEmpty() ? QStringLiteral("(no name)") : name) << where;
         hid_set_nonblocking(h, 1);
         OpenDevice dev;
         dev.handle = h;
         dev.path = QString::fromUtf8(info->path);
-        dev.productString = QString::fromWCharArray(info->product_string);
+        dev.productString = name.isEmpty() ? QStringLiteral("Ulanzi Dial") : name;
         dev.lastReport.resize(0);
         m_devices.append(dev);
     }
     hid_free_enumeration(infos);
+    if (seenAtIds == 0 && ulanziLogOnce(QStringLiteral("none")))
+        qCInfo(lcDevices) << "UlanziDialWindowsManager: no HID interface at VID 0xFFF1 PID 0x0082"
+                             " (is the dial paired and connected?)";
     if (m_devices.isEmpty()) { m_deviceName.clear(); return false; }
     m_deviceName = m_devices.first().productString;
     qCInfo(lcDevices) << "UlanziDialWindowsManager: attached" << m_deviceName
