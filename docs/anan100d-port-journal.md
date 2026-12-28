@@ -19676,6 +19676,14 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/MainWindow.cpp`, `src/gui/RxApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1180 — горячая клавиша «Show Markers Data Toggle» (27.12.2026)
+
+Оператор: горячая клавиша показа информации маркера, как галочка в Appearance, и она должна управлять этой галочкой.
+
+**Сделано** (`MainWindow_Shortcuts.cpp`, раздел Display). Действие `show_markers_data_toggle` «Show Markers Data Toggle», клавиша по умолчанию не задана и назначается в редакторе горячих клавиш. Работает и через MIDI. Действие переключает `AnanUiState::panShowMarkerData` (`setPanShowMarkerData`, сохраняется в `PanShowMarkerData`), то есть ту же настройку, что галочка Appearance > Meters > «Show Markers Data». Галочка в открытом окне Appearance (`appearanceShowMarkersDataCheck`) переставляется без повторного сигнала. Панорамы перерисовываются, в строке состояния на 2 с выводится «Markers data: shown» или «hidden».
+
+Файлы: `src/gui/MainWindow_Shortcuts.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

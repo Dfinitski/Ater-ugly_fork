@@ -34,6 +34,7 @@
 #include "PanLayoutDialog.h"
 #include "PanZoomModeGate.h"
 #include "PanadapterStack.h"
+#include "PanadapterApplet.h"   // build 1180
 #include "RxApplet.h"
 #include "TxApplet.h"   // build 759
 #include "SpectrumOverlayMenu.h"
@@ -42,6 +43,7 @@
 #include "VfoWidget.h"
 #include "MainWindowShortcutState.h"
 #include "core/AppSettings.h"
+#include "core/backends/anan/AnanUiState.h"   // build 1180
 #include "core/CwTrace.h"
 #include "core/DigitalVoiceFeature.h"
 #include "core/LogManager.h"
@@ -56,6 +58,7 @@
 #include <QToolTip>
 #include <QApplication>
 #include <QApplicationStateChangeEvent>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QDialog>
 #include <QComboBox>
@@ -1916,6 +1919,31 @@ void MainWindow::registerShortcutActions()
     // which is also why the canvas-vs-minimal handoff went untested.
     m_shortcutManager.registerAction("minimal_mode", "Minimal Mode Toggle", "Display",
         QKeySequence(), [this]() { toggleMinimalModeFromAction(); });
+    // ANAN fork build 1180 (operator, 27.12: "a hotkey to show the marker's
+    // information, as the Appearance check box -- and it must drive that
+    // check box"): Appearance > Meters > Show Markers Data. No default key.
+    m_shortcutManager.registerAction("show_markers_data_toggle", "Show Markers Data Toggle", "Display",
+        QKeySequence(), [this]() {
+            auto& ui = AetherSDR::anan::AnanUiState::instance();
+            const bool on = !ui.panShowMarkerData;
+            ui.setPanShowMarkerData(on);
+            // The check box of an Appearance window open now.
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                const auto boxes = top->findChildren<QCheckBox*>(
+                    QStringLiteral("appearanceShowMarkersDataCheck"));
+                for (QCheckBox* box : boxes) {
+                    const QSignalBlocker blocker(box);
+                    box->setChecked(on);
+                }
+            }
+            if (m_panStack) {
+                for (auto* a : m_panStack->allApplets())
+                    if (a && a->spectrumWidget())
+                        a->spectrumWidget()->update();
+            }
+            statusBar()->showMessage(on ? QStringLiteral("Markers data: shown")
+                                        : QStringLiteral("Markers data: hidden"), 2000);
+        });
 
     // ── RIT/XIT ─────────────────────────────────────────────────────────
     m_shortcutManager.registerAction("rit_toggle", "RIT Toggle", "RIT/XIT",
