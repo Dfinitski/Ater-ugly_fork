@@ -184,6 +184,8 @@ signals:
     void radeActivated(bool on, int sliceId);
 #endif
     void wfmActivated(bool on, int sliceId);
+    // ANAN fork build 1189: FTX picked in the mode list.
+    void ftxActivated(int sliceId);
 
 public:
     void setInitialStepSize(int hz);

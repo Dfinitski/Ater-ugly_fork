@@ -2803,6 +2803,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(m_appletPanel->rxApplet(), &RxApplet::muteAllToggled,
             this, &MainWindow::onMuteAllSlicesToggle);
 
+    // ANAN fork build 1189: FTX picked in the receiver applet's mode list.
+    connect(m_appletPanel->rxApplet(), &RxApplet::ftxActivated, this,
+            [this](int sliceId) { activateFtx(sliceId); }, Qt::QueuedConnection);
+
 #ifdef HAVE_RADE
     connect(m_appletPanel->rxApplet(), &RxApplet::radeActivated,
             this, [this](bool on, int sliceId) {

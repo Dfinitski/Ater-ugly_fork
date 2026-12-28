@@ -41,6 +41,7 @@
 #include <QMenu>
 #include <QApplication>
 #include "core/fdv/FdvState.h"   // build 340
+#include "core/ftx/FtxState.h"   // build 1189
 #include <QToolButton>
 #include <QButtonGroup>
 #include <QSpinBox>
@@ -609,6 +610,10 @@ void RxApplet::buildUI()
 #ifdef HAVE_RADE
         m_modeCombo->addItem("FDV");
 #endif
+        // ANAN fork build 1189 (operator, 28.12): FTX in the list, as on the
+        // VFO flag's mode buttons -- not a mode of the radio: it takes the
+        // receiver over (MainWindow::activateFtx).
+        m_modeCombo->addItem(QStringLiteral("FTX"));
         AetherSDR::applyComboStyle(m_modeCombo);
         m_modeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         connect(m_modeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
@@ -620,6 +625,15 @@ void RxApplet::buildUI()
             // entry in m_modeCombo — it is toggled from the VFO-flag WFM
             // button — so there is no "turn WFM on" branch here.)
             emit wfmActivated(false, m_slice ? m_slice->sliceId() : -1);
+            // Build 1189: FTX opens the FTX mode on this receiver (or raises
+            // its window). Another mode picked while FTX runs is put back to
+            // DIGU by MainWindow (build 387); the combo goes on showing FTX.
+            if (mode == QLatin1String("FTX")) {
+                if (m_slice)
+                    emit ftxActivated(m_slice->sliceId());
+                refreshModeDisplay();
+                return;
+            }
 #ifdef HAVE_RADE
             if (mode == "FDV") {
                 emit radeActivated(true, m_slice ? m_slice->sliceId() : -1);
@@ -2288,7 +2302,10 @@ void RxApplet::refreshModeDisplay()
     if (!m_modeCombo || !m_slice)
         return;
     const bool fdvOn = fdv::FdvState::instance().sliceId == m_slice->sliceId();
-    const int idx = m_modeCombo->findText(fdvOn ? QStringLiteral("FDV") : m_slice->mode());
+    // Build 1189: while FTX has this receiver, the combo shows FTX.
+    const bool ftxOn = ftx::FtxState::instance().sliceId == m_slice->sliceId();
+    const int idx = m_modeCombo->findText(ftxOn ? QStringLiteral("FTX")
+                                          : fdvOn ? QStringLiteral("FDV") : m_slice->mode());
     if (idx < 0 || idx == m_modeCombo->currentIndex())
         return;
     QSignalBlocker b(m_modeCombo);
@@ -2998,6 +3015,8 @@ void RxApplet::connectSlice(SliceModel* s)
         if (m_modeCombo->findText("FDV") < 0)
             m_modeCombo->addItem("FDV");
 #endif
+        if (m_modeCombo->findText(QStringLiteral("FTX")) < 0)   // build 1189
+            m_modeCombo->addItem(QStringLiteral("FTX"));
         // ANAN-100D port: select the SLICE's mode, not the text the combo
         // held before the rebuild -- the static list has no CWL, so a slice
         // restored in CWL kept showing USB.
@@ -3015,6 +3034,8 @@ void RxApplet::connectSlice(SliceModel* s)
         if (m_modeCombo->findText("FDV") < 0)
             m_modeCombo->addItem("FDV");
 #endif
+        if (m_modeCombo->findText(QStringLiteral("FTX")) < 0)   // build 1189
+            m_modeCombo->addItem(QStringLiteral("FTX"));
         // ANAN-100D port: select the SLICE's mode, not the text the combo
         // held before the rebuild -- the static list has no CWL, so a slice
         // restored in CWL kept showing USB.

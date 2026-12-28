@@ -8,7 +8,9 @@
 
 #include "FtxView.h"
 #include "FtxMapView.h"   // build 1131
+#include "AppletPanel.h"   // build 1189
 #include "PanadapterApplet.h"
+#include "RxApplet.h"     // build 1189
 #include "PanadapterStack.h"
 #include "SpectrumOverlayMenu.h"
 #include "SpectrumWidget.h"
@@ -625,6 +627,9 @@ void MainWindow::activateFtx(int sliceId)
     if (AppSettings::instance().value(QStringLiteral("FtxLastWindowJs8"), "False").toString() == "True")
         ftxSwitchWindow(true);
     dial();
+    // Build 1189: the receiver applet's mode list shows FTX.
+    if (m_appletPanel && m_appletPanel->rxApplet())
+        m_appletPanel->rxApplet()->refreshModeDisplay();
     qInfo() << "MainWindow: FTX on, slice" << sliceId << "- was" << m_ftxSavedMode << m_ftxSavedFreqMhz
             << "MHz, filter" << m_ftxSavedFilterLo << ".." << m_ftxSavedFilterHi << "pan"
             << m_ftxSavedPanBandwidthMhz * 1000.0 << "kHz";
@@ -1019,6 +1024,9 @@ void MainWindow::deactivateFtx(bool restoreMode)
         if (!m_ftxBorrowing)
             fs.onAir = false;
     }
+    // Build 1189: the receiver applet's mode list back to the receiver's mode.
+    if (m_appletPanel && m_appletPanel->rxApplet())
+        m_appletPanel->rxApplet()->refreshModeDisplay();
     qInfo() << "MainWindow: FTX off, slice" << sliceId;
 }
 

@@ -19824,6 +19824,22 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/AppletPanel.cpp`, `src/gui/AppletPanel.h`, `src/gui/MainWindow_Menus.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1189 — в списке мод апплета приёмника появился FTX (28.12.2026)
+
+Номер 1188 занят отменённой сборкой (2200/630); её отмена — коммит 281a99c, код равен 1187.
+
+Оператор: «в списке мод в апплете приёмника нет FTX, может, добавить?»
+
+**Сделано.**
+- **`RxApplet`.** В конце списка мод появился пункт **FTX**, после FDV. Он добавляется и в начальный список, и при пересборке списка из `modeListChanged` — в обоих местах, где добавляется FDV.
+  - **Выбор FTX** даёт новый сигнал `ftxActivated(sliceId)`. FTX — не мода радио, поэтому `setMode` не вызывается. Сделано так же, как кнопка FTX на флаге VFO (сборка 380).
+  - **`refreshModeDisplay()`.** Пока FTX занимает этот приёмник (`FtxState::sliceId`), список показывает FTX; FDV — как раньше.
+  - **Другая мода во время работы FTX** по-прежнему возвращается MainWindow в DIGU (сборка 387), а список так и показывает FTX. Выйти из FTX можно, как и раньше, только закрыв окно или нажав Exit FTX.
+- **`MainWindow.cpp`.** `RxApplet::ftxActivated` подключён к `activateFtx` (QueuedConnection, как у флага VFO). Повторный выбор поднимает окно FTX.
+- **`MainWindow_Ftx.cpp`.** В конце `activateFtx` и `deactivateFtx` вызывается `rxApplet()->refreshModeDisplay()`: при выходе с восстановлением той же моды сигнала `modeChanged` нет, поэтому список нужно обновить явно.
+
+Файлы: `src/gui/RxApplet.cpp`, `src/gui/RxApplet.h`, `src/gui/MainWindow.cpp`, `src/gui/MainWindow_Ftx.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
