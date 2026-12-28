@@ -12349,6 +12349,13 @@ void MainWindow::feedMiniPanFromPanFrame(const PanadapterModel* pan,
         // radio-reported range, which is the best available answer.
         scope->setDbmRange(pan->minDbm(), pan->maxDbm());
     }
+    {
+        // ANAN fork build 1203: the FTX mode's RX / TX bands on its receiver.
+        int rxHz = 0, txHz = 0;
+        double widthHz = 0.0;
+        const bool ftx = ftxMiniPanMarks(s->sliceId(), &rxHz, &txHz, &widthHz);
+        scope->setFtxMarks(ftx, rxHz, txHz, widthHz);
+    }
 
     // Centre the window on the PASSBAND centre, not the carrier: on SSB the
     // carrier sits at the edge of the filter, so a carrier-centred cut spent

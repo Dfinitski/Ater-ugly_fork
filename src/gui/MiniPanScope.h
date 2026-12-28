@@ -53,6 +53,12 @@ public:
     void setHeatMap(bool on);
     // Mirror Grid: the horizontal dB rules.
     void setShowGrid(bool on);
+    // ANAN fork build 1203 (operator, 28.12: "the receive filter of FT8 and the
+    // transmit one, in the same style"): with the FTX mode on the receiver
+    // shown, its RX and TX audio frequencies (Hz from the carrier) as bands of
+    // one signal's width, washed as the passband is -- green RX, red TX, the
+    // FTX waterfall's colours. on = false hides them.
+    void setFtxMarks(bool on, int rxHz, int txHz, double widthHz);
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -73,6 +79,10 @@ private:
     float  m_lineWidth{1.2f};
     bool   m_heatMap{false};
     bool   m_showGrid{true};
+    bool   m_ftxOn{false};        // build 1203
+    int    m_ftxRxHz{0};
+    int    m_ftxTxHz{0};
+    double m_ftxWidthHz{50.0};
 };
 
 } // namespace AetherSDR

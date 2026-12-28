@@ -20009,6 +20009,24 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1203 — Mini-Pan: полосы RX и TX режима FTX (28.12.2026)
+
+Оператор: «можно ли доработать апплет Mini-Pan? Хотелось бы видеть фильтр приёма в FT8, а также фильтр передачи, в такой же стилистике».
+
+**Сделано.**
+- **`MiniPanScope::setFtxMarks(on, rxHz, txHz, widthHz)`** рисует две полосы шириной в один сигнал поверх заливки полосы пропускания:
+  - TX — красная, RX — зелёная (цвета водопада FTX); заливка с альфой 70, края по 1 px с альфой 200;
+  - внизу подписи «TX» / «RX»; если частоты совпадают (меньше ширины сигнала, например при RX=TX) — одна подпись «RX=TX»;
+  - RX рисуется поверх TX; полоса за пределами вида не рисуется.
+- **`MainWindow::ftxMiniPanMarks()`** (`MainWindow_Ftx.cpp`) отдаёт полосы, только если FTX занимает именно тот приёмник, за которым следует Mini-Pan:
+  - окно FT8 / FT4 / WSPR — его RX и TX (новые `FtPanel::rxAudioHz()` / `txAudioHz()`), ширина `ftx::signalWidthHz(mode)`: FT8 50 Гц, FT4 ≈83 Гц, WSPR 6 Гц;
+  - окно JS8 — одна частота для приёма и передачи (`Js8Panel::txFreqHz()`), ширина 50 Гц.
+- **`feedMiniPanFromPanFrame`** передаёт полосы с каждым кадром; установщик срабатывает только при изменении.
+
+В видах ±5 / ±10 кГц полоса в 50 Гц занимает всего несколько пикселей, поэтому видны её края и подпись.
+
+Файлы: `src/gui/MiniPanScope.cpp/.h`, `src/gui/MainWindow.cpp`, `src/gui/MainWindow.h`, `src/gui/MainWindow_Ftx.cpp`, `src/ftx/FtPanel.h`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

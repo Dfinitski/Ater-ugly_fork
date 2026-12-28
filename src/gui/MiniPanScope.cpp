@@ -102,6 +102,18 @@ void MiniPanScope::setShowGrid(bool on)
     update();
 }
 
+void MiniPanScope::setFtxMarks(bool on, int rxHz, int txHz, double widthHz)
+{
+    if (on == m_ftxOn && rxHz == m_ftxRxHz && txHz == m_ftxTxHz
+        && qFuzzyCompare(widthHz, m_ftxWidthHz))
+        return;
+    m_ftxOn = on;
+    m_ftxRxHz = rxHz;
+    m_ftxTxHz = txHz;
+    m_ftxWidthHz = widthHz > 0.0 ? widthHz : 50.0;
+    update();
+}
+
 void MiniPanScope::setSpanKHz(double kHz)
 {
     m_spanKHz = kHz > 0.0 ? kHz : m_spanKHz;
@@ -166,6 +178,41 @@ void MiniPanScope::paintEvent(QPaintEvent*)
         const double x1 = std::clamp(xOfCarrierRel(m_pbHiHz), 0.0, w);
         p.fillRect(QRectF(x0, 0, x1 - x0, h),
                    tinted("color.slice.a", kPassbandAlpha));
+    }
+
+    // ANAN fork build 1203: the FTX mode's TX and RX bands (one signal wide),
+    // washed as the passband, edged, tagged at the bottom; RX over TX.
+    if (m_ftxOn) {
+        QFont tagFont = p.font();
+        tagFont.setPointSizeF(8.0);
+        tagFont.setBold(true);
+        const QFontMetricsF tagFm(tagFont);
+        const bool together = std::abs(m_ftxRxHz - m_ftxTxHz) < m_ftxWidthHz;
+        const auto band = [&](int hz, const QColor& col, const QString& tag) {
+            const double x0 = xOfCarrierRel(hz);
+            const double x1 = xOfCarrierRel(hz + m_ftxWidthHz);
+            if (x1 < 0.0 || x0 > w)
+                return;
+            const double bx = std::clamp(x0, 0.0, w);
+            const double bw = (std::max)(1.0, std::clamp(x1, 0.0, w) - bx);
+            QColor fill = col;
+            fill.setAlpha(70);
+            p.fillRect(QRectF(bx, 0, bw, h), fill);
+            QColor edge = col;
+            edge.setAlpha(200);
+            p.setPen(QPen(edge, 1));
+            p.drawLine(QPointF(x0, 0), QPointF(x0, h));
+            p.drawLine(QPointF(x1, 0), QPointF(x1, h));
+            if (!tag.isEmpty()) {
+                p.setFont(tagFont);
+                const double tw = tagFm.horizontalAdvance(tag);
+                const double tx = std::clamp((x0 + x1) / 2.0 - tw / 2.0, 1.0, (std::max)(1.0, w - tw - 1.0));
+                p.drawText(QRectF(tx, h - tagFm.height() - 1.0, tw + 1.0, tagFm.height()),
+                           Qt::AlignCenter, tag);
+            }
+        };
+        band(m_ftxTxHz, QColor(255, 60, 60), together ? QString() : QStringLiteral("TX"));
+        band(m_ftxRxHz, QColor(60, 230, 60), together ? QStringLiteral("RX=TX") : QStringLiteral("RX"));
     }
 
     // dB grid — same token, same dotted pen and the same dB ladder as

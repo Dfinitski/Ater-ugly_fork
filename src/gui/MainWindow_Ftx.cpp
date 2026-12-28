@@ -935,6 +935,26 @@ void MainWindow::ftxTune(double mhz)
     m_ftxTuning = false;
 }
 
+// ANAN fork build 1203: for the Mini-Pan (MainWindow::feedMiniPanFromPanFrame).
+// The FT8 / FT4 / WSPR window: its RX and TX; the JS8 window: one frequency
+// for both (JS8 answers where it listens), a normal JS8 signal's 50 Hz.
+bool MainWindow::ftxMiniPanMarks(int sliceId, int* rxHz, int* txHz, double* widthHz) const
+{
+    if (m_ftxSliceId < 0 || sliceId != m_ftxSliceId || !rxHz || !txHz || !widthHz)
+        return false;
+    if (m_ftxJs8 && m_js8Panel) {
+        *rxHz = *txHz = m_js8Panel->txFreqHz();
+        *widthHz = 50.0;
+        return true;
+    }
+    if (!m_ftPanel)
+        return false;
+    *rxHz = m_ftPanel->rxAudioHz();
+    *txHz = m_ftPanel->txAudioHz();
+    *widthHz = ftx::signalWidthHz(m_ftPanel->mode());
+    return true;
+}
+
 void MainWindow::deactivateFtx(bool restoreMode)
 {
     if (m_ftxSliceId < 0)

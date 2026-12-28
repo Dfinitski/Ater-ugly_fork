@@ -2376,6 +2376,9 @@ private:
     // Build 380: the FTX mode (MainWindow_Ftx.cpp).
     void activateFtx(int sliceId);
     void deactivateFtx(bool restoreMode = true);
+    // ANAN fork build 1203: the FTX mode's RX / TX audio frequencies and one
+    // signal's width when it has this receiver (the Mini-Pan's marks).
+    bool ftxMiniPanMarks(int sliceId, int* rxHz, int* txHz, double* widthHz) const;
     int m_ftxSliceId{-1};
     QPointer<QWidget> m_ftxView;
     FtUnit* m_ftUnit{nullptr};     // build 381: MicronSDR's decoders (src/ftx)

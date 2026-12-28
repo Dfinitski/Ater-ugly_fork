@@ -99,6 +99,9 @@ public:
     void loadSettings();
     void saveSettings();
     int  mode() const { return curMode; }
+    // AetherSDR, build 1203: the RX / TX audio frequencies (Hz above the dial), for the Mini-Pan
+    int  rxAudioHz() const { return rxFreq; }
+    int  txAudioHz() const { return txFreq; }
     // AetherSDR, build 1165: the transmitter shared with the other receiver (FTX takes it for its
     // transmissions only; MainWindow)
     // (build 1166: defined in FtPanel.cpp -- QCheckBox is only declared here)
