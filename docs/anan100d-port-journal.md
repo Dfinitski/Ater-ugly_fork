@@ -20027,6 +20027,32 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/MiniPanScope.cpp/.h`, `src/gui/MainWindow.cpp`, `src/gui/MainWindow.h`, `src/gui/MainWindow_Ftx.cpp`, `src/ftx/FtPanel.h`, `src/core/ForkBuild.h`.
 
+### Релиз сборки 1203 — заметки, README, переносной архив (28.12.2026)
+
+Оператор, 28.12: «дай мне тут список изменений и после этого начинай готовить доки и архив релиза».
+
+- **`docs/release-notes-build-1203.md`** — изменения после релиза 1163, без упоминания Micron и Thetis:
+  - диверсити для радио с двумя АЦП (апплет Div, окно Div View, Protocol 2 и 1) (1184–1202);
+  - FTX: «Heard me» на карте; Share the transmitter; окно частоты приёма; фильтры Band activity; RX=TX; FTX в списке мод апплета; карта снова принимает щелчки; полосы RX/TX на Mini-Pan (1164–1176, 1189–1191, 1198, 1203);
+  - шумодавы: возврат шумодавов приёмников и кнопки NR (отмена 1163); NR2 в CW и цифре; память по CW и группам мод (1171, 1178, 1179, 1183);
+  - панорама: в TX уходит только панорама передающего приёмника; окно данных маркера и горячая клавиша; точный шаг колеса; Show DRM Button (1172, 1180–1182, 1187, 1192, 1196);
+  - прочее: MON без скрипа (1173), позывной по TCI при щелчке по споту (1177), Ulanzi D100H (1185);
+  - «Not tested on a radio»;
+  - строка о движке: WDSP 2.10 с патчами, включая Diversity Mixer и Adaptive Null Estimator из WDSP 2.2.0 (Warren Pratt, NR0V).
+- **Обновление Windows с 1163:** только `AetherSDR.exe` — новых DLL нет; импорт exe сверен со списком DLL архива.
+- **README:**
+  - раздел «## Build 1203»; раздел 1123 убран, ссылка на его заметки — в начале списка прежних;
+  - в «What the fork adds» добавлен пункт «Diversity», в раздел Protocol 1 — строка о диверсити (с 1201).
+- **Архив `AetherSDR-ANAN-build1203-win64-portable.zip`** (папка `AetherSDR-ANAN-build1203`):
+  - собран из архива 1163 (SHA-256 сверен: ca3063fb…08af7);
+  - `AetherSDR.exe` с рабочего стола: 93 625 344 байта, SHA-256 1e013d9d…e1ca26. В нём есть UTF-16 строка «RX=TX» (Mini-Pan, 1203), «ANAN diversity (Protocol 1)» (1201), «Diversity - Div View» (1195), «Hide worked» (1191);
+  - `README-build1203.md` (= заметки) вместо `README-build1163.md`;
+  - остальные 109 записей совпадают с 1163 по CRC и размеру;
+  - 111 записей, 224 636 557 байт, SHA-256 `1ef4e9e6e530814566c3ad4da47a098b2300e94bc5831188b05e95b7013d4980`;
+  - записан в `C:\Users\user\Desktop\AetherSDR-Release`, размер на диске совпадает.
+- **Сборка 1188** (снятие кнопок 2200/630) отменена и в релиз не входит.
+- Тег `build-1203`, релиз на GitHub, установщик, AppImage и dmg — оператор.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

@@ -30,6 +30,9 @@
   waterfall replaces the panadapter while FTX is on (decoders and window from MicronSDR, N7DDC)
 - **FreeDV built in** — RADE, 1600, 700D and 700E as an FDV mode on the VFO flag, with FreeDV
   Reporter — on Windows, Linux and macOS (MicronSDR's modules for each system are included)
+- **Diversity** (since build 1184) for the radios with two ADCs, over Protocol 2 and 1: a noise
+  antenna on the second ADC cancels local noise, set by hand or automatically by WDSP 2.2.0's
+  adaptive null estimator (Div applet and Div View window)
 
 ![FT8 in the FTX window of the program: the decodes on the left, the mode's waterfall in place of the panadapter on the right (ANAN-100D, 40 m)](docs/screenshots/ftx-ft8-anan100d.png)
 
@@ -74,6 +77,8 @@ a radio as "<model> (Protocol 1)"; a radio that answers both protocols is driven
 - Transmit: SSB/AM/FM/digital, Tune, host CW, radio or PC microphone, radio PTT, drive and PA
   calibration as on Protocol 2.
 - PureSignal (since build 220, untested on a radio).
+- Diversity on ANAN-100D / 200D / 7000DLE / 8000DLE (since build 1201, untested on a radio;
+  not together with receiver 3).
 - Not yet over Protocol 1: the radio's internal CW keyer.
 - Protocol 1 reports the ANAN-10E/100B as Hermes: select the model in Setup → Radio.
 - Protocol 1 is new and has not been tested on a radio yet: try receive first, then transmit at
@@ -86,6 +91,26 @@ One receiver at 48 kHz with its sound through the sound card; the panorama is th
 band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the RF Gain slider
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
+
+## Build 1203
+
+Full notes: [docs/release-notes-build-1203.md](docs/release-notes-build-1203.md).
+
+- **Diversity (new):** the Div applet for the radios with two ADCs, over Protocol 2 and 1 -- a
+  noise antenna on the second ADC cancels local noise, by hand or automatically (WDSP 2.2.0's
+  adaptive null estimator, Wideband / Passband); the Div View window with the settings, a polar
+  plot to set the null by hand, its history and the readings.
+- **FTX:** who hears me (PSK Reporter on the map); Share the transmitter (FTX borrows the other
+  receiver's transmitter for its transmissions only); the Rx frequency window above Band
+  activity; Band activity filters (CQ / to me / hide worked / DX / continent / country); RX=TX;
+  FTX in the receiver applet's mode list; the RX / TX bands on the Mini-Pan.
+- **Noise reduction:** the receivers' own noise reduction and the NR button are back; NR2 in CW
+  and the digital modes again (CW: NR2 only); remembered per receiver for CW and the other
+  modes, the common methods per mode group.
+- **Panadapter:** only the transmitting receiver's panadapter switches to TX; the marker data in
+  a translucent box with a shortcut; fine wheel tuning (1/10) with Ctrl or Shift.
+- **Other:** no squeak with MON and a receiver heard on transmit; the TCI spot click sends the
+  callsign; Appearance → Show DRM Button; the Ulanzi D100H over Bluetooth.
 
 ## Build 1163
 
@@ -119,18 +144,7 @@ Full notes: [docs/release-notes-build-1142.md](docs/release-notes-build-1142.md)
 - **Panadapter:** the bubble on the S-meter's scale; the marker's level holds its peak. No more
   windows flashing at start-up.
 
-## Build 1123
-
-Full notes: [docs/release-notes-build-1123.md](docs/release-notes-build-1123.md).
-
-- **Transmit:** fixed the silent transmission after start-up in DIGU / DIGL / CW (transmit filter
-  length change left the modulator off; since build 1069).
-- **Spots:** labels stay above the frequency scale; the ones that do not fit go to the top of the
-  waterfall.
-- **Marker:** the level is the signal under the cross again, on the waterfall too; Show Max in
-  Filter keeps a third line with the difference to the strongest bubble; Peaks 0 hides the bubbles.
-
-Earlier notes: [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
