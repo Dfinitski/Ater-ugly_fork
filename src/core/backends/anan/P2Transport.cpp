@@ -970,6 +970,7 @@ void P2Transport::onKeepaliveTick()
         // keepalive until I/Q or the connect timeout.
         if (!m_up && ++m_p1StartTries <= 20)
             sendP1Start();
+        divCheck();   // build 1201: the next C&C round carries DDC1's ADC
     } else if (m_run && m_configured) {
         divCheck();   // build 1184 (before: its rows / NCOs go with this packet)
         sendHighPriority(true);
@@ -1692,8 +1693,20 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
 
 QString P2Transport::divRoomReason() const
 {
-    if (m_p1)
-        return QStringLiteral("not with Protocol 1");
+    // ANAN fork build 1201 (operator, 28.12: "diversity for Protocol 1 too,
+    // everything is there for it"): ANGELIA / ORION / ORION MkII run five
+    // DDCs over Protocol 1, DDC1 being RX1's diversity partner (Thetis
+    // UpdateDDCs; P1Protocol.h) -- on RX1's frequency already, given the
+    // other ADC here. Not while RX3 has it (build 468).
+    if (m_p1) {
+        if (m_profile.numAdcs < 2)
+            return QStringLiteral("this radio has one ADC");
+        if (m_p1Plan.nddc != 5)
+            return QStringLiteral("this board has no DDC to spare for it (Protocol 1)");
+        if (m_numRx > 2)
+            return QStringLiteral("RX3 uses DDC1 -- close receiver 3");
+        return {};
+    }
     if (m_profile.numAdcs < 2)
         return QStringLiteral("this radio has one ADC");
     if (m_profile.rxDdcBase < 2)
@@ -1707,6 +1720,9 @@ QString P2Transport::divRoomReason() const
 
 bool P2Transport::divFeedingNow() const noexcept
 {
+    // Build 1201: Protocol 1 -- PureSignal has DDC3 / DDC4 there, not DDC1.
+    if (m_p1)
+        return m_divWantedSent && m_p1Plan.nddc == 5 && m_numRx <= 2;
     if (!m_divWantedSent || psHoldsLowDdcs())
         return false;
     for (int i = 0; i < m_numRx; ++i) {
@@ -1723,8 +1739,10 @@ void P2Transport::divCheck()
     if (wanted != m_divWantedSent) {
         m_divWantedSent = wanted;
         qCInfo(lcAnanP2T).noquote() << "ANAN diversity:" << (wanted ? "on" : "off")
-                                    << (wanted ? QStringLiteral("(DDC0 = ADC1, DDC1 = ADC2, synchronised, on RX1)")
-                                               : divRoomReason());
+                                    << (!wanted ? divRoomReason()
+                                        : m_p1 ? QStringLiteral("(Protocol 1: DDC0 = RX1's ADC, DDC1 = the other, "
+                                                                "both on RX1's frequency)")
+                                               : QStringLiteral("(DDC0 = ADC1, DDC1 = ADC2, synchronised, on RX1)"));
         sendDdcSpecific();   // sendHighPriority() follows in the keepalive tick
     }
     if (!m_divStatusClock.isValid())
@@ -1737,7 +1755,9 @@ void P2Transport::divCheck()
 
 void P2Transport::divApply()
 {
-    const int rate = hl2::sampleRateHz(m_p.sampleRate);
+    // Build 1201: Protocol 1 DDCs stop at 384 ksps (p1RateCode()).
+    const int rate = m_p1 ? hl2::sampleRateHz(static_cast<hl2::SampleRate>(p1RateCode()))
+                          : hl2::sampleRateHz(m_p.sampleRate);
     if (!m_divMade) {
         create_divEXT(0, 1, 2, kDivChunk);
         create_anullEXT(0, 0, 2, 0, rate);
@@ -1881,6 +1901,53 @@ void P2Transport::divPacket(std::span<const std::uint8_t> bytes, const DdcFrame&
     }
     if (any)
         deliverAlignedBlocks();
+}
+
+// Build 1201: one Protocol 1 packet's DDC0 (RX1's ADC) and DDC1 (the other
+// ADC) through the mixer, as divPacket() does with Protocol 2's pairs; stream
+// A is ADC1's, B ADC2's, whichever DDC has which.
+std::vector<std::complex<float>> P2Transport::divMixP1(const std::vector<std::complex<float>>& rx1Ddc,
+                                                       const std::vector<std::complex<float>>& otherDdc)
+{
+    const int n = static_cast<int>(std::min(rx1Ddc.size(), otherDdc.size()));
+    if (n <= 0)
+        return rx1Ddc;
+    const int rx1Adc = effectiveAdc(0);
+    const int otherAdc = rx1Adc == 0 ? 1 : 0;
+    const bool rx1IsA = rx1Adc < otherAdc;
+    const auto& a = rx1IsA ? rx1Ddc : otherDdc;
+    const auto& b = rx1IsA ? otherDdc : rx1Ddc;
+    m_divA.resize(static_cast<std::size_t>(2 * n));
+    m_divB.resize(static_cast<std::size_t>(2 * n));
+    for (int k = 0; k < n; ++k) {
+        const auto ku = static_cast<std::size_t>(k);
+        m_divA[2 * ku] = a[ku].real();
+        m_divA[2 * ku + 1] = a[ku].imag();
+        m_divB[2 * ku] = b[ku].real();
+        m_divB[2 * ku + 1] = b[ku].imag();
+    }
+    divApply();
+    const bool refIsAdc2 = m_divRefSeen == 1;
+    double* in[2] = {refIsAdc2 ? m_divB.data() : m_divA.data(), refIsAdc2 ? m_divA.data() : m_divB.data()};
+    m_divOut.resize(static_cast<std::size_t>(2 * n));
+    xdivEXT(0, n, in, m_divOut.data());
+    double p0 = 0.0, p1 = 0.0, p2 = 0.0;
+    for (int k = 0; k < 2 * n; ++k) {
+        const auto ku = static_cast<std::size_t>(k);
+        p0 += in[0][k] * in[0][k];
+        p1 += in[1][k] * in[1][k];
+        p2 += m_divOut[ku] * m_divOut[ku];
+    }
+    m_divPow[0] += p0;
+    m_divPow[1] += p1;
+    m_divPow[2] += p2;
+    m_divPowN += n;
+    std::vector<std::complex<float>> out(rx1Ddc.size());
+    for (int k = 0; k < n; ++k) {
+        const auto ku = static_cast<std::size_t>(k);
+        out[ku] = {static_cast<float>(m_divOut[2 * ku]), static_cast<float>(m_divOut[2 * ku + 1])};
+    }
+    return out;
 }
 
 void P2Transport::divPublish()
@@ -4103,8 +4170,10 @@ P1CcState P2Transport::p1State() const
         adc = static_cast<std::uint16_t>((adc & ~(3u << (2 * ddc))) | (unsigned(a & 3) << (2 * ddc)));
     };
     setAdc(m_p1Plan.rxDdc[0], adcOf(0));
+    // Build 1201: diversity -- DDC1 (on RX1's frequency, above) on the other ADC.
+    const bool divP1 = m_divWantedSent && s.nddc == 5 && m_numRx <= 2 && lastAdc >= 1;
     if (s.nddc == 5)
-        setAdc(1, adcOf(0));
+        setAdc(1, divP1 ? (adcOf(0) == 0 ? 1 : 0) : adcOf(0));
     if (m_numRx > 1)
         setAdc(m_p1Plan.rxDdc[1], adcOf(1));
     // Build 468: RX3 / RX4; not the PureSignal pair while it transmits (the
@@ -4696,6 +4765,18 @@ void P2Transport::handleP1Ep6(std::span<const std::uint8_t> bytes)
     // Build 468: not a receiver whose DDC PureSignal holds (silence instead,
     // deliverAlignedBlocks()).
     updateHeldMask();
+    // Build 1201: diversity -- RX1's block is the mix of DDC0 and DDC1 (the
+    // two ADCs, sampled together: one EP6 frame carries both), the same size,
+    // so the receivers stay in step.
+    {
+        const bool feed = divFeedingNow();
+        if (feed != m_divFeeding) {
+            m_divFeeding = feed;
+            qCInfo(lcAnanP2T) << "ANAN diversity (Protocol 1):"
+                              << (feed ? "RX1 from the mix of the two ADCs (DDC0 / DDC1)"
+                                       : "RX1 from its own DDC again");
+        }
+    }
     const std::uint32_t heldNow = m_heldMask.load(std::memory_order_relaxed);
     for (int i = 0; i < m_numRx; ++i) {
         if (heldNow & (1u << i))
@@ -4704,7 +4785,10 @@ void P2Transport::handleP1Ep6(std::span<const std::uint8_t> bytes)
         if (ddc >= m_p1Ddc.size())
             continue;
         auto& q = m_pending[static_cast<std::size_t>(i)];
-        q.push_back(m_p1Ddc[ddc]);
+        if (i == 0 && m_divFeeding && ddc == 0 && m_p1Ddc.size() > 1)
+            q.push_back(divMixP1(m_p1Ddc[0], m_p1Ddc[1]));
+        else
+            q.push_back(m_p1Ddc[ddc]);
         if (q.size() > kMaxAheadPackets)
             q.pop_front();
     }

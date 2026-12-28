@@ -19982,6 +19982,25 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1201 — диверсити и по Protocol 1 (28.12.2026)
+
+Оператор: «надо сделать диверсити и для протокола 1, там тоже всё есть для этого».
+
+**Основание.** По Protocol 1 платы ANGELIA / ORION / ORION MkII (ANAN-100D / 200D / 7000 / 8000) работают с пятью DDC. По плану Thetis UpdateDDCs (`P1Protocol.h`) DDC1 — пара RX1 для диверсити: его частота и так равна частоте RX1 (`p1State`), а АЦП задаётся 2 битами на DDC в `adcControl`. PureSignal по Protocol 1 занимает DDC3 / DDC4, а не DDC1, поэтому, в отличие от Protocol 2, во время передачи с PS диверсити не прерывается. Оба DDC приходят в одном кадре EP6, то есть уже выровнены по отсчётам.
+
+**Сделано** (`src/core/backends/anan/P2Transport.cpp/.h`).
+- **`divRoomReason()` для P1.** Причины отказа: один АЦП; плата не с пятью DDC; открыт RX3 — он сидит на DDC1 (сборка 468): «RX3 uses DDC1 -- close receiver 3».
+- **`divFeedingNow()` для P1:** диверсити включена, nddc 5, приёмников не больше двух.
+- **`divCheck()`** вызывается и в ветке P1 таймера keepalive. Для P1 `sendDdcSpecific()` ничего не шлёт: состояние несёт ротация C&C.
+- **`p1State()`.** При диверсити DDC1 ставится на другой АЦП (не на АЦП RX1); частота DDC1 — та же, что у RX1.
+- **`handleP1Ep6()`.** Блок RX1 — это смесь DDC0 и DDC1 (новая `divMixP1`): тот же WDSP-смеситель и оценщик, что в `divPacket`. Поток A — АЦП1, поток B — АЦП2, какой бы DDC ни нёс какой; опорный выбирается по Ref. Размер блока прежний, поэтому приёмники идут в ногу. Переключение источника пишется в лог: «ANAN diversity (Protocol 1): …».
+- **`divApply()`.** Частота дискретизации для P1 берётся по `p1RateCode()` (до 384 кГц).
+- Текст апплета «No radio streaming (ANAN, Protocol 2)» стал «… (ANAN)». Комментарии в `AnanDiversity.h` обновлены.
+
+**Ограничение (не проверено).** Отдельной команды синхронизации DDC по Protocol 1 нет. Частоты DDC0 и DDC1 уходят в разных кадрах C&C, поэтому после каждой перестройки их взаимная фаза может сдвинуться. AUTO подстроится, ручную точку, возможно, придётся поправить. Проверка на радио: одна антенна на оба входа — после перестройки фаза в показаниях должна оставаться прежней (около 180° при ручном 0 дБ).
+
+Файлы: `src/core/backends/anan/P2Transport.cpp`, `src/core/backends/anan/P2Transport.h`, `src/core/backends/anan/AnanDiversity.h`, `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

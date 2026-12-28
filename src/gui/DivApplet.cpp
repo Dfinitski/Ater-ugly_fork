@@ -762,7 +762,7 @@ void DivApplet::refresh()
     // Availability
     QString reason;
     if (!fresh)
-        reason = tr("No radio streaming (ANAN, Protocol 2)");
+        reason = tr("No radio streaming (ANAN)");   // build 1201: Protocol 1 too
     else if (!st.available)
         reason = tr("Not available: %1").arg(st.reason);
     m_reason->setText(reason);

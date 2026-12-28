@@ -10,6 +10,11 @@
 // first receiver's filter and shift) share. Plain data under one mutex; the
 // transport sees a change by the generation number it last applied.
 //
+// Build 1201: over Protocol 1 as well (ANGELIA / ORION / ORION MkII, five
+// DDCs): DDC0 on RX1's ADC, DDC1 -- its diversity partner, on RX1's
+// frequency -- on the other; not synchronised by a command there, so a retune
+// may move their relative phase (the estimator follows).
+//
 // The engine (P2Transport, Protocol 2 boards with two ADCs and DDC0 / DDC1
 // free for it -- ANAN-100D / 200D / 7000 / 8000 / G2): DDC0 on ADC1 and DDC1 on
 // ADC2, both on RX1's frequency and rate, DDC1 synchronised to DDC0 (the pair
@@ -53,7 +58,7 @@ struct AnanDivSettings {
 };
 
 struct AnanDivStatus {
-    bool available = false;      // the radio can (two ADCs, DDC0 / DDC1 free, Protocol 2)
+    bool available = false;      // the radio can (two ADCs, DDC0 / DDC1 free; Protocol 1 since 1201)
     QString reason;              // why not, when not available
     bool feeding = false;        // RX1 runs from the mix now
     int rateHz = 0;

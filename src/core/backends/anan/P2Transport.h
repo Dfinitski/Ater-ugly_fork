@@ -725,6 +725,9 @@ private:
     void divCheck();                            // keepalive: the rows / NCOs follow the wish, status
     void divApply();                            // the settings to WDSP when their generation changed
     void divPacket(std::span<const std::uint8_t> bytes, const DdcFrame& frame);
+    // Build 1201: Protocol 1 -- one packet's DDC0 / DDC1 mixed, RX1's block.
+    std::vector<std::complex<float>> divMixP1(const std::vector<std::complex<float>>& rx1Ddc,
+                                              const std::vector<std::complex<float>>& otherDdc);
     void divPublish();
     bool m_divWantedSent = false;   // the DDC rows / NCOs are diversity's
     bool m_divFeeding = false;      // RX1 (slot 0) runs from the mix
