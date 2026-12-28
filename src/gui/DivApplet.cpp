@@ -255,8 +255,16 @@ protected:
         }
         // The manual setting
         p.setBrush(Qt::NoBrush);
-        p.setPen(QPen(QColor(0xff, 0xb0, 0x30), 1.5));
         const QPointF m = at(m_manRe, m_manIm);
+        // ANAN fork build 1202 (operator, 28.12): a ray from the centre to the
+        // manual point -- its length the gain, its angle the phase.
+        {
+            QColor ray(0xff, 0xb0, 0x30);
+            ray.setAlpha(m_editable ? 200 : 110);
+            p.setPen(QPen(ray, 1.2));
+            p.drawLine(c, m);
+        }
+        p.setPen(QPen(QColor(0xff, 0xb0, 0x30), 1.5));
         p.drawLine(m + QPointF(-5, 0), m + QPointF(5, 0));
         p.drawLine(m + QPointF(0, -5), m + QPointF(0, 5));
     }

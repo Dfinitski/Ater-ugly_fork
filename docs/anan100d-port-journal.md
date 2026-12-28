@@ -20001,6 +20001,14 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/core/backends/anan/P2Transport.cpp`, `src/core/backends/anan/P2Transport.h`, `src/core/backends/anan/AnanDiversity.h`, `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1202 — окно Div View: луч от центра к ручной точке (28.12.2026)
+
+Оператор: «сделай в кольце ручной регулировки луч от центра к точке».
+
+**Сделано** (`DivPolarPlot::paintEvent`, `src/gui/DivApplet.cpp`). От центра диаграммы к ручной точке рисуется оранжевый луч, 1,2 px: его длина — усиление, угол — фаза. Пока ручная установка доступна (DIV включён, AUTO выключен), луч ярче (альфа 200), иначе приглушён (110). Крестик точки не менялся.
+
+Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
