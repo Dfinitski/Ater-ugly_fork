@@ -304,6 +304,12 @@ private:
     QSpinBox *sbRpt;
     QPushButton *pbEnable, *pbHalt, *pbGen;
     QCheckBox *chbTx1st, *chbAutoSeq;
+    // AetherSDR, build 1198 (operator, 28.12): "RX=TX" after Auto seq -- the receive and the
+    // transmit audio frequency kept equal: whichever is moved, the other follows (syncRxTx, from
+    // wfSettings, which every change of either goes through). Not in WSPR.
+    QCheckBox *chbRxTx = nullptr;
+    int lastSyncRx = -1, lastSyncTx = -1;
+    void syncRxTx();
     QLabel *lbTxState, *lbDxLbl, *lbGridLbl, *lbRptLbl;
     QLineEdit *leTx[6];
     QPushButton *rbTx[6];

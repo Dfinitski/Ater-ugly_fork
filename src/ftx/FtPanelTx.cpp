@@ -95,6 +95,20 @@ void FtPanel::buildTxUi(QVBoxLayout *v)
     chbAutoSeq = new QCheckBox("Auto seq");
     chbAutoSeq->setToolTip("The answers of the DX choose the next message (as WSJT-X)");
     h->addWidget(chbAutoSeq);
+    chbRxTx = new QCheckBox("RX=TX");        // AetherSDR, build 1198
+    chbRxTx->setToolTip("Receive and transmit on one audio frequency: moving either moves the other\n"
+                        "(on: the TX frequency is set to the RX one)");
+    h->addWidget(chbRxTx);
+    connect(chbRxTx, &QCheckBox::toggled, this, [this](bool on) {
+        if(on && curMode != FtUnit::WSPR)
+        {
+            txFreq = rxFreq;            // RX leads when it is switched on
+            lastSyncRx = rxFreq;
+            lastSyncTx = txFreq;
+            wfSettings();
+        }
+        saveSettings();
+    });
     h->addStretch(1);
     lbTxState = new QLabel;
     lbTxState->setMinimumWidth(24);
@@ -223,6 +237,14 @@ void FtPanel::loadTxSettings(QSettings &st)
 {
     chbTx1st->setChecked(st.value("Tx1st", false).toBool());
     chbAutoSeq->setChecked(st.value("AutoSeq", true).toBool());
+    {
+        const QSignalBlocker b(chbRxTx);   // AetherSDR, build 1198
+        chbRxTx->setChecked(st.value("RxEqTx", false).toBool());
+    }
+    if(chbRxTx->isChecked() && curMode != FtUnit::WSPR)
+        txFreq = rxFreq;                // (RxFreq / TxFreq are read before this)
+    lastSyncRx = rxFreq;
+    lastSyncTx = txFreq;
     chbHoldTx->setChecked(st.value("HoldTx", true).toBool());
     chbOff73->setChecked(st.value("DisableTxAfter73", true).toBool());
     sbWatchdog->setValue(st.value("TxWatchdogMin", 6).toInt());
@@ -239,6 +261,7 @@ void FtPanel::saveTxSettings(QSettings &st)
 {
     st.setValue("Tx1st", chbTx1st->isChecked());
     st.setValue("AutoSeq", chbAutoSeq->isChecked());
+    st.setValue("RxEqTx", chbRxTx->isChecked());   // AetherSDR, build 1198
     st.setValue("HoldTx", chbHoldTx->isChecked());
     st.setValue("DisableTxAfter73", chbOff73->isChecked());
     st.setValue("TxWatchdogMin", sbWatchdog->value());
@@ -251,7 +274,7 @@ void FtPanel::saveTxSettings(QSettings &st)
 void FtPanel::txUi()
 {
     const bool w = (curMode == FtUnit::WSPR);
-    for(QWidget *x : std::initializer_list<QWidget *>{ lbDxLbl, leDx, lbGridLbl, leDxGrid, lbRptLbl, sbRpt, chbTx1st, chbAutoSeq })
+    for(QWidget *x : std::initializer_list<QWidget *>{ lbDxLbl, leDx, lbGridLbl, leDxGrid, lbRptLbl, sbRpt, chbTx1st, chbAutoSeq, chbRxTx })
         x->setVisible(!w);
     for(int i = 0; i < 5; i++)
     {

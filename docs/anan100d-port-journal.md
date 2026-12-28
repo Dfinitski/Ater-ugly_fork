@@ -19948,6 +19948,22 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/gui/DivApplet.h`, `src/core/ForkBuild.h`.
 
+### Сборка 1198 — FTX: галка RX=TX после Auto seq (28.12.2026)
+
+Оператор: «в окне FTX после галки Auto seq сделай галку RX=TX — приём и передача на одной частоте».
+
+**Сделано** (`src/ftx/FtPanelTx.cpp`, `FtPanel.cpp/.h`).
+- **Галка «RX=TX»** стоит после Auto seq.
+  - **Включение:** частота TX ставится равной RX, и это сохраняется сразу.
+  - **Где хранится:** `RxEqTx` в Options.ini (FT). При загрузке, если галка включена, TX сразу равна RX.
+  - **WSPR:** галка скрыта, как и Auto seq (`txUi`).
+- **`syncRxTx()`** вызывается в начале `wfSettings()`, через которую проходит любое изменение RX или TX: щелчки по водопаду, по таблицам, двойной щелчок по декоду, Auto seq, UDP.
+  - Сдвинулась одна частота — вторая следует за ней; сдвинулись обе — ведёт RX.
+  - Новая RX уходит в декодер (`applySettings`), который возвращается в `wfSettings` уже без изменений.
+- При включённой галке «Hold TX freq» теряет смысл: TX всё равно следует за RX.
+
+Файлы: `src/ftx/FtPanel.cpp`, `src/ftx/FtPanelTx.cpp`, `src/ftx/FtPanel.h`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

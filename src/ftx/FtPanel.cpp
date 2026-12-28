@@ -822,8 +822,32 @@ void FtPanel::showWaterfall()
     wf->show();
 }
 
+// AetherSDR, build 1198: RX=TX -- the one of the two that moved since the last call sets the
+// other (both moved: RX leads); a new RX goes to the decoder (applySettings, which comes back here
+// with nothing left to do).
+void FtPanel::syncRxTx()
+{
+    const bool on = chbRxTx && chbRxTx->isChecked() && curMode != FtUnit::WSPR;
+    bool rxMoved = false;
+    if(on && lastSyncRx >= 0)
+    {
+        if(rxFreq != lastSyncRx)
+            txFreq = rxFreq;
+        else if(txFreq != lastSyncTx)
+        {
+            rxFreq = txFreq;
+            rxMoved = true;
+        }
+    }
+    lastSyncRx = rxFreq;
+    lastSyncTx = txFreq;
+    if(rxMoved)
+        applySettings();
+}
+
 void FtPanel::wfSettings()
 {
+    syncRxTx();                         // AetherSDR, build 1198
     lbRx->setText(QString("RX %1").arg(rxFreq));
     lbTx->setText(QString("TX %1").arg(txFreq));
     if(!wf)
