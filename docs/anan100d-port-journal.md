@@ -19926,6 +19926,14 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/gui/DivApplet.h`, `src/core/ForkBuild.h`.
 
+### Сборка 1196 — окно данных маркера полупрозрачное (28.12.2026)
+
+Оператор: «сделай фон маркера полупрозрачным, сейчас он полностью чёрный».
+
+**Сделано** (`SpectrumWidget::drawAnanMarkerData`). Альфа фона окна маркера (сборка 1192) уменьшена с 215 до 120 (≈47 % непрозрачности): сквозь окно видны трасса и водопад. Рамка и светлый текст не менялись.
+
+Файлы: `src/gui/SpectrumWidget.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

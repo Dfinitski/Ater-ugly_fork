@@ -5589,7 +5589,8 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         const QRectF box(boxX + 0.5, top - padY + 0.5, boxW - 1, lines * lh + 2 * padY - 1);
         p.setRenderHint(QPainter::Antialiasing, true);
         p.setPen(QPen(QColor(0x50, 0x60, 0x70), 1.0));
-        p.setBrush(QColor(8, 12, 18, 215));
+        // Build 1196 (operator: "it is all black"): half see-through (alpha 215 -> 120).
+        p.setBrush(QColor(8, 12, 18, 120));
         p.drawRoundedRect(box, 3.0, 3.0);
         p.setBrush(Qt::NoBrush);
     }
