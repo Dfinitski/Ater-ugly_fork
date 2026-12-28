@@ -2678,6 +2678,8 @@ MainWindow::MainWindow(QWidget* parent)
         if (m_activeSliceId < 0)
             return;
         const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
+        if (const SliceModel* sl = m_radioModel.slice(owner))
+            AetherSDR::anan_rxdsp::noteMode(owner, sl->mode());   // build 1183
         AetherSDR::anan_rxdsp::setNr(owner, on, AetherSDR::anan_rxdsp::nrMethod(owner));
         if (on)
             ananReceiverNrChosen();   // build 1119
@@ -2691,6 +2693,8 @@ MainWindow::MainWindow(QWidget* parent)
         if (m_activeSliceId < 0)
             return;
         const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
+        if (const SliceModel* sl = m_radioModel.slice(owner))
+            AetherSDR::anan_rxdsp::noteMode(owner, sl->mode());   // build 1183
         AetherSDR::anan_rxdsp::setNr(owner, AetherSDR::anan_rxdsp::nrOn(owner), method);
         if (AetherSDR::anan_rxdsp::nrOn(owner))
             ananReceiverNrChosen();   // build 1119
@@ -11821,15 +11825,17 @@ bool MainWindow::ananUsesWdspNr2() const
 // choice is kept for its other modes).
 static bool ananNrCwMode(const QString& mode)
 {
-    return mode == QLatin1String("CW") || mode == QLatin1String("CWL")
-        || mode == QLatin1String("CWU") || mode == QLatin1String("CWR");
+    return AetherSDR::anan_rxdsp::isCwMode(mode);
 }
 
+// Build 1183: also notes the receiver's mode in the store (its CW memory).
 static bool ananNrOwnerInCw(RadioModel& radio, int owner)
 {
     for (const SliceModel* s : radio.slices())
-        if (s && s->sliceId() == owner)
+        if (s && s->sliceId() == owner) {
+            AetherSDR::anan_rxdsp::noteMode(owner, s->mode());
             return ananNrCwMode(s->mode());
+        }
     return false;
 }
 
@@ -11875,6 +11881,7 @@ void MainWindow::ananEmnrPushAll()
         if (!s || s->sliceId() < 0 || s->sliceId() > 3)
             continue;   // main receivers only (the subs are their clones)
         const int owner = s->sliceId();
+        AetherSDR::anan_rxdsp::noteMode(owner, s->mode());   // build 1183: its CW memory
         // Build 1178: NR2 in every mode (build 1117 had turned it off in CW
         // and the digital modes). Build 1179 (operator, 27.12): in CW only
         // NR2 -- whatever the choice -- and in every other mode, the digital
@@ -11935,6 +11942,7 @@ void MainWindow::ananSetReceiverNr(int sliceId, bool on)
     if (id < 0)
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(id);
+    ananNrOwnerInCw(m_radioModel, owner);   // build 1183: the memory of its mode
     AetherSDR::anan_rxdsp::setNr(owner, on, AetherSDR::anan_rxdsp::nrMethod(owner));
     if (on)
         ananReceiverNrChosen();   // build 1119: also for a receiver not selected
@@ -11957,6 +11965,7 @@ void MainWindow::ananCycleReceiverNr()
 #ifdef HAVE_DFNR
     methods << QStringLiteral("DFNR");
 #endif
+    ananNrOwnerInCw(m_radioModel, owner);   // build 1183: the memory of its mode
     const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
     const int idx = methods.indexOf(AetherSDR::anan_rxdsp::nrMethod(owner));
     if (ananNrOwnerInCw(m_radioModel, owner))
@@ -12041,6 +12050,7 @@ void MainWindow::ananRxNrApply()
         || m_radioModel.usesFlexCommandPlane())
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
+    ananNrOwnerInCw(m_radioModel, owner);   // build 1183: the memory of its mode
     // Build 591: the receiver's own methods only -- the post-processing one
     // (NR4 / RN2 / BNR / MNR) is the program's and is left as it is.
     const QString current = ananRxOwnMethod();
@@ -12095,43 +12105,123 @@ void MainWindow::ananRxNrSyncFromEngine()
         || QDateTime::currentMSecsSinceEpoch() < m_ananRxNrGuardUntilMs)
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
-    if (AetherSDR::anan_rxdsp::nrOnRaw(owner).isEmpty())
-        return;   // ananRxNrApply() has not seen this receiver yet
-    const QString current = ananRxOwnMethod();   // build 591
-    // Build 587: a receiver whose DSP was made anew gets its NR2 again.
-    ananEmnrPushAll();
-    const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
-    // Build 1179: the engine's switch shows what the receiver runs (NR2 in
-    // CW), not its choice. When the receiver has just gone into or out of
-    // CW, or is in CW with another method shown, the switch is moved to it
-    // (ananRxNrApply) and the choice kept; otherwise, as before, the choice
-    // follows a switch moved elsewhere.
+    // Build 1183: the common (post-processing) methods by the selected
+    // receiver's mode group.
+    ananPostNrByMode();
+    // Build 1179 / 1183: the engine's switch shows what the receiver runs
+    // (NR2 in CW), not its choice. The receiver just gone into or out of
+    // CW: the switch is set from that mode's own memory (ananRxNrApply).
     static int lastCw[4] = {-1, -1, -1, -1};
-    const int cwNow = ananNrOwnerInCw(m_radioModel, owner) ? 1 : 0;
+    const int cwNow = ananNrOwnerInCw(m_radioModel, owner) ? 1 : 0;   // notes the mode too
     const bool cwEdge = lastCw[owner] >= 0 && lastCw[owner] != cwNow;
     lastCw[owner] = cwNow;
-    const QString effective = ananNrEffectiveMethod(m_radioModel, owner);
-    if (on == !current.isEmpty() && (!on || current == effective))
-        return;
-    if (on && (cwEdge || cwNow) && !current.isEmpty()) {
+    if (AetherSDR::anan_rxdsp::nrOnRaw(owner).isEmpty())
+        return;   // ananRxNrApply() has not seen this receiver yet
+    if (cwEdge) {
         ananRxNrApply();
         if (m_appletPanel && m_appletPanel->rxApplet())
             m_appletPanel->rxApplet()->refreshRxDspButtons();
         return;
     }
-    if (cwNow && current == QLatin1String("NR2")) {
-        // In CW the switch can only be NR2: on / off, the choice kept.
-        AetherSDR::anan_rxdsp::setNr(owner, true, AetherSDR::anan_rxdsp::nrMethod(owner));
-    } else if (cwNow && !current.isEmpty()) {
-        ananRxNrApply();
+    const QString current = ananRxOwnMethod();   // build 591
+    // Build 587: a receiver whose DSP was made anew gets its NR2 again.
+    ananEmnrPushAll();
+    const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
+    const QString effective = ananNrEffectiveMethod(m_radioModel, owner);
+    if (on == !current.isEmpty() && (!on || current == effective))
         return;
-    } else if (cwNow) {
-        AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
+    // A switch moved elsewhere: the memory of the mode follows it.
+    if (cwNow) {
+        if (current.isEmpty())
+            AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
+        else if (current == QLatin1String("NR2"))
+            AetherSDR::anan_rxdsp::setNr(owner, true, AetherSDR::anan_rxdsp::nrMethod(owner));
+        else {
+            ananRxNrApply();   // NNR / DFNR not in CW
+            return;
+        }
     } else {
         AetherSDR::anan_rxdsp::setNr(owner, !current.isEmpty(), current);
     }
     if (m_appletPanel && m_appletPanel->rxApplet())
         m_appletPanel->rxApplet()->refreshRxDspButtons();
+}
+
+// ANAN fork build 1183 (operator, 28.12: "the common noise reductions must be
+// remembered by mode, for all receivers together"; chosen: by groups, the
+// selected receiver's mode; the digital group not remembered, off there).
+// The common method (NR4 / MNR / RN2 / BNR, on the mixed audio) is kept for
+// CW, SSB, AM and FM (AppSettings "AnanPostNr_<group>", the method or "Off");
+// when the selected receiver's group changes, the one of the group left is
+// stored and the new group's set (a group never kept: as it is). Digital
+// modes (DIGU / DIGL / RTTY / FreeDV ...): always off, nothing kept.
+// Twice a second (ananRxNrSyncFromEngine) and on the mode policy's calls.
+void MainWindow::ananPostNrByMode()
+{
+    if (!m_audio || !m_audio->nr2External() || m_activeSliceId < 0
+        || !m_radioModel.isConnected() || m_radioModel.usesFlexCommandPlane())
+        return;
+    const SliceModel* sl = m_radioModel.slice(m_activeSliceId);
+    if (!sl)
+        return;
+    const QString md = sl->mode();
+    QString group;
+    if (AetherSDR::anan_rxdsp::isCwMode(md))
+        group = QStringLiteral("CW");
+    else if (md == QLatin1String("LSB") || md == QLatin1String("USB"))
+        group = QStringLiteral("SSB");
+    else if (md == QLatin1String("AM") || md == QLatin1String("SAM") || md == QLatin1String("DSB"))
+        group = QStringLiteral("AM");
+    else if (md == QLatin1String("FM") || md == QLatin1String("NFM") || md == QLatin1String("DFM"))
+        group = QStringLiteral("FM");
+    else
+        group = QStringLiteral("DIG");
+    static QString lastGroup;
+    static qint64 settleUntilMs = 0;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const QString current = ananPostProcessingMethod();
+    auto& st = AppSettings::instance();
+    const auto keyOf = [](const QString& g) { return QStringLiteral("AnanPostNr_") + g; };
+    if (group == lastGroup) {
+        // The operator's changes in this group are its memory (not while the
+        // engine is still switching to it, nor in the digital group).
+        if (group != QLatin1String("DIG") && now >= settleUntilMs) {
+            const QString v = current.isEmpty() ? QStringLiteral("Off") : current;
+            if (st.value(keyOf(group)).toString() != v) {
+                st.setValue(keyOf(group), v);
+                st.save();
+            }
+        }
+        return;
+    }
+    if (!lastGroup.isEmpty() && lastGroup != QLatin1String("DIG") && now >= settleUntilMs) {
+        st.setValue(keyOf(lastGroup), current.isEmpty() ? QStringLiteral("Off") : current);
+        st.save();
+    }
+    lastGroup = group;
+    QString wanted;
+    if (group == QLatin1String("DIG")) {
+        wanted.clear();
+    } else {
+        const QString v = st.value(keyOf(group)).toString();
+        if (v.isEmpty())
+            return;   // never kept: as it is (stored from the next tick)
+        wanted = v == QLatin1String("Off") ? QString() : v;
+    }
+    if (wanted == current)
+        return;
+    settleUntilMs = now + 1500;
+    m_aetherDspModePolicy.noteUserOverride();
+    qCInfo(lcAudio).noquote() << "ANAN common NR for" << group << ":"
+                              << (current.isEmpty() ? QStringLiteral("off") : current) << "->"
+                              << (wanted.isEmpty() ? QStringLiteral("off") : wanted);
+    if (!current.isEmpty())
+        setAetherDspMethodEnabled(current, false);
+    if (!wanted.isEmpty()) {
+        // One method at a time on the mixed audio: the receiver's own goes
+        // off as when a common one is chosen by hand.
+        setAetherDspMethodEnabled(wanted, true);
+    }
 }
 
 // Mini-pan applet: a pure view that creates no radio objects. It re-slices the

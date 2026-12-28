@@ -1274,6 +1274,7 @@ private:
     // runs on the mixed audio (NR4 / MNR / RN2 / BNR, or empty).
     [[nodiscard]] QString ananRxOwnMethod() const;
     [[nodiscard]] QString ananPostProcessingMethod() const;
+    void ananPostNrByMode();   // ANAN fork build 1183: the common NR by the mode group
     [[nodiscard]] bool ananUsesWdspNr2() const;
     qint64 m_ananRxNrGuardUntilMs{0};
     void ananBandMemTick();

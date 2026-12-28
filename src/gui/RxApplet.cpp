@@ -2337,6 +2337,7 @@ void RxApplet::refreshRxDspButtons()
     if (!show)
         return;
     const int owner = AetherSDR::anan_rxdsp::ownerOf(s->sliceId());
+    AetherSDR::anan_rxdsp::noteMode(owner, s->mode());   // build 1183: its CW memory
     // A blanker switched on elsewhere (the flag's DSP tab, a memory) is the
     // one this receiver's button means from now on.
     auto kind = AetherSDR::anan_rxdsp::nbKind(owner);

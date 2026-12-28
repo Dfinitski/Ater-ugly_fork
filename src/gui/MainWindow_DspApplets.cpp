@@ -233,6 +233,13 @@ void MainWindow::updateAetherDspModePolicy()
         });
     }
 
+    // ANAN fork build 1183: on an ANAN the common (post-processing) method
+    // goes by the selected receiver's mode group, each remembered
+    // (ananPostNrByMode) -- not the mix rule.
+    if (m_audio->nr2External()) {
+        ananPostNrByMode();
+        return;
+    }
     const bool restricted = aetherDspMixRequiresDisable(sliceStates);
     // ANAN fork build 591: the mix rule is for the post-processing method of
     // the mixed audio; NR2 / NNR / DFNR are each receiver's and stop on that

@@ -44,10 +44,36 @@ inline void setNbKind(int owner, NoiseBlankerKind kind)
     st.save();
 }
 
-// Empty: never set for this receiver.
+// ANAN fork build 1183 (operator, 28.12: "CW and the other modes share the
+// memory of the noise reduction being on -- wrong: separate, and for each
+// receiver"): whether a receiver's noise reduction is on is kept twice, for
+// its CW (CW, CWL, CWU, CWR -- where it runs NR2 only, build 1179) and for its
+// other modes; the method (of the other modes) once. Which of the two the
+// functions below mean: the mode the receiver is in, noted by noteMode() --
+// MainWindow (each push, the NR handlers) and the RX applet (its refresh) note
+// it before they read or write.
+inline bool isCwMode(const QString& mode)
+{
+    return mode == QLatin1String("CW") || mode == QLatin1String("CWL")
+        || mode == QLatin1String("CWU") || mode == QLatin1String("CWR");
+}
+
+inline bool& ownerInCw(int owner)
+{
+    static bool inCw[4] = {false, false, false, false};
+    return inCw[(owner >= 0 && owner < 4) ? owner : 0];
+}
+
+inline void noteMode(int owner, const QString& mode) { ownerInCw(owner) = isCwMode(mode); }
+
+inline const char* nrOnKey(int owner) { return ownerInCw(owner) ? "NrOnCw" : "NrOn"; }
+
+// Empty: never set for this receiver (its CW: off until set).
 inline QString nrOnRaw(int owner)
 {
-    return AppSettings::instance().value(key("NrOn", owner), QString()).toString();
+    return AppSettings::instance()
+        .value(key(nrOnKey(owner), owner),
+               ownerInCw(owner) ? QStringLiteral("False") : QString()).toString();
 }
 
 inline bool nrOn(int owner) { return nrOnRaw(owner) == QLatin1String("True"); }
@@ -72,7 +98,7 @@ inline QString nrMethod(int owner)
 inline void setNr(int owner, bool on, const QString& method)
 {
     auto& st = AppSettings::instance();
-    st.setValue(key("NrOn", owner), on ? QStringLiteral("True") : QStringLiteral("False"));
+    st.setValue(key(nrOnKey(owner), owner), on ? QStringLiteral("True") : QStringLiteral("False"));
     if (!method.isEmpty())
         st.setValue(key("NrMethod", owner), method);
     st.save();
