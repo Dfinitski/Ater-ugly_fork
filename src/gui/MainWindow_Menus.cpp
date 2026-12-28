@@ -1970,8 +1970,7 @@ void MainWindow::buildMenuBar()
         auto* drmBtn = new QCheckBox(QStringLiteral("Show DRM Button"), titleGroup);
         drmBtn->setObjectName(QStringLiteral("appearanceShowDrmButtonCheck"));
         drmBtn->setToolTip(QStringLiteral(
-            "The DRM button on the applet bar, which opens the DRM receiver applet.
-"
+            "The DRM button on the applet bar, which opens the DRM receiver applet.\n"
             "Off: the button and the applet are hidden; the applet's settings are kept."));
         drmBtn->setChecked(AppSettings::instance()
                                .value(QStringLiteral("ShowDrmButton"), QStringLiteral("False"))

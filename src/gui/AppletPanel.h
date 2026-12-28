@@ -251,6 +251,9 @@ public:
     // Show/hide the AG button and applet based on Antenna Genius presence.
     void setAgVisible(bool visible);
 
+    // ANAN fork build 1187 (public since 1193): View > Appearance > Show DRM Button.
+    void setDrmButtonShown(bool shown);
+
     // Show/hide the ShackSwitch applet based on device presence.
     void setShackSwitchVisible(bool visible);
 
@@ -461,8 +464,6 @@ private:
                                    bool available);
     void markHardwareConditional(const QString& id);
     void setWfmAvailable(bool available);
-    // ANAN fork build 1187: View > Appearance > Show DRM Button.
-    void setDrmButtonShown(bool shown);
     void persistVuMeterSettings() const;
     void showStandardMeterContextMenu(QWidget* source, const QPoint& position);
     static const int kFavoriteCount = 5;

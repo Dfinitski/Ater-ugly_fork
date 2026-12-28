@@ -19889,6 +19889,18 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/SpectrumWidget.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1193 — исправлена компиляция 1187: перевод строки в подсказке и закрытый метод (28.12.2026)
+
+Лог MSVC оператора (сборка 1192):
+- `MainWindow_Menus.cpp(1973): error C2001: newline in constant`;
+- `MainWindow_Menus.cpp(1986): error C2248: setDrmButtonShown: cannot access private member`.
+
+**Наши ошибки сборки 1187.**
+1. В подсказке галки Show DRM Button вместо `\n` в строку попал настоящий перевод строки: скрипт правки вставил его как символ. Это нарушает правило MSVC «нет переводов строки внутри строковых литералов». Исправлено на `\n`. Остальные строки, добавленные в сборках 1185–1192, проверены скриптом на непарные кавычки — других таких мест нет.
+2. `AppletPanel::setDrmButtonShown` был объявлен рядом с `setWfmAvailable`, в закрытой части класса. Перенесён в открытую, к `setAgVisible`.
+
+Файлы: `src/gui/MainWindow_Menus.cpp`, `src/gui/AppletPanel.h`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
