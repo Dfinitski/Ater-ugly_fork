@@ -47,6 +47,20 @@ QLabel* rowLabel(const QString& text)
     return l;
 }
 
+// ANAN fork build 1199 (operator, 28.12: "centre the Hear and Ref buttons
+// between the end of the label on the left and the applet's border on the
+// right"): a row label as wide as its text, so the buttons after it have the
+// same gap on both sides (the row's spacing on the left, the applet's margin,
+// also 4 px, on the right).
+QLabel* textRowLabel(const QString& text)
+{
+    auto* l = new QLabel(text);
+    ThemeManager::instance().applyStyleSheet(
+        l, "QLabel { color: {{color.text.secondary}}; font-size: 11px; }");
+    l->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
+    return l;
+}
+
 QLabel* sectionLabel(const QString& text)
 {
     auto* l = new QLabel(text);
@@ -438,7 +452,7 @@ DivApplet::DivApplet(QWidget* parent)
     {
         auto* row = new QHBoxLayout;
         row->setSpacing(4);
-        row->addWidget(rowLabel(tr("Hear:")));
+        row->addWidget(textRowLabel(tr("Hear:")));   // build 1199
         m_outRef = button(tr("Main"), true);
         m_outRef->setToolTip(tr("The reference antenna alone"));
         m_outAux = button(tr("Aux"), true);
@@ -465,7 +479,7 @@ DivApplet::DivApplet(QWidget* parent)
         // (moved from the Hear row, whose buttons take the width again).
         auto* row = new QHBoxLayout;
         row->setSpacing(4);
-        row->addWidget(rowLabel(tr("Ref:")));
+        row->addWidget(textRowLabel(tr("Ref:")));    // build 1199
         m_refAdc = new QComboBox;
         m_refAdc->addItem(tr("ADC1"));
         m_refAdc->addItem(tr("ADC2"));

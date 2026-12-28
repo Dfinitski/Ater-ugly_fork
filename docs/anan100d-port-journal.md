@@ -19964,6 +19964,16 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/ftx/FtPanel.cpp`, `src/ftx/FtPanelTx.cpp`, `src/ftx/FtPanel.h`, `src/core/ForkBuild.h`.
 
+### Сборка 1199 — апплет DIV: кнопки Hear и Ref по центру между подписью и краем (28.12.2026)
+
+Оператор: «кнопки Hear и Ref отцентруй по центру между концом надписи слева и границей апплета справа».
+
+**Было.** Подписи «Hear:» и «Ref:» занимали поле фиксированной ширины 48 px (`rowLabel`, как у Gain / Phase), поэтому слева от кнопок оставалось около 24 px пустоты, а справа — 4 px.
+
+**Стало** (`src/gui/DivApplet.cpp`). Новая функция `textRowLabel()` даёт подпись шириной по тексту, в том же стиле. Теперь кнопки Main / Aux / Mix, список ADC1 / ADC2 и Div View... отстоят на 4 px и от конца подписи (промежуток строки), и от края апплета (его поле). Строки Gain / Phase не менялись.
+
+Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
