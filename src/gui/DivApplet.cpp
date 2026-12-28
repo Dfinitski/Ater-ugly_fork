@@ -11,6 +11,8 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDoubleSpinBox>
+#include <QFont>
+#include <QFontMetrics>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -93,6 +95,13 @@ QDoubleSpinBox* spin(double lo, double hi, double step, int decimals, const QStr
 
 void setLamp(QLabel* l, const QString& bg, const QString& fg = QStringLiteral("#0b0e12"))
 {
+    // ANAN fork build 1194: the style only when its colours change -- a new
+    // style sheet each refresh (5 a second) re-polished the label and laid
+    // the panel out again.
+    const QString key = bg + fg;
+    if (l->property("divLampKey").toString() == key)
+        return;
+    l->setProperty("divLampKey", key);
     l->setStyleSheet(QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid #304050;"
                                     " border-radius: 2px; font-size: 10px; font-weight: bold; }")
                          .arg(bg, fg));
@@ -305,12 +314,32 @@ DivApplet::DivApplet(QWidget* parent)
         m_stateLamp = new QLabel(tr("OFF"));
         m_stateLamp->setAlignment(Qt::AlignCenter);
         m_stateLamp->setFixedHeight(18);
-        m_stateLamp->setMinimumWidth(64);
+        // ANAN fork build 1194 (operator, 28.12: "pressing DIV in the docked
+        // applet, the whole applet panel jerks sideways for a while"): the lamp
+        // and the state line asked for the width of their text, so each new
+        // text (5 a second: "Searching 3 / 12", "Nulling -23.4 dB") widened or
+        // narrowed the panel. The lamp is as wide as its longest word, the line
+        // takes the width it is given and cuts its text there (all of it in
+        // the tooltip).
+        {
+            QFont lf = m_stateLamp->font();
+            lf.setPixelSize(10);
+            lf.setBold(true);
+            const QFontMetrics lfm(lf);
+            int w = 64;
+            for (const QString& t : {tr("OFF"), tr("N/A"), tr("WAIT"), tr("MANUAL"), tr("ACQUIRE"),
+                                     tr("START"), tr("NULLING"), tr("NO NOISE"), tr("HELD"),
+                                     tr("ACQUIRE?"), tr("HOLDING")})
+                w = std::max(w, lfm.horizontalAdvance(t) + 12);
+            m_stateLamp->setFixedWidth(w);
+        }
         setLamp(m_stateLamp, QStringLiteral("#1a2a3a"), QStringLiteral("#8090a0"));
         row->addWidget(m_stateLamp);
         m_stateText = new QLabel;
         ThemeManager::instance().applyStyleSheet(
             m_stateText, "QLabel { color: {{color.text.secondary}}; font-size: 11px; }");
+        m_stateText->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        m_stateText->setMinimumWidth(1);
         row->addWidget(m_stateText, 1);
         vbox->addLayout(row);
     }
@@ -698,7 +727,15 @@ void DivApplet::refresh()
     }
     m_stateLamp->setText(lampText);
     setLamp(m_stateLamp, lampBg, lampFg);
-    m_stateText->setText(text);
+    // Build 1194: cut at the width the line has (the panel does not follow the text).
+    {
+        const QString shown = m_stateText->fontMetrics().elidedText(
+            text, Qt::ElideRight, std::max(1, m_stateText->width()));
+        if (m_stateText->text() != shown)
+            m_stateText->setText(shown);
+        if (m_stateText->toolTip() != text)
+            m_stateText->setToolTip(text);
+    }
 
     // The sliders show the estimator's multiplier while AUTO runs.
     if (s.autoOn && estRuns) {
