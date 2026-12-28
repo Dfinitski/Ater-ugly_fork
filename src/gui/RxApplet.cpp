@@ -626,12 +626,19 @@ void RxApplet::buildUI()
             // button — so there is no "turn WFM on" branch here.)
             emit wfmActivated(false, m_slice ? m_slice->sliceId() : -1);
             // Build 1189: FTX opens the FTX mode on this receiver (or raises
-            // its window). Another mode picked while FTX runs is put back to
-            // DIGU by MainWindow (build 387); the combo goes on showing FTX.
+            // its window).
             if (mode == QLatin1String("FTX")) {
                 if (m_slice)
                     emit ftxActivated(m_slice->sliceId());
                 refreshModeDisplay();
+                return;
+            }
+            // Build 1190 (operator, 28.12): another mode picked here while FTX
+            // has this receiver ends FTX and sets that mode (MainWindow). Other
+            // ways of setting a mode (CAT, TCI, MIDI, a memory) still do not
+            // end it (build 387).
+            if (m_slice && ftx::FtxState::instance().sliceId == m_slice->sliceId()) {
+                emit ftxExitToMode(m_slice->sliceId(), mode);
                 return;
             }
 #ifdef HAVE_RADE

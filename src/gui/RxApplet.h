@@ -186,6 +186,8 @@ signals:
     void wfmActivated(bool on, int sliceId);
     // ANAN fork build 1189: FTX picked in the mode list.
     void ftxActivated(int sliceId);
+    // Build 1190: another mode picked while FTX has the receiver.
+    void ftxExitToMode(int sliceId, const QString& mode);
 
 public:
     void setInitialStepSize(int hz);

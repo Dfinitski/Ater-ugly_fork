@@ -19840,6 +19840,20 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/RxApplet.cpp`, `src/gui/RxApplet.h`, `src/gui/MainWindow.cpp`, `src/gui/MainWindow_Ftx.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1190 — другая мода в списке апплета приёмника выключает FTX (28.12.2026)
+
+Оператор: «да, сделай эту доработку» — чтобы выбор другой моды в списке апплета приёмника сразу выключал FTX.
+
+**Сделано.**
+- **`RxApplet`.** Если FTX занимает этот приёмник (`FtxState::sliceId`) и в списке выбрана другая мода, отправляется новый сигнал `ftxExitToMode(sliceId, mode)`, а `setMode` не вызывается.
+- **`MainWindow.cpp`.** Обработчик (QueuedConnection):
+  1. `deactivateFtx(true)` — частота, фильтр и ширина панорамы возвращаются к тем, что были до FTX;
+  2. выбранная мода (`setMode`); для FDV — `activateRADE`;
+  3. `refreshModeDisplay()`.
+- Остальные пути смены моды (CAT, TCI, MIDI, память) FTX по-прежнему не выключают: их возвращает в DIGU сборка 387.
+
+Файлы: `src/gui/RxApplet.cpp`, `src/gui/RxApplet.h`, `src/gui/MainWindow.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

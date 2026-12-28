@@ -2806,6 +2806,24 @@ MainWindow::MainWindow(QWidget* parent)
     // ANAN fork build 1189: FTX picked in the receiver applet's mode list.
     connect(m_appletPanel->rxApplet(), &RxApplet::ftxActivated, this,
             [this](int sliceId) { activateFtx(sliceId); }, Qt::QueuedConnection);
+    // Build 1190: another mode picked in that list while FTX has the receiver
+    // ends FTX (frequency, filter and pan width as before it), then sets it.
+    connect(m_appletPanel->rxApplet(), &RxApplet::ftxExitToMode, this,
+            [this](int sliceId, const QString& mode) {
+        if (m_ftxSliceId != sliceId)
+            return;
+        deactivateFtx(true);
+#ifdef HAVE_RADE
+        if (mode == QLatin1String("FDV")) {
+            activateRADE(sliceId);
+            return;
+        }
+#endif
+        if (SliceModel* s = m_radioModel.slice(sliceId); s && s->mode() != mode)
+            s->setMode(mode);
+        if (m_appletPanel && m_appletPanel->rxApplet())
+            m_appletPanel->rxApplet()->refreshModeDisplay();
+    }, Qt::QueuedConnection);
 
 #ifdef HAVE_RADE
     connect(m_appletPanel->rxApplet(), &RxApplet::radeActivated,
