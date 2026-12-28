@@ -14,6 +14,7 @@
 #include <QDoubleSpinBox>
 #include <QFont>
 #include <QFontMetrics>
+#include <QMouseEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,6 +28,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <numbers>
 
 namespace AetherSDR {
@@ -123,8 +125,24 @@ class DivPolarPlot : public QWidget {
 public:
     explicit DivPolarPlot(QWidget* parent = nullptr) : QWidget(parent)
     {
-        setMinimumSize(150, 150);
+        setMinimumSize(300, 300);   // build 1197: twice the ring (was 150)
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    }
+    // ANAN fork build 1197 (operator, 28.12: "in manual mode it would be handy
+    // to set the phase and the amplitude by a point on the circle"): with AUTO
+    // off, a press or a drag of the left button puts the manual multiplier
+    // there -- its distance from the centre is the gain, its angle the phase.
+    // The scale is held while dragging (it follows the points otherwise).
+    std::function<void(double re, double im)> onManual;
+    void setEditable(bool on)
+    {
+        m_editable = on;
+        if (!on)
+            m_dragging = false;
+        setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+        setToolTip(on ? QStringLiteral("Click or drag: the manual gain (distance from the centre;\n"
+                                       "the dashed ring is 0 dB) and phase (angle)")
+                      : QString());
     }
     void push(double re, double im, bool live)
     {
@@ -142,6 +160,45 @@ public:
     }
 
 protected:
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (!m_editable || e->button() != Qt::LeftButton) {
+            QWidget::mousePressEvent(e);
+            return;
+        }
+        m_dragging = true;
+        m_dragScale = m_lastScale;
+        pick(e->position());
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (m_dragging && (e->buttons() & Qt::LeftButton))
+            pick(e->position());
+        else
+            QWidget::mouseMoveEvent(e);
+    }
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        if (m_dragging && e->button() == Qt::LeftButton) {
+            m_dragging = false;
+            update();
+        } else {
+            QWidget::mouseReleaseEvent(e);
+        }
+    }
+    void pick(const QPointF& pos)
+    {
+        if (m_dragScale <= 0.0)
+            return;
+        const QPointF c(width() / 2.0, height() / 2.0);
+        const double re = (pos.x() - c.x()) / m_dragScale;
+        const double im = (c.y() - pos.y()) / m_dragScale;
+        m_manRe = re;
+        m_manIm = im;
+        update();
+        if (onManual)
+            onManual(re, im);
+    }
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
@@ -153,7 +210,9 @@ protected:
         for (const auto& pt : m_points)
             maxMag = std::max(maxMag, std::hypot(pt.first, pt.second) * 1.1);
         maxMag = std::max(maxMag, std::hypot(m_manRe, m_manIm) * 1.1);
-        const double scale = side / 2.0 / maxMag;
+        // Build 1197: the scale held while the manual point is dragged.
+        const double scale = m_dragging && m_dragScale > 0.0 ? m_dragScale : side / 2.0 / maxMag;
+        m_lastScale = scale;
         const auto at = [&](double re, double im) { return QPointF(c.x() + re * scale, c.y() - im * scale); };
         p.setPen(QPen(QColor(0x30, 0x40, 0x50), 1));
         p.drawLine(QPointF(c.x() - side / 2, c.y()), QPointF(c.x() + side / 2, c.y()));
@@ -192,6 +251,10 @@ private:
     std::deque<std::pair<double, double>> m_points;
     double m_manRe = -1.0, m_manIm = 0.0;
     bool m_live = false;
+    bool m_editable = false;      // build 1197
+    bool m_dragging = false;
+    double m_dragScale = 0.0;
+    double m_lastScale = 0.0;
 };
 
 // ── The history of the null ─────────────────────────────────────────────────
@@ -390,16 +453,34 @@ DivApplet::DivApplet(QWidget* parent)
         row->addWidget(m_outRef, 1);
         row->addWidget(m_outAux, 1);
         row->addWidget(m_outMix, 1);
+        vbox->addLayout(row);
+        connect(group, &QButtonGroup::idClicked, this, [this](int) {
+            if (!m_loading)
+                pushSettings();
+        });
+    }
+    {
+        // ANAN fork build 1197 (operator, 28.12): the reference ADC here (it was
+        // in the Div View window), "ADC1" / "ADC2", beside the window's button
+        // (moved from the Hear row, whose buttons take the width again).
+        auto* row = new QHBoxLayout;
+        row->setSpacing(4);
+        row->addWidget(rowLabel(tr("Ref:")));
+        m_refAdc = new QComboBox;
+        m_refAdc->addItem(tr("ADC1"));
+        m_refAdc->addItem(tr("ADC2"));
+        applyComboStyle(m_refAdc);
+        m_refAdc->setToolTip(tr("The reference antenna -- the one kept as it is; the other one's gain\n"
+                                "and phase are set against it. ADC1: RX1's antennas; ADC2: the RX2 input.\n"
+                                "The best auxiliary antenna hears the local noise at least as strongly as\n"
+                                "the main one, distant stations weakly"));
+        row->addWidget(m_refAdc, 1);
         // Build 1195: the Diversity window (as PS's Amp View...).
         m_viewBtn = button(tr("Div View..."), false);
         m_viewBtn->setToolTip(tr("The Diversity window: the estimator's settings, the multiplier on a\n"
                                  "polar plot, the history of the null and every reading"));
         row->addWidget(m_viewBtn, 1);
         vbox->addLayout(row);
-        connect(group, &QButtonGroup::idClicked, this, [this](int) {
-            if (!m_loading)
-                pushSettings();
-        });
     }
     m_reason = new QLabel;
     m_reason->setWordWrap(true);
@@ -414,21 +495,7 @@ DivApplet::DivApplet(QWidget* parent)
         auto* lv = new QVBoxLayout(m_large);
         lv->setContentsMargins(0, 4, 0, 0);
         lv->setSpacing(3);
-        lv->addWidget(sectionLabel(tr("Estimator")));
-        {
-            auto* row = new QHBoxLayout;
-            row->setSpacing(4);
-            row->addWidget(rowLabel(tr("Ref:")));
-            m_refAdc = new QComboBox;
-            m_refAdc->addItem(tr("ADC1 (RX1 antennas)"));
-            m_refAdc->addItem(tr("ADC2 (RX2 input)"));
-            applyComboStyle(m_refAdc);
-            m_refAdc->setToolTip(tr("The reference antenna -- the one kept as it is; the other one's gain\n"
-                                    "and phase are set against it. The best auxiliary antenna hears the\n"
-                                    "local noise at least as strongly as the main one, distant stations weakly"));
-            row->addWidget(m_refAdc, 1);
-            lv->addLayout(row);
-        }
+        lv->addWidget(sectionLabel(tr("Estimator")));   // (build 1197: Ref in the applet)
         {
             auto* row = new QHBoxLayout;
             row->setSpacing(4);
@@ -515,6 +582,24 @@ DivApplet::DivApplet(QWidget* parent)
         vl->addWidget(m_large, 1);
     }
     m_view->setMinimumWidth(440);
+    // Build 1197: a point put on the circle sets the manual gain and phase
+    // (the sliders, so the applet shows them and they are saved as before).
+    m_polar->onManual = [this](double re, double im) {
+        if (m_autoBtn->isChecked() || !m_divBtn->isChecked())
+            return;
+        const double mag = std::hypot(re, im);
+        const double gdb = mag > 0.0 ? 20.0 * std::log10(mag) : -40.0;
+        const int g = static_cast<int>(std::lround(std::clamp(gdb, -40.0, 20.0) * 2.0));
+        const int ph = static_cast<int>(std::lround(std::atan2(im, re) * 180.0 / std::numbers::pi));
+        m_loading = true;
+        {
+            const QSignalBlocker b1(m_gain), b2(m_phase);
+            m_gain->setValue(g);
+            m_phase->setValue(std::clamp(ph, -180, 180));
+        }
+        m_loading = false;
+        pushSettings();
+    };
     connect(m_viewBtn, &QPushButton::clicked, this, [this] {
         m_view->show();
         m_view->raise();
@@ -649,6 +734,8 @@ void DivApplet::updateEnables()
     m_combineBtn->setEnabled(on && autoOn);
     m_copyBtn->setEnabled(on && autoOn);
     m_restartBtn->setEnabled(on && autoOn);
+    if (m_polar)
+        m_polar->setEditable(on && !autoOn);   // build 1197
 }
 
 void DivApplet::refresh()

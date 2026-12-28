@@ -13,10 +13,13 @@
 // two with the change of the passband's power, the gain and phase, and which
 // stream is heard. Build 1195 (operator, 28.12: "as the PS applet -- the
 // applet as it is, a button opening a Diversity window, as Amp View"): the
-// button "Div View..." opens the window with the reference ADC, Hold,
+// button "Div View..." opens the window with Hold,
 // Combine, Copy to Manual, Restart, the estimator's settings, the multiplier
 // on a polar plot, the history of the null, and every reading (until 1194
 // shown in the popped-out applet). Popped out, the applet is as docked.
+// Build 1197: the reference ADC in the applet (ADC1 / ADC2, beside Div View);
+// the polar plot twice as large, and with AUTO off a point put on it sets the
+// manual gain and phase.
 
 #include <QWidget>
 
