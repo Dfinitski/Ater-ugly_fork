@@ -86,6 +86,7 @@
 #include <QStringList>
 #include <QUrl>
 #include "core/AppSettings.h"
+#include "core/FineWheel.h"   // build 1181
 #include "core/DisplayPresence.h"
 #include "core/KiwiSdrProtocol.h"
 #include "InteractionSettings.h"
@@ -14642,7 +14643,12 @@ void SpectrumWidget::wheelEvent(QWheelEvent* ev)
         // Some desktops (KDE Plasma, Cinnamon) send inflated deltas
         // (e.g. 960 per notch) or multiple rapid events per physical notch.
         // Clamp to ±1 per event AND debounce within 80ms window. (#504, #556)
-        m_angleAccum += ev->angleDelta().y();
+        // ANAN fork build 1181: Shift+wheel arrives as a horizontal delta on
+        // some mice / drivers -- taken as the wheel for the fine step.
+        int angleY = ev->angleDelta().y();
+        if (angleY == 0 && (ev->modifiers() & Qt::ShiftModifier))
+            angleY = ev->angleDelta().x();
+        m_angleAccum += angleY;
         steps = m_angleAccum / 120;
         m_angleAccum -= steps * 120;
         steps = qBound(-1, steps, 1);
@@ -14657,10 +14663,14 @@ void SpectrumWidget::wheelEvent(QWheelEvent* ev)
     }
     if (steps == 0) { ev->ignore(); return; }
 
+    // ANAN fork build 1181: the fine step (a tenth) while the modifier
+    // chosen in the Keyboard Shortcuts window is held (FineWheel.h).
+    const bool fineWheel = fineWheelHeld(ev->modifiers());
+
     // Ctrl+wheel → zoom bandwidth anchored on the frequency under the cursor.
     // Mirrors the pinch-to-zoom gesture and the Ctrl-drag convention used on
     // the dBm scale strip (PR #2717) and waterfall time scale (PR #2783).
-    if (ev->modifiers() & Qt::ControlModifier) {
+    if (!fineWheel && (ev->modifiers() & Qt::ControlModifier)) {
         // ANAN-100D port: Ctrl+wheel zoom removed (operator request); the
         // receiver bandwidth is set with the [-] / [+] rate buttons.
         ev->accept();
@@ -14725,8 +14735,9 @@ void SpectrumWidget::wheelEvent(QWheelEvent* ev)
     // This ensures every scroll moves by exactly m_stepHz rather than snapping
     // the destination, which would cause an alignment artifact on the first
     // scroll (e.g. step=500 Hz at .100 MHz → effective 400 Hz jump).
-    const double baseMhz = snapToStep(vfoMhz, m_stepHz);
-    const double newMhz  = baseMhz + steps * m_stepHz / 1e6;
+    const int wheelStepHz = fineWheel ? fineWheelStepHz(m_stepHz) : m_stepHz;   // build 1181
+    const double baseMhz = snapToStep(vfoMhz, wheelStepHz);
+    const double newMhz  = baseMhz + steps * wheelStepHz / 1e6;
     emit incrementalTuneRequested(newMhz);
     ev->accept();
 }

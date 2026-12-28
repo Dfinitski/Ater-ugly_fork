@@ -38,6 +38,7 @@
 #include "Theme.h"
 #include "ButtonStyles.h"
 #include "core/AppSettings.h"
+#include "core/FineWheel.h"   // build 1181
 #include "InteractionSettings.h"
 
 #include <QDateTime>
@@ -794,7 +795,12 @@ void VfoWidget::wheelEvent(QWheelEvent* ev)
         steps = qBound(-1, steps, 1);
     } else {
         // Standard mouse wheel: angleDelta in 1/8° units, one notch = 120.
-        m_angleAccum += ev->angleDelta().y();
+        // ANAN fork build 1181: Shift+wheel as a horizontal delta (some
+        // mice / drivers) -- the wheel of the fine step.
+        int angleY = ev->angleDelta().y();
+        if (angleY == 0 && (ev->modifiers() & Qt::ShiftModifier))
+            angleY = ev->angleDelta().x();
+        m_angleAccum += angleY;
         steps = m_angleAccum / 120;
         m_angleAccum -= steps * 120;
         steps = qBound(-1, steps, 1);
@@ -820,7 +826,10 @@ void VfoWidget::wheelEvent(QWheelEvent* ev)
             if (newHz > 0)
                 emit digitTuneRequested(static_cast<double>(newHz) / 1e6);
         } else {
-            double newMhz = m_slice->frequency() + steps * stepHz / 1e6;
+            // Build 1181: a tenth of the step while the fine-wheel modifier
+            // (Keyboard Shortcuts window) is held; the digits as before.
+            const int wheelStepHz = fineWheelHeld(ev->modifiers()) ? fineWheelStepHz(stepHz) : stepHz;
+            double newMhz = m_slice->frequency() + steps * wheelStepHz / 1e6;
             emit stepTuneRequested(newMhz);
         }
     }

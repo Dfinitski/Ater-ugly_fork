@@ -175,6 +175,32 @@ void ShortcutDialog::buildUI()
     });
     bottomRow->addWidget(resetAllBtn);
 
+    // ANAN fork build 1181 (operator, 27.12): the mouse wheel's tuning step
+    // ten times smaller while this modifier is held (panadapter, VFO flag).
+    bottomRow->addSpacing(16);
+    auto* fineLbl = new QLabel(QStringLiteral("Fine wheel step (1/10):"));
+    bottomRow->addWidget(fineLbl);
+    auto* fineCombo = new QComboBox;
+    fineCombo->setObjectName(QStringLiteral("shortcutFineWheelCombo"));
+    fineCombo->addItem(QStringLiteral("Ctrl"), QStringLiteral("Ctrl"));
+    fineCombo->addItem(QStringLiteral("Shift"), QStringLiteral("Shift"));
+    fineCombo->addItem(QStringLiteral("Off"), QStringLiteral("Off"));
+    fineCombo->setToolTip(QStringLiteral(
+        "While this key is held, a notch of the mouse wheel tunes by a tenth of the step\n"
+        "(1 Hz at least): over the panadapter / waterfall and over the VFO flag's frequency\n"
+        "when it tunes by the step. Off: no fine step."));
+    {
+        const int i = fineCombo->findData(
+            AppSettings::instance().value(QStringLiteral("FineWheelModifier"), QStringLiteral("Ctrl")).toString());
+        fineCombo->setCurrentIndex(i >= 0 ? i : 0);
+    }
+    connect(fineCombo, &QComboBox::currentIndexChanged, this, [fineCombo](int) {
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("FineWheelModifier"), fineCombo->currentData().toString());
+        st.save();
+    });
+    bottomRow->addWidget(fineCombo);
+
     bottomRow->addStretch();
 
     auto* closeBtn = new QPushButton("Close");
