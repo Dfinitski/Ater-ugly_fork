@@ -396,6 +396,14 @@ void RxApplet::buildUI()
             connect(m_rxNrBtn, &QWidget::customContextMenuRequested, this, [this](const QPoint&) {
                 if (!m_slice)
                     return;
+                // ANAN fork build 1179 (operator, 27.12): in CW only NR2 -- no
+                // choice there (the one made is kept for the other modes).
+                if (SliceModel* s = rxDspSlice()) {
+                    const QString md = s->mode();
+                    if (md == QLatin1String("CW") || md == QLatin1String("CWL")
+                        || md == QLatin1String("CWU") || md == QLatin1String("CWR"))
+                        return;
+                }
                 const QString cur = AetherSDR::anan_rxdsp::nrMethod(
                     AetherSDR::anan_rxdsp::ownerOf(m_slice->sliceId()));
                 // ANAN fork build 591 (operator, 21.11): the methods that run
@@ -2352,7 +2360,12 @@ void RxApplet::refreshRxDspButtons()
     show1(m_rxNbBtn, kind == AetherSDR::NoiseBlankerKind::Advanced ? QStringLiteral("NB2")
                                                                    : QStringLiteral("NB"),
           s->nbOn());
-    show1(m_rxNrBtn, AetherSDR::anan_rxdsp::nrMethod(owner), AetherSDR::anan_rxdsp::nrOn(owner));
+    // Build 1179: in CW the receiver runs NR2 whatever its choice.
+    const QString md = s->mode();
+    const bool cw = md == QLatin1String("CW") || md == QLatin1String("CWL")
+        || md == QLatin1String("CWU") || md == QLatin1String("CWR");
+    show1(m_rxNrBtn, cw ? QStringLiteral("NR2") : AetherSDR::anan_rxdsp::nrMethod(owner),
+          AetherSDR::anan_rxdsp::nrOn(owner));
 }
 
 void RxApplet::applySubReceiverLock()
@@ -3016,6 +3029,7 @@ void RxApplet::connectSlice(SliceModel* s)
         refreshModeDisplay();   // build 340
         updateModeSettings(mode);
         syncAgcSliderFromSlice();
+        refreshRxDspButtons();   // ANAN fork build 1179: NR2 only in CW
     });
 
     // Initialize filter/step arrays for the current mode

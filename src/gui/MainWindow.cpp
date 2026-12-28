@@ -11815,6 +11815,31 @@ bool MainWindow::ananUsesWdspNr2() const
         && m_radioModel.isAnanRadio();
 }
 
+// ANAN fork build 1179 (operator, 27.12: "in CW / CWL leave only NR2 on the
+// noise reduction button, no choice; in every other mode, digital ones too,
+// all three"): a receiver in CW runs NR2 whatever method it has chosen (the
+// choice is kept for its other modes).
+static bool ananNrCwMode(const QString& mode)
+{
+    return mode == QLatin1String("CW") || mode == QLatin1String("CWL")
+        || mode == QLatin1String("CWU") || mode == QLatin1String("CWR");
+}
+
+static bool ananNrOwnerInCw(RadioModel& radio, int owner)
+{
+    for (const SliceModel* s : radio.slices())
+        if (s && s->sliceId() == owner)
+            return ananNrCwMode(s->mode());
+    return false;
+}
+
+// The method the receiver runs (on or not): NR2 in CW, else its choice.
+static QString ananNrEffectiveMethod(RadioModel& radio, int owner)
+{
+    return ananNrOwnerInCw(radio, owner) ? QStringLiteral("NR2")
+                                         : AetherSDR::anan_rxdsp::nrMethod(owner);
+}
+
 void MainWindow::ananEmnrPushAll()
 {
     // ANAN fork build 587 (operator, 21.11: "users say NR2 works badly, the
@@ -11850,16 +11875,13 @@ void MainWindow::ananEmnrPushAll()
         if (!s || s->sliceId() < 0 || s->sliceId() > 3)
             continue;   // main receivers only (the subs are their clones)
         const int owner = s->sliceId();
-        // NNR / DFNR (speech models): not in CW or a digital mode of this
-        // receiver (AetherDspModePolicy); the choice is kept. ANAN fork build
-        // 1178 (operator, 27.12: "in CW even NR2 does nothing"): build 1117
-        // turned NR2 off there too -- WDSP's EMNR, as Thetis, which runs it
-        // in every mode. NR2 in every mode again.
-        const QString chosen = AetherSDR::anan_rxdsp::nrOn(owner)
-            ? AetherSDR::anan_rxdsp::nrMethod(owner) : QString();
-        const QString method = (chosen == QLatin1String("NR2")
-                                || !aetherDspModeRequiresDisable(s->mode()))
-            ? chosen : QString();
+        // Build 1178: NR2 in every mode (build 1117 had turned it off in CW
+        // and the digital modes). Build 1179 (operator, 27.12): in CW only
+        // NR2 -- whatever the choice -- and in every other mode, the digital
+        // ones too, the method chosen (NNR / DFNR as well).
+        const QString method = AetherSDR::anan_rxdsp::nrOn(owner)
+            ? (ananNrCwMode(s->mode()) ? QStringLiteral("NR2") : AetherSDR::anan_rxdsp::nrMethod(owner))
+            : QString();
         {
             QVariantMap rxNr = rxNrCommon;
             rxNr.insert(QStringLiteral("slice"), owner);
@@ -11937,7 +11959,10 @@ void MainWindow::ananCycleReceiverNr()
 #endif
     const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
     const int idx = methods.indexOf(AetherSDR::anan_rxdsp::nrMethod(owner));
-    if (!on)
+    if (ananNrOwnerInCw(m_radioModel, owner))
+        // Build 1179: in CW only NR2 -- on / off, the choice kept.
+        AetherSDR::anan_rxdsp::setNr(owner, !on, AetherSDR::anan_rxdsp::nrMethod(owner));
+    else if (!on)
         AetherSDR::anan_rxdsp::setNr(owner, true, methods.first());
     else if (idx < 0 || idx + 1 >= methods.size())
         AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
@@ -12027,8 +12052,9 @@ void MainWindow::ananRxNrApply()
         ananEmnrPushAll();
         return;
     }
+    // Build 1179: what the receiver runs -- NR2 in CW (the choice kept).
     const QString wanted = AetherSDR::anan_rxdsp::nrOn(owner)
-        ? AetherSDR::anan_rxdsp::nrMethod(owner) : QString();
+        ? ananNrEffectiveMethod(m_radioModel, owner) : QString();
     // Build 587/588: on an ANAN the NR2 runs in each receiver
     // (ananEmnrPushAll); the engine's NR2 is only its switch (build 588).
     ananEmnrPushAll();
@@ -12075,9 +12101,35 @@ void MainWindow::ananRxNrSyncFromEngine()
     // Build 587: a receiver whose DSP was made anew gets its NR2 again.
     ananEmnrPushAll();
     const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
-    if (on == !current.isEmpty() && (!on || current == AetherSDR::anan_rxdsp::nrMethod(owner)))
+    // Build 1179: the engine's switch shows what the receiver runs (NR2 in
+    // CW), not its choice. When the receiver has just gone into or out of
+    // CW, or is in CW with another method shown, the switch is moved to it
+    // (ananRxNrApply) and the choice kept; otherwise, as before, the choice
+    // follows a switch moved elsewhere.
+    static int lastCw[4] = {-1, -1, -1, -1};
+    const int cwNow = ananNrOwnerInCw(m_radioModel, owner) ? 1 : 0;
+    const bool cwEdge = lastCw[owner] >= 0 && lastCw[owner] != cwNow;
+    lastCw[owner] = cwNow;
+    const QString effective = ananNrEffectiveMethod(m_radioModel, owner);
+    if (on == !current.isEmpty() && (!on || current == effective))
         return;
-    AetherSDR::anan_rxdsp::setNr(owner, !current.isEmpty(), current);
+    if (on && (cwEdge || cwNow) && !current.isEmpty()) {
+        ananRxNrApply();
+        if (m_appletPanel && m_appletPanel->rxApplet())
+            m_appletPanel->rxApplet()->refreshRxDspButtons();
+        return;
+    }
+    if (cwNow && current == QLatin1String("NR2")) {
+        // In CW the switch can only be NR2: on / off, the choice kept.
+        AetherSDR::anan_rxdsp::setNr(owner, true, AetherSDR::anan_rxdsp::nrMethod(owner));
+    } else if (cwNow && !current.isEmpty()) {
+        ananRxNrApply();
+        return;
+    } else if (cwNow) {
+        AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
+    } else {
+        AetherSDR::anan_rxdsp::setNr(owner, !current.isEmpty(), current);
+    }
     if (m_appletPanel && m_appletPanel->rxApplet())
         m_appletPanel->rxApplet()->refreshRxDspButtons();
 }
