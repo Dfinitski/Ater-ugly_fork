@@ -19808,6 +19808,22 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/DivApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1187 — View > Appearance: галка «Show DRM Button», по умолчанию выключена (28.12.2026)
+
+Оператор: «сделай в Appearance галку Show DRM button, по умолчанию отключена; при включении показывает кнопку на панели апплетов».
+
+**Сделано.**
+- **Appearance, группа Title Bar**, после Show SWL Button: галка **Show DRM Button** (`appearanceShowDrmButtonCheck`). Состояние хранится в AppSettings `ShowDrmButton` (True/False), по умолчанию False.
+- **`AppletPanel::setDrmButtonShown(bool)`** сделан по образцу `setWfmAvailable`:
+  - при выключении кнопка DRM уходит с панели (`hardwareAvailable = false`), а плитка апплета не показывается (`setPresentationAvailable(false)`);
+  - состав рабочего пространства и `Applet_DRM` не меняются, поэтому при включении апплет возвращается в прежнем виде;
+  - при первом включении кнопка, если её нет в списке, добавляется в конец, но только если оператор не скрыл её сам.
+- **При запуске** состояние читается в конструкторе `AppletPanel` сразу после `setWfmAvailable`. Галка в диалоге применяется сразу.
+
+У тех, у кого кнопка DRM уже была на панели, после обновления она скрыта, пока не включить галку.
+
+Файлы: `src/gui/AppletPanel.cpp`, `src/gui/AppletPanel.h`, `src/gui/MainWindow_Menus.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

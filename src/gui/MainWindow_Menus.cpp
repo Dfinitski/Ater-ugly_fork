@@ -1966,6 +1966,25 @@ void MainWindow::buildMenuBar()
             if (m_appletPanel && m_appletPanel->bandApplet())
                 m_appletPanel->bandApplet()->setSwlButtonShown(on);
         });
+        // Build 1187 (operator, 28.12): the DRM button on the applet bar.
+        auto* drmBtn = new QCheckBox(QStringLiteral("Show DRM Button"), titleGroup);
+        drmBtn->setObjectName(QStringLiteral("appearanceShowDrmButtonCheck"));
+        drmBtn->setToolTip(QStringLiteral(
+            "The DRM button on the applet bar, which opens the DRM receiver applet.
+"
+            "Off: the button and the applet are hidden; the applet's settings are kept."));
+        drmBtn->setChecked(AppSettings::instance()
+                               .value(QStringLiteral("ShowDrmButton"), QStringLiteral("False"))
+                               .toString() == QLatin1String("True"));
+        titleLay->addWidget(drmBtn);
+        connect(drmBtn, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowDrmButton"),
+                        on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel)
+                m_appletPanel->setDrmButtonShown(on);
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched

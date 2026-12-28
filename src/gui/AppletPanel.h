@@ -461,6 +461,8 @@ private:
                                    bool available);
     void markHardwareConditional(const QString& id);
     void setWfmAvailable(bool available);
+    // ANAN fork build 1187: View > Appearance > Show DRM Button.
+    void setDrmButtonShown(bool shown);
     void persistVuMeterSettings() const;
     void showStandardMeterContextMenu(QWidget* source, const QPoint& position);
     static const int kFavoriteCount = 5;

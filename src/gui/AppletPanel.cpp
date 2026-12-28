@@ -1417,6 +1417,11 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // saved (or default) favorites layout to populate both strips.
     loadButtonLayout();
     setWfmAvailable(m_wfmApplet->isAvailable());
+    // ANAN fork build 1187: the DRM button only with View > Appearance >
+    // Show DRM Button (AppSettings ShowDrmButton, default off).
+    setDrmButtonShown(AppSettings::instance()
+                          .value(QStringLiteral("ShowDrmButton"), QStringLiteral("False"))
+                          .toString() == QLatin1String("True"));
     applyBarLayout();
 
     // Restore drawer open/closed state (default closed).  Signals blocked
@@ -2510,6 +2515,27 @@ void AppletPanel::setWfmAvailable(bool available)
     if (ContainerWidget* container = m_containerMgr->container(QStringLiteral("WFM"))) {
         container->setPresentationAvailable(available);
     }
+    applyBarLayout();
+}
+
+void AppletPanel::setDrmButtonShown(bool shown)
+{
+    // ANAN fork build 1187: as setWfmAvailable -- the button leaves the bar and
+    // the tile is not presented, while the workspace and Applet_DRM are kept,
+    // so switching it back on restores the DRM applet as it was.
+    for (BarButton& button : m_barButtons) {
+        if (button.id != QLatin1String("DRM"))
+            continue;
+        button.hardwareAvailable = shown;
+        if (shown && !m_buttonOrder.contains(button.id)
+            && !m_hiddenButtons.contains(button.id)) {
+            m_buttonOrder.append(button.id);
+            saveButtonLayout();
+        }
+        break;
+    }
+    if (ContainerWidget* container = m_containerMgr->container(QStringLiteral("DRM")))
+        container->setPresentationAvailable(shown);
     applyBarLayout();
 }
 
