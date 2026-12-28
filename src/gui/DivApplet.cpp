@@ -3,6 +3,7 @@
 
 #include "ComboStyle.h"
 #include "GuardedSlider.h"
+#include "PersistentDialog.h"   // build 1195
 #include "Theme.h"
 #include "core/ThemeManager.h"
 #include "core/backends/anan/AnanDiversity.h"
@@ -389,6 +390,11 @@ DivApplet::DivApplet(QWidget* parent)
         row->addWidget(m_outRef, 1);
         row->addWidget(m_outAux, 1);
         row->addWidget(m_outMix, 1);
+        // Build 1195: the Diversity window (as PS's Amp View...).
+        m_viewBtn = button(tr("Div View..."), false);
+        m_viewBtn->setToolTip(tr("The Diversity window: the estimator's settings, the multiplier on a\n"
+                                 "polar plot, the history of the null and every reading"));
+        row->addWidget(m_viewBtn, 1);
         vbox->addLayout(row);
         connect(group, &QButtonGroup::idClicked, this, [this](int) {
             if (!m_loading)
@@ -500,8 +506,21 @@ DivApplet::DivApplet(QWidget* parent)
         m_infoGrid->setColumnStretch(3, 1);
         lv->addLayout(m_infoGrid);
     }
-    m_large->setVisible(false);
-    vbox->addWidget(m_large, 1);
+    // Build 1195: the page in its own window, opened by "Div View..." (kept
+    // when closed -- the page's controls are the applet's).
+    m_view = new PersistentDialog(tr("Diversity - Div View"), QStringLiteral("DivViewGeometry"), this);
+    {
+        auto* vl = new QVBoxLayout(m_view->bodyWidget());
+        vl->setContentsMargins(0, 0, 0, 0);
+        vl->addWidget(m_large, 1);
+    }
+    m_view->setMinimumWidth(440);
+    connect(m_viewBtn, &QPushButton::clicked, this, [this] {
+        m_view->show();
+        m_view->raise();
+        m_view->activateWindow();
+        refresh();
+    });
 
     // ── Wiring ──────────────────────────────────────────────────────────
     const auto changed = [this] {
@@ -560,9 +579,9 @@ DivApplet::DivApplet(QWidget* parent)
 
 void DivApplet::setFloating(bool on)
 {
+    // Build 1195: the page is in the Div View window now; popped out, the
+    // applet stays as docked.
     m_floating = on;
-    m_large->setVisible(on);
-    refresh();
 }
 
 void DivApplet::loadControls()
@@ -751,7 +770,9 @@ void DivApplet::refresh()
     m_gainValue->setText(db1(m_gain->value() / 2.0));
     m_phaseValue->setText(QString::number(m_phase->value()) + QStringLiteral("°"));
 
-    if (!m_floating || st.seq == m_lastSeq)
+    // Build 1195: the graphs follow always (the history is there when the
+    // window opens), the readings while the Div View window is shown.
+    if (st.seq == m_lastSeq)
         return;
     m_lastSeq = st.seq;
 
@@ -764,6 +785,8 @@ void DivApplet::refresh()
         m_history->push(estRuns ? in[4] : 0.0, estRuns ? -std::abs(in[2]) : 0.0, estRuns ? in[1] : 0.0);
     }
 
+    if (!m_view || !m_view->isVisible())
+        return;
     // Readings
     static const char* kStates[] = {"off", "acquiring", "nulling", "low coherence", "held", "unacquired", "obscured"};
     const auto setI = [this](int i, const QString& t) { m_info[i]->setText(t); };

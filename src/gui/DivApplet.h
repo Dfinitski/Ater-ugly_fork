@@ -11,9 +11,12 @@
 //
 // Docked: DIV / AUTO, the estimator's mode and Acquire, its state in a word or
 // two with the change of the passband's power, the gain and phase, and which
-// stream is heard. Popped out (floating) as well: the reference ADC, Hold,
+// stream is heard. Build 1195 (operator, 28.12: "as the PS applet -- the
+// applet as it is, a button opening a Diversity window, as Amp View"): the
+// button "Div View..." opens the window with the reference ADC, Hold,
 // Combine, Copy to Manual, Restart, the estimator's settings, the multiplier
-// on a polar plot, the history of the null, and every reading.
+// on a polar plot, the history of the null, and every reading (until 1194
+// shown in the popped-out applet). Popped out, the applet is as docked.
 
 #include <QWidget>
 
@@ -32,6 +35,7 @@ namespace AetherSDR {
 
 class DivPolarPlot;
 class DivHistoryPlot;
+class PersistentDialog;
 
 class DivApplet : public QWidget {
     Q_OBJECT
@@ -39,7 +43,8 @@ class DivApplet : public QWidget {
 public:
     explicit DivApplet(QWidget* parent = nullptr);
 
-    // Popped out (floating / canvas): the full page. Docked: the compact one.
+    // Build 1195: popped out or docked, the same compact page (the rest is in
+    // the Div View window); kept for AppletPanel's dock-mode signal.
     void setFloating(bool on);
 
 private:
@@ -68,8 +73,10 @@ private:
     QPushButton* m_outAux = nullptr;
     QPushButton* m_outMix = nullptr;
     QLabel* m_reason = nullptr;
+    QPushButton* m_viewBtn = nullptr;      // build 1195: "Div View..."
+    PersistentDialog* m_view = nullptr;    // build 1195: the window (kept, hidden on close)
 
-    // Popped-out page
+    // The Div View window's page (build 1195; until 1194 the popped-out page)
     QWidget* m_large = nullptr;
     QComboBox* m_refAdc = nullptr;
     QPushButton* m_holdBtn = nullptr;
