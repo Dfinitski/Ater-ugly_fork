@@ -601,7 +601,7 @@ void SpectrumOverlayMenu::buildBandPanel()
         {6, 7, 8},      // 17, 15, 12
         {9, 10, -1},    // 10, 6
         {11, 12, -1},   // WWV, GEN
-        {13, 14, 15},   // 2200, 630, XVTR
+        {-1, -1, 15},   // XVTR (build 1188: the 2200 / 630 buttons taken off)
     };
 
     for (int row = 0; row < 6; ++row) {
@@ -4245,10 +4245,12 @@ void SpectrumOverlayMenu::setXvtrBands(const QVector<XvtrBand>& bands)
     if (!radioDeclaredBandSet)
         row += addSwlBandButtons(grid, row);
 
-    // Utility buttons: WWV, GEN, 2200, 630, XVTR config
+    // Utility buttons: WWV, GEN, XVTR config. ANAN fork build 1188
+    // (operator, 28.12): the 2200 / 630 buttons are taken off; their BAND_GRID
+    // entries stay so the indices below do not move.
     constexpr int utilLayout[][3] = {
         {11, 12, -1},   // WWV, GEN
-        {13, 14, 15},   // 2200, 630, XVTR
+        {-1, -1, 15},   // XVTR
     };
     for (int r = 0; r < 2; ++r) {
         for (int col = 0; col < 3; ++col) {

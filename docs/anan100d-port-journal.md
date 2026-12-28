@@ -19824,6 +19824,18 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/AppletPanel.cpp`, `src/gui/AppletPanel.h`, `src/gui/MainWindow_Menus.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1188 — убраны кнопки 2200 и 630: апплет BAND и панель Band на панораме (28.12.2026)
+
+Оператор: «из апплета BAND и из Band на левой панели панорамы следует удалить кнопки 2200 и 630, так как эти диапазоны сейчас в SWL-раскладке».
+
+**Сделано.**
+- **`SpectrumOverlayMenu.cpp`, панель Band.** В обеих раскладках — `buildBandPanel` и служебный ряд в `setXvtrBands` (`utilLayout`) — ряд «2200, 630, XVTR» стал «—, —, XVTR». XVTR остался в своей (третьей) колонке. Записи в `BAND_GRID` не удалялись, чтобы не сдвинулись индексы (`kBandIdxXvtr`, 4m, 2m).
+- **`BandApplet.cpp`.** Из `kDefs` убраны `2200` и `630`; в последней группе осталась только кнопка XVTR.
+
+Память диапазонов 2200m / 630m (`BandDefs`) и их распознавание по частоте не менялись. Страница SWL начинается с LMF (200 кГц … 1,8 МГц): 630 м в неё попадает, 2200 м (135,7 кГц) — нет.
+
+Файлы: `src/gui/SpectrumOverlayMenu.cpp`, `src/gui/BandApplet.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
