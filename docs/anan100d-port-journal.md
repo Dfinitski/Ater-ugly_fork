@@ -19652,6 +19652,16 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/core/TciServer.h/.cpp`, `src/gui/MainWindow_Wiring.cpp`, `src/gui/MainWindow_Menus.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1178 — NR2 (EMNR) снова работает в CW и цифровых режимах (27.12.2026)
+
+Оператор: в режиме CW включение шумодава, даже NR2, ничего не меняет на слух.
+
+**Причина.** В сборке 1117 в `MainWindow::ananEmnrPushAll()` добавлено условие `!aetherDspModeRequiresDisable(s->mode())`. В CW, DIGU/DIGL и RTTY оно гасило у приёмника любой выбранный метод, включая NR2. Правило из основного AetherSDR (`AetherDspModePolicy`) касается моделей речи NNR и DFNR: в CW они давят саму несущую. NR2 здесь — EMNR из WDSP внутри приёмника, как в Thetis, а там он работает во всех режимах.
+
+**Исправление.** NR2 включается при выборе в любом режиме. NNR и DFNR в CW и цифровых режимах по-прежнему не работают, выбор сохраняется.
+
+Файлы: `src/gui/MainWindow.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

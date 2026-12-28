@@ -11850,11 +11850,16 @@ void MainWindow::ananEmnrPushAll()
         if (!s || s->sliceId() < 0 || s->sliceId() > 3)
             continue;   // main receivers only (the subs are their clones)
         const int owner = s->sliceId();
-        // Not in CW or a digital mode of this receiver (as the post-processing
-        // is not in such a mix -- AetherDspModePolicy); the choice is kept.
-        const QString method = AetherSDR::anan_rxdsp::nrOn(owner)
-                && !aetherDspModeRequiresDisable(s->mode())
+        // NNR / DFNR (speech models): not in CW or a digital mode of this
+        // receiver (AetherDspModePolicy); the choice is kept. ANAN fork build
+        // 1178 (operator, 27.12: "in CW even NR2 does nothing"): build 1117
+        // turned NR2 off there too -- WDSP's EMNR, as Thetis, which runs it
+        // in every mode. NR2 in every mode again.
+        const QString chosen = AetherSDR::anan_rxdsp::nrOn(owner)
             ? AetherSDR::anan_rxdsp::nrMethod(owner) : QString();
+        const QString method = (chosen == QLatin1String("NR2")
+                                || !aetherDspModeRequiresDisable(s->mode()))
+            ? chosen : QString();
         {
             QVariantMap rxNr = rxNrCommon;
             rxNr.insert(QStringLiteral("slice"), owner);
