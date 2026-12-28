@@ -206,6 +206,19 @@ private:
     void rxWinUi();
     void addRxRow(int actRow, qint64 periodStartMs);
     void addPeriodLine(QTableWidget *t);
+    // AetherSDR, build 1191 (operator, 28.12: "after a QSO it is hard to find the other stations
+    // that called me -- the list scrolls fast; no sorting by CQ, DX, country, continent"): filters
+    // of Band activity above it -- rows hidden, not removed. The row's kind (kActFlags: callable
+    // CQ/73, to me, worked on this band) and its continent (kActCont) are kept on its message cell.
+    static const int kActFlags = Qt::UserRole + 10;
+    static const int kActCont = Qt::UserRole + 11;
+    enum { ActCallable = 1, ActToMe = 2, ActWorked = 4 };
+    QComboBox *cbActShow = nullptr, *cbActCont = nullptr;
+    QCheckBox *chbActHideWorked = nullptr, *chbActDx = nullptr;
+    QLineEdit *leActFind = nullptr;
+    QWidget *actFilterBar = nullptr;
+    bool actRowShown(int row, const QString &myCont) const;
+    void applyActFilter();
     void syncRxColumns();
     bool colFitting = false;                   // the columns set by the program (not by hand)
     void fitColumns();
