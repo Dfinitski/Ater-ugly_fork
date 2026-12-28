@@ -19697,6 +19697,14 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/core/FineWheel.h` (новый), `src/gui/SpectrumWidget.cpp`, `src/gui/VfoWidget.cpp`, `src/gui/ShortcutDialog.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1182 — горячая клавиша «Show Markers Data Toggle» гасит и зажигает пузырёк в фильтре (27.12.2026)
+
+Оператор: доработать горячую клавишу отключения маркера (1180), чтобы она гасила и включала пузырёк в фильтре.
+
+**Сделано** (`MainWindow_Shortcuts.cpp`, действие `show_markers_data_toggle`). Вместе с «Show Markers Data» клавиша ставит в то же состояние «Show Max in Filter» (`AnanUiState::panMaxInFilter`, пузырёк максимума в полосе фильтра). Остальные настройки пузырька не трогаются: число пиков, Hold, мс, Drop, дБ/с. Если окно Appearance открыто, его галочка `appearanceShowMaxInFilterCheck` ставится вместе со своим сигналом, и сохраняет её собственный `apply()`. Иначе вызывается `setPanMaxInFilter` с текущими значениями. В строке состояния выводится «Markers data and the bubble in the filter: shown / hidden».
+
+Файлы: `src/gui/MainWindow_Shortcuts.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

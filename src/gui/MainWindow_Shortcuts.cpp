@@ -1922,6 +1922,7 @@ void MainWindow::registerShortcutActions()
     // ANAN fork build 1180 (operator, 27.12: "a hotkey to show the marker's
     // information, as the Appearance check box -- and it must drive that
     // check box"): Appearance > Meters > Show Markers Data. No default key.
+    // Build 1182: Show Max in Filter (the bubble) goes with it.
     m_shortcutManager.registerAction("show_markers_data_toggle", "Show Markers Data Toggle", "Display",
         QKeySequence(), [this]() {
             auto& ui = AetherSDR::anan::AnanUiState::instance();
@@ -1936,13 +1937,29 @@ void MainWindow::registerShortcutActions()
                     box->setChecked(on);
                 }
             }
+            // Build 1182 (operator, 27.12: "it must also put out the bubble in
+            // the filter, and light it again"): Show Max in Filter follows,
+            // its other settings kept. An open Appearance window's check box
+            // is set with its signal, so its own apply() stores it all.
+            bool viaBox = false;
+            for (QWidget* top : QApplication::topLevelWidgets()) {
+                const auto boxes = top->findChildren<QCheckBox*>(
+                    QStringLiteral("appearanceShowMaxInFilterCheck"));
+                for (QCheckBox* box : boxes) {
+                    box->setChecked(on);
+                    viaBox = true;
+                }
+            }
+            if (!viaBox || ui.panMaxInFilter != on)
+                ui.setPanMaxInFilter(on, ui.panMaxPeaks, ui.panMaxHold, ui.panMaxHoldMs,
+                                     ui.panMaxDrop, ui.panMaxDropDbS);
             if (m_panStack) {
                 for (auto* a : m_panStack->allApplets())
                     if (a && a->spectrumWidget())
                         a->spectrumWidget()->update();
             }
-            statusBar()->showMessage(on ? QStringLiteral("Markers data: shown")
-                                        : QStringLiteral("Markers data: hidden"), 2000);
+            statusBar()->showMessage(on ? QStringLiteral("Markers data and the bubble in the filter: shown")
+                                        : QStringLiteral("Markers data and the bubble in the filter: hidden"), 2000);
         });
 
     // ── RIT/XIT ─────────────────────────────────────────────────────────
