@@ -54,6 +54,7 @@
 #include "ExtraButtonsApplet.h"   // build 868
 #include "OdysseyFwUpdaterApplet.h"   // build 900
 #include "PsApplet.h"
+#include "DivApplet.h"   // build 1184
 #ifdef HAVE_MQTT
 #include "MqttApplet.h"
 #endif
@@ -1398,6 +1399,19 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // ANAN-100D port: PureSignal tile.
     m_psApplet = new PsApplet;
     m_appletOrder.append(makeEntry("PS", "PureSignal", m_psApplet, false, m_drawer, m_drawerLayout, "PS"));
+    // ANAN fork build 1184 (operator, 28.12): diversity -- docked the main
+    // controls, popped out also the settings, graphs and readings.
+    m_divApplet = new DivApplet;
+    {
+        auto divEntry = makeEntry("DIV", "Diversity", m_divApplet, false, m_drawer, m_drawerLayout, "Div");
+        m_appletOrder.append(divEntry);
+        if (auto* c = qobject_cast<ContainerWidget*>(divEntry.widget)) {
+            connect(c, &ContainerWidget::dockModeChanged, m_divApplet,
+                    [this](ContainerWidget::DockMode mode) {
+                        m_divApplet->setFloating(mode != ContainerWidget::DockMode::PanelDocked);
+                    });
+        }
+    }
 
     // Place the drawer toggle into the favorites row, then apply the
     // saved (or default) favorites layout to populate both strips.
@@ -1961,6 +1975,7 @@ QList<AppletPanel::AppletCatalogEntry> AppletPanel::appletCatalog() const
         {QStringLiteral("MQTT"),  QStringLiteral("Integration")},
         {QStringLiteral("CW"),    QStringLiteral("Transmit")},
         {QStringLiteral("PS"),    QStringLiteral("Transmit")},
+        {QStringLiteral("DIV"),   QStringLiteral("Receive")},   // build 1184
         {QStringLiteral("RADE"),  QStringLiteral("Integration")},
         {QStringLiteral("PROF"),  QStringLiteral("Station")},
     };
@@ -2929,7 +2944,7 @@ QStringList AppletPanel::defaultButtonOrder() const
     QStringList out = {"VU", "PWR", "RX", "TX", "P/CW"};
     const QStringList rest = {
         "LCK", "EQ", "WAVE", "TXDSP",
-        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS"
+        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS", "DIV"
     };
     for (const auto& id : rest)
         if (!out.contains(id)) out.append(id);

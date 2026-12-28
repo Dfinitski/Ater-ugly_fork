@@ -19729,6 +19729,58 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Файлы: `src/gui/AnanRxDspStore.h`, `src/gui/MainWindow.cpp/.h`, `src/gui/MainWindow_DspApplets.cpp`, `src/gui/RxApplet.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1184 — диверсити (ручное и автоматическое) для радио с двумя АЦП: аплет Div, микшер и адаптивный подавитель из WDSP 2.2.0 (28.12.2026)
+
+Оператор, 28.12. Пользователь сообщил о WDSP 2.2.0 (15.12.2026, Adaptive/Automatic Nulling for Diversity Reception). Оператор: «переводить wdsp нельзя, она у нас изменена во многих местах. Делаем диверсити на том, что есть, автоматику тянем оттуда… Аплет, новая кнопка Div, в прикреплённом состоянии только важнейшие кнопки и управление, в развёрнутом — полные настройки, управление, графики, информация. Автомат должен работать на свёрнутом аплете».
+
+**WDSP** (остальная библиотека — по-прежнему 2.10; `third_party/wdsp/AETHERSDR-PATCHES.md`, патч 41).
+- `upstream/div.c/.h` заменены на версии 2.2.0:
+  - до 8 потоков;
+  - смена коэффициентов плавно растягивается на буфер, без щелчка;
+  - `SetEXTDIVAutoNull()`.
+- `upstream/anull.c/.h` — новый адаптивный подавитель из 2.2.0 (WDSP Guide rev 2.2.0, §8.7). Чего в 2.10 нет, сделано прямо в `anull.c`:
+  - `hann()` и `bessel_i0()`;
+  - обёртки FFTW;
+  - `flush_to_zero_on()`, как в `channel.c`;
+  - `wdsp_set_thread_name()` ничего не делает.
+
+  Режима «полоса + NNR» нет: в 2.10 у нейросетей нет слотов, `nnet_probe_slot()` — заглушка. Режимы «по полу» (Wideband) и «в полосе» (Passband с Acquire) — как в 2.2.0. Синтаксис div.c и anull.c проверен gcc с прослойкой `port` (`-Wall`, без предупреждений); остальные файлы upstream тоже собираются.
+- Функции объявлены в `include/aether_wdsp.h`.
+
+**Радио** (`P2Transport`, Protocol 2, плата с двумя АЦП, `rxDdcBase >= 2`: ANAN-100D/200D/7000/8000/G2).
+- Строки DDC-Specific: DDC0 = ADC1, DDC1 = ADC2, частота дискретизации приёмников, 24 бита, DDC1 синхронизирован с DDC0 (`pkt[1363] = 0x02`, включён только DDC0). Это та же раскладка, что у пары PureSignal.
+- High Priority: NCO DDC0 и DDC1 равны NCO RX1.
+- Пары приходят на порт DDC0 и раскладываются `decodePsPairs()`. Поток 0 — опорный АЦП (выбирается), поток 1 — вспомогательный. `xdivEXT()` смешивает их и кормит подавитель. Смесь — это I/Q RX1, его звук и панорама, блоками по 238 отсчётов. Пакеты собственного DDC2 RX1 при этом откладываются.
+- Пока PureSignal держит пару на передаче (`psHoldsLowDdcs()`), RX1 работает от своего DDC, после этого снова от смеси.
+- Недоступно:
+  - если RX3/RX4 сидят на DDC0/DDC1 (плата с 4 DDC и больше двух приёмников);
+  - на Protocol 1;
+  - на плате с одним АЦП.
+
+  Причина показывается в аплете.
+- `divCheck()` в keepalive (100 мс): строки и NCO следуют за включением, статус публикуется раз в 200 мс. `divApply()` в потоке приёма передаёт настройки в WDSP при смене поколения. Подавитель начинает заново (`flush_anullEXT`) при смене диапазона (NCO сместился больше чем на 500 кГц), антенны, опорного АЦП, частоты дискретизации и по кнопке Restart.
+- `Hl2Backend::fdvTick` публикует полосу и сдвиг RX1. Подавитель получает f_low + shift … f_high + shift. В CW в режиме Passband берётся 200…3000 Гц на боковой приёмника (по Guide).
+
+**Общее состояние** (`src/core/backends/anan/AnanDiversity.h`): настройки, полоса RX1 и статус под одним мьютексом, поколение — атомарное. Настройки сохраняются в AppSettings (`AnanDiv*`), кроме включения: при старте диверсити выключено.
+
+**Аплет Div** (`src/gui/DivApplet.h/.cpp`, кнопка «Div», категория Receive).
+- **Прикреплён:**
+  - DIV, AUTO, режим (Wideband/Passband), Acquire;
+  - индикатор состояния словами из Guide §8.7.8: Nulling −N dB / No local noise / Press Acquire / Held / Holding / Starting / Acquiring;
+  - Gain (−40…+20 дБ) и Phase (±180°): вручную при выключенном AUTO, а при AUTO показывают найденное подавителем;
+  - что слышно: Main / Aux / Mix.
+- **Развёрнут** (`setFloating` по `dockModeChanged`, как у DRM):
+  - опорный АЦП, Hold, Combine, To Manual (найденное — в ручные, AUTO выключается), Restart;
+  - Tau, Threshold, Guard, Width;
+  - полярный график коэффициента с хвостом и ручной точкой;
+  - история за 60 с: изменение мощности в полосе, глубина, когерентность;
+  - все показания: состояние, когерентность, глубина, подавление, полоса, доля, задержка (мкс), кадры, пропуски, события синхронизации, модуль/фаза, перезапуски, FFT/бин, уровни Main/Aux/Out (dBFS), комбинирование и SNR, поиск.
+- Автомат работает и в свёрнутом аплете: аплет только задаёт настройки, сам движок — в транспорте.
+
+Файлы:
+- новые: `src/core/backends/anan/AnanDiversity.h`, `src/gui/DivApplet.h/.cpp`, `third_party/wdsp/upstream/anull.c/.h`;
+- изменённые: `third_party/wdsp/upstream/div.c/.h`, `third_party/wdsp/include/aether_wdsp.h`, `third_party/wdsp/AETHERSDR-PATCHES.md`, `src/core/backends/anan/P2Transport.h/.cpp`, `src/core/backends/hl2/Hl2Backend.cpp`, `src/gui/AppletPanel.h/.cpp`, `CMakeLists.txt`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

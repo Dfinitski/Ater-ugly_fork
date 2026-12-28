@@ -714,6 +714,38 @@ private:
     std::vector<std::vector<std::complex<float>>> m_out;
     std::vector<std::complex<float>> m_scratch;
 
+    // ANAN fork build 1184: diversity (AnanDiversity.h). DDC0 on one ADC, DDC1
+    // on the other, synchronised, at RX1's frequency and rate; their pairs mixed
+    // by WDSP's Diversity Mixer (id 0) with its Adaptive Null Estimator (id 0)
+    // are RX1's I/Q, in blocks of kDivChunk samples (one DDC packet's).
+    static constexpr int kDivChunk = 238;
+    QString divRoomReason() const;              // empty: this radio can now
+    bool divRoom() const { return divRoomReason().isEmpty(); }
+    bool divFeedingNow() const noexcept;        // the rows sent and PureSignal not holding the pair
+    void divCheck();                            // keepalive: the rows / NCOs follow the wish, status
+    void divApply();                            // the settings to WDSP when their generation changed
+    void divPacket(std::span<const std::uint8_t> bytes, const DdcFrame& frame);
+    void divPublish();
+    bool m_divWantedSent = false;   // the DDC rows / NCOs are diversity's
+    bool m_divFeeding = false;      // RX1 (slot 0) runs from the mix
+    bool m_divMade = false;         // the WDSP mixer and estimator exist
+    int m_divRate = 0;
+    unsigned m_divGen = 0;
+    unsigned m_divAcquireSeen = 0;
+    unsigned m_divRestartSeen = 0;
+    int m_divRefSeen = -1;
+    std::uint32_t m_divNcoHz = 0;
+    int m_divRxAntSeen = -1;
+    std::optional<std::uint32_t> m_divSeq;
+    std::vector<double> m_divA;     // DDC0's stream (decodePsPairs' "rx")
+    std::vector<double> m_divB;     // DDC1's stream ("tx")
+    std::vector<double> m_divOut;
+    std::vector<std::complex<float>> m_divAcc;
+    double m_divPow[3] = {0.0, 0.0, 0.0};   // reference, auxiliary, output: summed |x|^2
+    double m_divPowN = 0.0;
+    int m_divGaps = 0;
+    QElapsedTimer m_divStatusClock;
+
     QElapsedTimer m_sinceIq;
     QElapsedTimer m_linkClock;
     hl2::MetisClient::LinkCounters m_counters;

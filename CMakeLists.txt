@@ -1564,6 +1564,7 @@ set(GUI_SOURCES
     src/gui/MqttApplet.cpp
     src/gui/CwApplet.cpp      # ANAN-100D port: CW tile (empty for now)
     src/gui/PsApplet.cpp      # ANAN-100D port: PureSignal tile
+    src/gui/DivApplet.cpp     # ANAN fork build 1184: diversity
     src/gui/PsAmpViewDialog.cpp   # ANAN-100D port: PureSignal graphs and tests
     src/gui/HwDiagDialog.cpp      # ANAN-100D port: Tools > HW Diag (Odyssey status diagnostics)
     src/gui/MqttSettingsDialog.cpp

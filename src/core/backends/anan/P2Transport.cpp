@@ -3,6 +3,8 @@
 #include "core/backends/anan/P1Protocol.h"
 #include "core/backends/anan/AnanRoute.h"
 #include "core/backends/anan/AnanCodecFeed.h"
+#include "core/backends/anan/AnanDiversity.h"   // build 1184
+#include "aether_wdsp.h"                        // build 1184: the Diversity Mixer, the estimator
 #include "core/AppSettings.h"
 #include "core/backends/anan/AnanUiState.h"   // build 751
 
@@ -592,6 +594,8 @@ void P2Transport::configureSession(const BoardProfile& profile, bool fromReply)
     m_reportedBoardId.store(profile.boardId, std::memory_order_relaxed);
     m_profile = forcedProfileOr(profile);   // build 267
     m_configured = true;
+    m_divWantedSent = false;   // build 1184: diversity is set up again by divCheck()
+    m_divFeeding = false;
     m_sessionBoardId.store(m_profile.boardId, std::memory_order_relaxed);   // build 423
     // Build 213: over Protocol 1 every board this backend drives has the
     // Thetis PureSignal pair (Hermes DDC2/DDC3, Hermes II DDC0/DDC1 while
@@ -814,6 +818,23 @@ void P2Transport::sendDdcSpecific()
     const int adcBits = (1 << std::clamp(m_profile.numAdcs, 1, 3)) - 1;
     pkt[5] = static_cast<std::uint8_t>(m_ditherMask & adcBits);
     pkt[6] = static_cast<std::uint8_t>(m_randomMask & adcBits);
+    // ANAN fork build 1184: diversity -- DDC0 on ADC1, DDC1 on ADC2, at the
+    // receivers' rate, 24 bit, DDC1 synchronised to DDC0 (only DDC0 enabled:
+    // the pairs come on its port), as PureSignal's pair is laid out. Not
+    // while PureSignal holds the pair (its rows above).
+    if (m_divWantedSent && divRoom() && !(m_psEnabled && m_mox)) {
+        const auto rate = static_cast<std::uint16_t>(rateKsps());
+        pkt[17] = 0;
+        pkt[18] = static_cast<std::uint8_t>(rate >> 8);
+        pkt[19] = static_cast<std::uint8_t>(rate & 0xff);
+        pkt[22] = 24;
+        pkt[23] = 1;
+        pkt[24] = static_cast<std::uint8_t>(rate >> 8);
+        pkt[25] = static_cast<std::uint8_t>(rate & 0xff);
+        pkt[28] = 24;
+        pkt[1363] = 0x02;
+        pkt[7] = static_cast<std::uint8_t>(pkt[7] | 0x01);
+    }
     sendDatagram(*m_sock, pkt, m_txHost, kDdcSpecificPort, m_counters.txBytes, m_counters.txPackets);
 }
 
@@ -906,13 +927,24 @@ void P2Transport::sendHighPriority(bool run)
         if (m_wbBypassMask & 2)
             o.adc1Filter = AlexRxFilter::Bypass;
     }
-    const auto pkt =
+    auto pkt =
                  buildHighPriority(run,
                                    std::span<const std::uint32_t>(words.data(),
                                                                   static_cast<std::size_t>(m_numRx)),
                                    /*bypassAdc0Filters=*/!run, /*bypassAdc1Filters=*/!run,
                                    run ? ((m_mox && m_psEnabled && m_psAdc == 0) ? m_psAttDb : m_adcAtt[0]) : 0,
                                    run ? ((m_mox && m_psEnabled && m_psAdc == 1) ? m_psAttDb : m_adcAtt[1]) : 0, o);
+    // ANAN fork build 1184: diversity -- DDC0 and DDC1 on RX1's NCO (not while
+    // PureSignal has them on the transmit frequency).
+    if (m_divWantedSent && divRoom() && !(run && m_mox && m_psEnabled)) {
+        const std::uint32_t w = words[0];
+        for (std::size_t at : {std::size_t{9}, std::size_t{13}}) {
+            pkt[at + 0] = static_cast<std::uint8_t>(w >> 24);
+            pkt[at + 1] = static_cast<std::uint8_t>(w >> 16);
+            pkt[at + 2] = static_cast<std::uint8_t>(w >> 8);
+            pkt[at + 3] = static_cast<std::uint8_t>(w);
+        }
+    }
     sendDatagram(*m_sock, pkt, m_txHost, kHighPriorityPort, m_counters.txBytes, m_counters.txPackets);
     if (run)
         publishP2AttNow();   // build 751
@@ -939,6 +971,7 @@ void P2Transport::onKeepaliveTick()
         if (!m_up && ++m_p1StartTries <= 20)
             sendP1Start();
     } else if (m_run && m_configured) {
+        divCheck();   // build 1184 (before: its rows / NCOs go with this packet)
         sendHighPriority(true);
     }
     // (06.11, build 178) The build-173 re-send of the whole configuration
@@ -1529,6 +1562,26 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
         return;
     }
 
+    // ANAN fork build 1184: diversity -- RX1 from the DDC0 / DDC1 pairs (they
+    // come on DDC0's port), its own DDC's packets set aside meanwhile. A change
+    // of source starts RX1's queue and sequence afresh.
+    {
+        const bool feed = divFeedingNow();
+        if (feed != m_divFeeding) {
+            m_divFeeding = feed;
+            m_pending[0].clear();
+            m_expectedSeq[0].reset();
+            m_divSeq.reset();
+            m_divAcc.clear();
+            qCInfo(lcAnanP2T) << "ANAN diversity:" << (feed ? "RX1 from the mix of ADC1 and ADC2"
+                                                           : "RX1 from its own DDC again");
+        }
+        if (feed && senderPort == kDdc0DefaultPort) {
+            divPacket(bytes, *frame);
+            return;
+        }
+    }
+
     // Build 466: RX3 / RX4 on DDC0 / DDC1 (ddcWrap()) -- theirs unless
     // PureSignal holds those DDCs (psHoldsLowDdcs()).
     const int wrap = ddcWrap();
@@ -1587,6 +1640,8 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
         return;
     }
     const std::size_t slot = static_cast<std::size_t>(*rx);
+    if (slot == 0 && m_divFeeding)
+        return;   // build 1184: RX1 runs from the diversity mix
 
     if (m_expectedSeq[slot] && frame->seq != *m_expectedSeq[slot]) {
         const std::uint32_t lost = frame->seq - *m_expectedSeq[slot];
@@ -1627,6 +1682,232 @@ void P2Transport::handleDatagram(std::span<const std::uint8_t> bytes, quint16 se
         emit linkUp();
     }
     deliverAlignedBlocks();
+}
+
+// ---- ANAN fork build 1184: diversity ---------------------------------------
+// (operator, 28.12; AnanDiversity.h). WDSP 2.2.0's Diversity Mixer and
+// Adaptive Null Estimator (WDSP Guide rev 2.2.0, 8.6 / 8.7), on this thread:
+// the pairs arrive here, xdivEXT() mixes them and feeds the estimator (which
+// works on a thread of its own), the mix is RX1's block.
+
+QString P2Transport::divRoomReason() const
+{
+    if (m_p1)
+        return QStringLiteral("not with Protocol 1");
+    if (m_profile.numAdcs < 2)
+        return QStringLiteral("this radio has one ADC");
+    if (m_profile.rxDdcBase < 2)
+        return QStringLiteral("this radio has no DDC0 / DDC1 to spare");
+    for (int i = 0; i < m_numRx; ++i) {
+        if (hwDdcOfRx(i) < 2)
+            return QStringLiteral("RX%1 uses DDC%2 -- close receivers 3 / 4").arg(i + 1).arg(hwDdcOfRx(i));
+    }
+    return {};
+}
+
+bool P2Transport::divFeedingNow() const noexcept
+{
+    if (!m_divWantedSent || psHoldsLowDdcs())
+        return false;
+    for (int i = 0; i < m_numRx; ++i) {
+        if (hwDdcOfRx(i) < 2)
+            return false;
+    }
+    return true;
+}
+
+void P2Transport::divCheck()
+{
+    const AnanDivSettings s = AnanDiversity::instance().settings();
+    const bool wanted = s.enabled && m_run && m_configured && divRoom();
+    if (wanted != m_divWantedSent) {
+        m_divWantedSent = wanted;
+        qCInfo(lcAnanP2T).noquote() << "ANAN diversity:" << (wanted ? "on" : "off")
+                                    << (wanted ? QStringLiteral("(DDC0 = ADC1, DDC1 = ADC2, synchronised, on RX1)")
+                                               : divRoomReason());
+        sendDdcSpecific();   // sendHighPriority() follows in the keepalive tick
+    }
+    if (!m_divStatusClock.isValid())
+        m_divStatusClock.start();
+    if (m_divStatusClock.elapsed() >= 200) {
+        m_divStatusClock.restart();
+        divPublish();
+    }
+}
+
+void P2Transport::divApply()
+{
+    const int rate = hl2::sampleRateHz(m_p.sampleRate);
+    if (!m_divMade) {
+        create_divEXT(0, 1, 2, kDivChunk);
+        create_anullEXT(0, 0, 2, 0, rate);
+        SetEXTDIVAutoNull(0, 0);
+        m_divMade = true;
+        m_divRate = rate;
+        m_divGen = 0;
+        qCInfo(lcAnanP2T) << "ANAN diversity: WDSP mixer and adaptive null estimator made at" << rate << "Hz";
+    }
+    if (rate != m_divRate) {
+        m_divRate = rate;
+        SetEXTANULLSamplerate(0, rate);
+        flush_anullEXT(0);
+    }
+    // A change of band or antenna: the estimator starts over (WDSP Guide 8.7.5).
+    const std::uint32_t nco = m_rxHz[0];
+    const bool bandJump = m_divNcoHz == 0
+        || (nco > m_divNcoHz ? nco - m_divNcoHz : m_divNcoHz - nco) > 500000u;
+    if (bandJump || m_rxAnt != m_divRxAntSeen) {
+        if (m_divNcoHz != 0)
+            flush_anullEXT(0);
+        m_divNcoHz = nco;
+        m_divRxAntSeen = m_rxAnt;
+    } else {
+        m_divNcoHz = nco;
+    }
+    const unsigned g = AnanDiversity::instance().generation();
+    if (g == m_divGen)
+        return;
+    unsigned gen = 0;
+    const AnanDivSettings s = AnanDiversity::instance().settings(gen);
+    double lo = 0.0, hi = 0.0, shift = 0.0;
+    bool cw = false;
+    const bool pbValid = AnanDiversity::instance().passband(lo, hi, shift, cw);
+    m_divGen = gen;
+
+    SetEXTDIVRun(0, 1);
+    SetEXTDIVNr(0, 2);
+    SetEXTDIVOutput(0, s.output);   // 0 reference, 1 auxiliary, 2 = nr: the mix
+    {
+        const double a = std::pow(10.0, s.gainDb / 20.0);
+        const double ph = s.phaseDeg * std::numbers::pi / 180.0;
+        double ir[2] = {1.0, a * std::cos(ph)};
+        double qr[2] = {0.0, a * std::sin(ph)};
+        SetEXTDIVRotate(0, 2, ir, qr);
+    }
+    if (s.refAdc != m_divRefSeen) {
+        if (m_divRefSeen >= 0)
+            flush_anullEXT(0);   // the streams swapped
+        m_divRefSeen = s.refAdc;
+    }
+    SetEXTANULLTau(0, s.tau);
+    SetEXTANULLThreshold(0, s.threshold);
+    SetEXTANULLEstBand(0, s.guard, s.halfWidth);
+    SetEXTANULLCombine(0, s.combine ? 1 : 0);
+    SetEXTANULLHold(0, s.hold ? 1 : 0);
+    SetEXTANULLMode(0, s.mode == 1 ? 1 : 0);
+    if (pbValid) {
+        // CW in the passband mode: 200 .. 3000 Hz on the receiver's sideband,
+        // not the narrow filter (WDSP Guide 8.7.2 / 8.7.4); the null is heard
+        // in the filter all the same.
+        if (cw && s.mode == 1) {
+            if (hi <= 0.0) {
+                lo = -3000.0;
+                hi = -200.0;
+            } else {
+                lo = 200.0;
+                hi = 3000.0;
+            }
+        }
+        SetEXTANULLPassband(0, lo + shift, hi + shift);
+        SetEXTANULLShift(0, shift);
+    }
+    SetEXTANULLRun(0, s.autoOn ? 1 : 0);
+    if (s.acquireCount != m_divAcquireSeen) {
+        m_divAcquireSeen = s.acquireCount;
+        SetEXTANULLAcquire(0);
+    }
+    if (s.restartCount != m_divRestartSeen) {
+        m_divRestartSeen = s.restartCount;
+        flush_anullEXT(0);
+    }
+}
+
+void P2Transport::divPacket(std::span<const std::uint8_t> bytes, const DdcFrame& frame)
+{
+    if (m_divSeq && frame.seq != *m_divSeq) {
+        const std::uint32_t lost = frame.seq - *m_divSeq;
+        ++m_dropTotal;
+        ++m_diagGaps;
+        ++m_divGaps;
+        if (lost < 100000)
+            m_diagLost += lost;
+        emit dropsUpdated(m_dropTotal);
+        emit rxSequenceGap(lost);
+    }
+    m_divSeq = frame.seq + 1;
+
+    m_divA.clear();
+    m_divB.clear();
+    if (!decodePsPairs(bytes, m_divB, m_divA) || m_divA.empty() || m_divA.size() != m_divB.size())
+        return;
+    divApply();
+    const int n = static_cast<int>(m_divA.size() / 2);
+    const bool refIsAdc2 = m_divRefSeen == 1;
+    double* in[2] = {refIsAdc2 ? m_divB.data() : m_divA.data(), refIsAdc2 ? m_divA.data() : m_divB.data()};
+    m_divOut.resize(m_divA.size());
+    xdivEXT(0, n, in, m_divOut.data());
+
+    double p0 = 0.0, p1 = 0.0, p2 = 0.0;
+    for (int k = 0; k < 2 * n; ++k) {
+        p0 += in[0][k] * in[0][k];
+        p1 += in[1][k] * in[1][k];
+        p2 += m_divOut[static_cast<std::size_t>(k)] * m_divOut[static_cast<std::size_t>(k)];
+    }
+    m_divPow[0] += p0;
+    m_divPow[1] += p1;
+    m_divPow[2] += p2;
+    m_divPowN += n;
+
+    for (int k = 0; k < n; ++k)
+        m_divAcc.emplace_back(static_cast<float>(m_divOut[static_cast<std::size_t>(2 * k)]),
+                              static_cast<float>(m_divOut[static_cast<std::size_t>(2 * k + 1)]));
+    bool any = false;
+    while (m_divAcc.size() >= static_cast<std::size_t>(kDivChunk)) {
+        std::vector<std::complex<float>> block(m_divAcc.begin(), m_divAcc.begin() + kDivChunk);
+        m_divAcc.erase(m_divAcc.begin(), m_divAcc.begin() + kDivChunk);
+        m_diagSamples += block.size();
+        diagTick();
+        m_pending[0].push_back(std::move(block));
+        if (m_pending[0].size() > kMaxAheadPackets)
+            m_pending[0].pop_front();
+        any = true;
+    }
+    m_sinceIq.restart();
+    if (!m_up) {
+        m_up = true;
+        m_connectTimer->stop();
+        noteBindWorked();
+        emit linkUp();
+    }
+    if (any)
+        deliverAlignedBlocks();
+}
+
+void P2Transport::divPublish()
+{
+    AnanDivStatus st;
+    st.reason = divRoomReason();
+    st.available = st.reason.isEmpty();
+    st.feeding = m_divFeeding;
+    st.rateHz = m_divRate;
+    if (m_divMade) {
+        GetEXTANULLInfo(0, st.info.data());
+        GetEXTANULLCombineInfo(0, st.combine.data());
+        GetEXTANULLSearchInfo(0, st.search.data());
+        double iw[8] = {}, qw[8] = {};
+        GetEXTANULLWeights(0, iw, qw);
+        st.weightI = iw[1];
+        st.weightQ = qw[1];
+    }
+    if (m_divPowN > 0.0) {
+        const auto db = [](double p) { return p > 0.0 ? 10.0 * std::log10(p) : -200.0; };
+        st.refLevelDb = db(m_divPow[0] / m_divPowN);
+        st.auxLevelDb = db(m_divPow[1] / m_divPowN);
+        st.outLevelDb = db(m_divPow[2] / m_divPowN);
+    }
+    m_divPow[0] = m_divPow[1] = m_divPow[2] = 0.0;
+    m_divPowN = 0.0;
+    AnanDiversity::instance().publish(st);
 }
 
 void P2Transport::deliverAlignedBlocks()

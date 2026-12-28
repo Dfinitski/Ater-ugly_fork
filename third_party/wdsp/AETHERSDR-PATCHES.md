@@ -1539,3 +1539,27 @@ successful calibration counts it down. The host sets it to 8 after a drive
 change of 1.5 dB or more. At drive 70 the correction took 10-15 s to settle
 at -50 dBc with the usual weights.
 
+
+## Patch 41 — WDSP 2.2.0's Diversity Mixer and Adaptive Null Estimator (ANAN fork build 1184)
+
+`upstream/div.c` / `div.h` are WDSP 2.2.0's (TAPR/OpenHPSDR-wdsp,
+`wdsp 2.2.0/Source`, release 2026-12-15): up to 8 streams, a multiplier change
+spread across the buffer (no click), `SetEXTDIVAutoNull()`. `upstream/anull.c`
+/ `anull.h` are new, 2.2.0's Adaptive Null Estimator (WDSP Guide rev 2.2.0,
+section 8.7). The rest of the tree stays 2.10. Local changes to the 2.2.0 files:
+
+- `div.h`, `anull.h`: no `wdsp_platform.h` (this tree has none); `PORT` is
+  defined there if `comm.h` has not defined it yet (it includes `div.h` first).
+- `div.c`: includes `anull.h`.
+- `anull.c`, at the top: 2.2.0's `functions.c` `hann()` and `bessel_i0()` as
+  static functions; `wdsp_plan_dft_1d()` / `wdsp_plan_dft_r2c_1d()` /
+  `wdsp_destroy_plan()` as FFTW's own calls (as the rest of 2.10 makes them);
+  `flush_to_zero_on()` as `channel.c`'s threads set it;
+  `wdsp_set_thread_name()` does nothing. 2.10's networks are not slotted by
+  rate (`nnet_probe_slot()`), so the passband mode with NNR is not here: the
+  stub finds no slot, its front end is never made (state 5, "unacquired"), and
+  `create_nnet_slot()`'s 2.2.0 call (seven arguments) is a macro that is never
+  reached. Floor mode and passband mode (with Acquire) are as in 2.2.0.
+
+The calls are declared in `include/aether_wdsp.h`. Host: `P2Transport`
+(DDC0 / DDC1 synchronised on the two ADCs), `AnanDiversity.h`, `DivApplet`.

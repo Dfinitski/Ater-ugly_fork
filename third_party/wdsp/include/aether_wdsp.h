@@ -605,6 +605,40 @@ void SynchronizeChannelWorkerForTest(int channel);
 // thread. AetherSDR calls it only from wdsp_calcc_teardown_test (patch 22).
 void PSRestoreCorr(int channel, char* filename);
 
+// AetherSDR ANAN fork build 1184: WDSP 2.2.0's Diversity Mixer (div.c) and
+// Adaptive Null Estimator (anull.c), taken into this 2.10 tree (WDSP Guide
+// rev 2.2.0, sections 8.6 / 8.7). Streams: interleaved I/Q doubles, stream 0
+// the reference. Mixer ids 0..1, estimator ids 0..3.
+void create_divEXT(int id, int run, int nr, int size);
+void destroy_divEXT(int id);
+void flush_divEXT(int id);
+void xdivEXT(int id, int nsamples, double** in, double* out);
+void SetEXTDIVRun(int id, int run);
+void SetEXTDIVNr(int id, int nr);
+void SetEXTDIVOutput(int id, int output);
+void SetEXTDIVRotate(int id, int nr, double* Irotate, double* Qrotate);
+void SetEXTDIVAutoNull(int id, int anull_id);
+
+void create_anullEXT(int id, int run, int nr, int ref, int rate);
+void destroy_anullEXT(int id);
+void flush_anullEXT(int id);
+void SetEXTANULLRun(int id, int run);
+void SetEXTANULLNr(int id, int nr, int ref);
+void SetEXTANULLSamplerate(int id, int rate);
+void SetEXTANULLPassband(int id, double f_low, double f_high);
+void SetEXTANULLEstBand(int id, double guard, double half_width);
+void SetEXTANULLTau(int id, double tau);
+void SetEXTANULLThreshold(int id, double min_coh);
+void SetEXTANULLHold(int id, int hold);
+void SetEXTANULLMode(int id, int mode);   // 0 floor, 1 passband (2, with NNR: not in this tree)
+void SetEXTANULLAcquire(int id);
+void SetEXTANULLShift(int id, double fshift);
+void SetEXTANULLCombine(int id, int combine);
+void GetEXTANULLWeights(int id, double* Iw, double* Qw);
+void GetEXTANULLInfo(int id, double* info);            // 16 values (anull.h ANULL_INFO_...)
+void GetEXTANULLCombineInfo(int id, double* info);     // 8 values (ANULL_CMB_...)
+void GetEXTANULLSearchInfo(int id, double* info);      // 8 values (ANULL_SRCH_...)
+
 #ifdef __cplusplus
 }
 #endif

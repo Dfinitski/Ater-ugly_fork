@@ -28,6 +28,7 @@
 #include "core/backends/hl2/Hl2TxLevelPolicy.h"
 #include "core/backends/hl2/MetisClient.h"
 #include "core/backends/hl2/MetisProtocol.h"
+#include "core/backends/anan/AnanDiversity.h"   // build 1184
 #include "core/backends/anan/AnanForcedModel.h"
 #include "core/backends/anan/P2Transport.h"
 #include "core/backends/anan/AnanCodecFeed.h"
@@ -3654,6 +3655,12 @@ void Hl2Backend::ananPushCwKeyer()
 void Hl2Backend::fdvTick()
 {
     pushAudioMix();   // build 373: the safety net for any change not pushed at its source
+    // ANAN fork build 1184: the diversity engine (P2Transport) is given RX1's
+    // passband and shift, as the WDSP Guide asks for its estimator
+    // (SetEXTANULLPassband: f_low + shift .. f_high + shift).
+    if (const Receiver* r0 = rx(0))
+        anan::AnanDiversity::instance().setPassband(r0->filterLowHz, r0->filterHighHz, rxShiftHz(*r0),
+                                                    r0->mode.startsWith(QLatin1String("CW")));
     // Build 375: likewise for the codec feed of the audio thread.
     m_codecFwdGainIo.store(codecSpeakerGain(), std::memory_order_relaxed);
     m_codecFwdActiveIo.store(m_metis && m_hw.hasLocalCodec() && !m_codecIoMixActive, std::memory_order_relaxed);
