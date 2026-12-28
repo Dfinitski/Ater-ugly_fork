@@ -5578,7 +5578,23 @@ void SpectrumWidget::drawAnanMarkerData(QPainter& p, int rightEdge, int topInset
         top = topInset;
     const int lines = diffText.isEmpty() ? 2 : 3;   // build 1120
     top = std::min(top, std::max(0, height() - lines * lh));
-    p.setPen(AetherSDR::ThemeManager::instance().color("color.text.primary"));
+    {
+        // ANAN fork build 1192 (operator, 28.12): the lines in a box of their
+        // own, a dark backdrop with a thin border, so they read over the trace
+        // and the waterfall (build 1020 had none).
+        const int padX = 5;
+        const int padY = 2;
+        const int boxW = std::max({freqW, levelW, diffW}) + 2 * padX;
+        const int boxX = left ? cx - gap - boxW + padX : cx + gap - padX;
+        const QRectF box(boxX + 0.5, top - padY + 0.5, boxW - 1, lines * lh + 2 * padY - 1);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        p.setPen(QPen(QColor(0x50, 0x60, 0x70), 1.0));
+        p.setBrush(QColor(8, 12, 18, 215));
+        p.drawRoundedRect(box, 3.0, 3.0);
+        p.setBrush(Qt::NoBrush);
+    }
+    // Light text on the dark box in any theme (the theme's primary text can be dark).
+    p.setPen(QColor(230, 230, 230));
     if (left) {
         const int xr = cx - gap;
         p.drawText(QRect(xr - freqW, top, freqW, lh), Qt::AlignRight | Qt::AlignVCenter, freqText);
