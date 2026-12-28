@@ -65,7 +65,16 @@ QPushButton* button(const QString& text, bool checkable, const char* styleId = "
     auto* b = new QPushButton(text);
     b->setCheckable(checkable);
     b->setFixedHeight(22);
-    ButtonStyles::apply(b, styleId);
+    // ANAN fork build 1186: a button that is checked but disabled (Main /
+    // Aux / Mix with DIV off, Hold / Combine with AUTO off) keeps the plain
+    // background instead of the blue (green) "selected" one.
+    const QString offRule = ButtonStyles::themedEnabled()
+        ? QStringLiteral("QPushButton:checked:disabled { background: {{color.button.ps.background}}; "
+                         "border: 1px solid {{color.button.ps.border}}; "
+                         "color: {{color.button.ps.disabled.text}}; }")
+        : QStringLiteral("QPushButton:checked:disabled { background: #1a2a3a; "
+                         "border: 1px solid #304050; color: #607080; }");
+    ThemeManager::instance().applyStyleSheet(b, ButtonStyles::sheet(styleId) + offRule);
     return b;
 }
 
