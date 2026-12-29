@@ -11950,32 +11950,39 @@ int Hl2Backend::ananCwKeyTrimPercent()
 // Calibration stays in % of the full scale (operator: keep the percents).
 int Hl2Backend::ananDriveCeiling() const
 {
-    if (m_ananModel != anan::AnanModel::Odyssey3)
-        return 255;
-    constexpr int kOdyssey3Ceiling = 130;
-    constexpr int kOdyssey3LowBandCeiling = 70;
-    if (ananTxXvtr())
-        return kOdyssey3Ceiling;
-    if (m_currentBandKey == QLatin1String("160m") || m_currentBandKey == QLatin1String("80m")
-        || m_currentBandKey == QLatin1String("60m") || m_currentBandKey == QLatin1String("40m")
-        || m_currentBandKey == QLatin1String("30m") || m_currentBandKey == QLatin1String("20m"))
-        return kOdyssey3LowBandCeiling;
-    if (!ananOnSixMeters())
-        return kOdyssey3Ceiling;
-    const Receiver* txRx = rx(m_txDdc);
-    const double hz = m_txWantedHz > 0.0 ? m_txWantedHz : (txRx ? txRx->sliceFreqHz : 0.0);
-    if (hz <= 0.0)
-        return kOdyssey3Ceiling;
-    const auto [lo, hi] = txSpanHz(hz);
-    static const std::vector<std::pair<double, double>> kSixMetres = {{50'000'000, 54'000'000}};
-    const auto& bands = m_txBandsHz.empty() ? kSixMetres : m_txBandsHz;
-    for (const auto& [bLo, bHi] : bands) {
-        if (bLo < 49'000'000 || bHi > 55'000'000)
-            continue;   // not a 6 m allocation
-        if (lo >= bLo - 0.5 && hi <= bHi + 0.5)
-            return 255;
-    }
-    return kOdyssey3Ceiling;
+    // ANAN fork build 1214 (operator, 29.12: "I moved this table into the
+    // firmware, so take this conversion out of the Odyssey -- comment it
+    // out"). The per-band ceilings (70 on 160 ... 20 m, 130 elsewhere and
+    // through a transverter, 255 inside the 6 m amateur band) now live in
+    // the Odyssey-3 firmware; the program sends the full scale for every
+    // model. The former code is kept below, commented out.
+    return 255;
+    // if (m_ananModel != anan::AnanModel::Odyssey3)
+    //     return 255;
+    // constexpr int kOdyssey3Ceiling = 130;
+    // constexpr int kOdyssey3LowBandCeiling = 70;
+    // if (ananTxXvtr())
+    //     return kOdyssey3Ceiling;
+    // if (m_currentBandKey == QLatin1String("160m") || m_currentBandKey == QLatin1String("80m")
+    //     || m_currentBandKey == QLatin1String("60m") || m_currentBandKey == QLatin1String("40m")
+    //     || m_currentBandKey == QLatin1String("30m") || m_currentBandKey == QLatin1String("20m"))
+    //     return kOdyssey3LowBandCeiling;
+    // if (!ananOnSixMeters())
+    //     return kOdyssey3Ceiling;
+    // const Receiver* txRx = rx(m_txDdc);
+    // const double hz = m_txWantedHz > 0.0 ? m_txWantedHz : (txRx ? txRx->sliceFreqHz : 0.0);
+    // if (hz <= 0.0)
+    //     return kOdyssey3Ceiling;
+    // const auto [lo, hi] = txSpanHz(hz);
+    // static const std::vector<std::pair<double, double>> kSixMetres = {{50'000'000, 54'000'000}};
+    // const auto& bands = m_txBandsHz.empty() ? kSixMetres : m_txBandsHz;
+    // for (const auto& [bLo, bHi] : bands) {
+    //     if (bLo < 49'000'000 || bHi > 55'000'000)
+    //         continue;   // not a 6 m allocation
+    //     if (lo >= bLo - 0.5 && hi <= bHi + 0.5)
+    //         return 255;
+    // }
+    // return kOdyssey3Ceiling;
 }
 
 double Hl2Backend::ananPaMidDrivePercent()
