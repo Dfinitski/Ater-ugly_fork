@@ -92,6 +92,23 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1216
+
+Full notes: [docs/release-notes-build-1216.md](docs/release-notes-build-1216.md).
+
+- **Noise reduction:** two neural noise reductions for CW (NNR CW Standard and CW Premium),
+  each receiver its own -- right-click the receiver's NR button in CW.
+- **Diversity:** Passband Auto -- the interference in the passband found by a neural network,
+  no Acquire; the estimator now starts on Linux and macOS; the applet's button is named DIV.
+  Guide updated: [English](docs/diversity/Diversity-Guide-EN.pdf),
+  [Russian](docs/diversity/Diversity-Guide-RU.pdf).
+- **Radio:** Disable audio amplifier (the rear speaker jacks; Orion MkII boards and G2, Protocol
+  2). Odyssey-3: the per-band drive limits are now in the radio's firmware -- use this build with
+  that firmware.
+- **Applet panel:** the show / hide shortcut keeps the focus in the main window; the detached
+  panel comes back where it was and at its size; no scroll bar on an empty panel.
+- **Other:** the Ulanzi Dial over Bluetooth on Windows.
+
 ## Build 1203
 
 Full notes: [docs/release-notes-build-1203.md](docs/release-notes-build-1203.md).
@@ -128,25 +145,7 @@ Full notes: [docs/release-notes-build-1163.md](docs/release-notes-build-1163.md)
 - **Noise reduction:** all methods on the common audio again, one for all receivers; the receiver
   row's NR button removed.
 
-## Build 1142
-
-Full notes: [docs/release-notes-build-1142.md](docs/release-notes-build-1142.md).
-
-- **FT8 / FT4 / WSPR:** the new `libftx` 1.30 (WSJT-X 3.0; copy it with the program). Its
-  multi-threaded FT8 decoder (MTD) was removed again after this release (build 1151: it found
-  fewer stations than the standard decoder); instead the standard decoder now decodes the band
-  in parts at the same time, and `ALLCALL7.TXT` is no longer needed. The WSJT-X UDP protocol for loggers (JTAlert, Log4OM,
-  GridTracker, ...), requests accepted on demand; a station map below the mode's waterfall, also
-  in JS8 (click for the card, double-click to call).
-- **RTTY:** macros can be sent again and again; the first transmission after start-up no longer
-  goes out from the microphone; RTTY spots tune to RTTY and put the call into the Call field; a
-  tuning scope (spectrum with mark / space markers, XY); DeepRTTY delay 0.5 / 1 / 4 s.
-- **SWR protection:** half-second windows, the first 0.5 s of RF ignored, never below the power
-  threshold; released on a band, antenna or mode change; "HIGH SWR" on the panadapter.
-- **Panadapter:** the bubble on the S-meter's scale; the marker's level holds its peak. No more
-  windows flashing at start-up.
-
-Earlier notes: [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1142](docs/release-notes-build-1142.md), [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 

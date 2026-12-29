@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ANAN fork, release 1203 (Passband Auto: build 1205): the Diversity guide (English and Russian) as PDF.
+# ANAN fork, release 1203 (Passband Auto: build 1205; release 1216: the DIV button): the Diversity guide (English and Russian) as PDF.
 # Usage: python3 make_diversity_guide.py <out_dir>
 # Needs reportlab and the DejaVu Sans fonts (Cyrillic).
 
@@ -138,7 +138,7 @@ def build(lang, out):
 TEXT = {
     "en": {
         "title": "Diversity — cancelling local noise",
-        "subtitle": "Ater-ugly_fork build 1205 (AetherSDR for ANAN) · the Div applet and the Div View window",
+        "subtitle": "Ater-ugly_fork build 1216 (AetherSDR for ANAN) · the Div applet and the Div View window",
         "footer": "Ater-ugly_fork · Diversity guide · build 1205",
         "untested": "<b>New in builds 1184–1205, not yet confirmed on a radio.</b> Please report what you "
                     "see (with the log, see the last section).",
@@ -171,7 +171,7 @@ TEXT = {
                    "<b>Transmit safety:</b> a noise antenna close to the transmitting antenna can put a dangerous "
                    "level into the RX2 input while you transmit. Keep them apart or fit a limiter."]),
             ("h", "4. The Div applet"),
-            ("p", "Open it with the <b>Div</b> button on the applet bar."),
+            ("p", "Open it with the <b>DIV</b> button on the applet bar."),
             ("t", ([["Control", "What it does"],
                     ["DIV", "Diversity on / off."],
                     ["AUTO", "The estimator finds the gain and phase itself and keeps them current. Off: Gain / Phase by hand."],
@@ -274,7 +274,7 @@ TEXT = {
     },
     "ru": {
         "title": "Диверсити — подавление местных помех",
-        "subtitle": "Ater-ugly_fork, сборка 1205 (AetherSDR для ANAN) · апплет Div и окно Div View",
+        "subtitle": "Ater-ugly_fork, сборка 1216 (AetherSDR для ANAN) · апплет Div и окно Div View",
         "footer": "Ater-ugly_fork · Руководство по диверсити · сборка 1205",
         "untested": "<b>Новое в сборках 1184–1205, на радио ещё не подтверждено.</b> Сообщайте, что "
                     "получается (с логом, см. последний раздел).",
@@ -307,7 +307,7 @@ TEXT = {
                    "<b>Осторожно на передаче:</b> если шумовая антенна близко к передающей, на вход RX2 при передаче "
                    "может попасть опасный уровень. Разнесите антенны или поставьте ограничитель."]),
             ("h", "4. Апплет Div"),
-            ("p", "Открывается кнопкой <b>Div</b> на панели апплетов."),
+            ("p", "Открывается кнопкой <b>DIV</b> на панели апплетов."),
             ("t", ([["Элемент", "Что делает"],
                     ["DIV", "Включение и выключение диверсити."],
                     ["AUTO", "Оценщик сам находит усиление и фазу и держит их актуальными. Выключено — Gain / Phase вручную."],
