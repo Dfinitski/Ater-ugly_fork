@@ -13345,6 +13345,19 @@ void MainWindow::toggleDetachedAppletPanel()
         return;
     bool floating = false, dockedLeft = false, visible = false;
     appletPanelState(&floating, &dockedLeft, &visible);
+    // ANAN fork build 1209 (operator, 29.12, a user: "after the hotkey hides
+    // the applet panel, the main window loses the focus"). Hidden, the
+    // detached window is torn down -- when it was the active one, Windows
+    // hands the activation to whatever window is next (another program);
+    // shown, the new window takes it from the main window. Either way the
+    // keyboard is no longer the main window's. When the key was pressed in
+    // the main window or in the detached panel, the main window is made
+    // active again afterwards and its focused widget gets the focus back.
+    QWidget* const activeBefore = QApplication::activeWindow();
+    const bool giveBack = activeBefore == this
+        || (m_appletPanelFloatWindow && activeBefore == m_appletPanelFloatWindow);
+    const QPointer<QWidget> focusBefore =
+        activeBefore == this ? QApplication::focusWidget() : nullptr;
     if (floating) {
         // As the window's X (build 1047): back to its wall, hidden.
         qInfo() << "Applet panel shortcut: detached panel hidden";
@@ -13353,6 +13366,19 @@ void MainWindow::toggleDetachedAppletPanel()
         // Detached again, at its saved place and size.
         qInfo() << "Applet panel shortcut: detached panel shown";
         applyAppletPanelState(/*floating=*/true, dockedLeft, /*visible=*/true);
+    }
+    if (giveBack) {
+        // After the window system has done its own activation of the shown
+        // window (or of the next one, for the hidden), not before it.
+        QTimer::singleShot(50, this, [this, focusBefore] {
+            if (isMinimized() || !isVisible())
+                return;
+            raise();
+            activateWindow();
+            if (focusBefore && focusBefore->isVisible() && focusBefore->window() == this)
+                focusBefore->setFocus(Qt::ActiveWindowFocusReason);
+            qInfo() << "Applet panel shortcut: the main window active again";
+        });
     }
 }
 
