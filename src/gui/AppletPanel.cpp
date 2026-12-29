@@ -1418,7 +1418,7 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // controls, popped out also the settings, graphs and readings.
     m_divApplet = new DivApplet;
     {
-        auto divEntry = makeEntry("DIV", "Diversity", m_divApplet, false, m_drawer, m_drawerLayout, "Div");
+        auto divEntry = makeEntry("DIV", "Diversity", m_divApplet, false, m_drawer, m_drawerLayout, "DIV");   // build 1211: "DIV", operator
         m_appletOrder.append(divEntry);
         if (auto* c = qobject_cast<ContainerWidget*>(divEntry.widget)) {
             connect(c, &ContainerWidget::dockModeChanged, m_divApplet,
