@@ -57,11 +57,19 @@ private:
         QString path;
         QString productString;
         QVector<unsigned char> lastReport;
+        // ANAN fork build 1207: the HID top-level collection this handle
+        // reads (Windows opens one path per collection) -- the report is
+        // parsed by what it is, not guessed from its length.
+        unsigned short usagePage{0};
+        unsigned short usage{0};
+        int reportsLogged{0};
     };
 
     bool rescan();                      // returns true if at least one device is open
     void closeAll();
     void handleReport(OpenDevice& dev, const unsigned char* data, int len);
+    // Build 1207: one keyboard report (modifiers, reserved, six keys).
+    void handleKeyboardReport(OpenDevice& dev, const unsigned char* data, int len);
 
     // Chord assembly — mirrors EvdevEncoderManager's logic but operates
     // on HID-usage-code-derived keycodes.
