@@ -20169,7 +20169,7 @@ MSVC: `FtUdp.cpp(141): error C2275: 'FtUdp::Status': expected an expression inst
 
 Оператор: «всё вроде работает. Исправь для линукса и мака».
 
-**Ошибка.** В `third_party/wdsp/port/include/wdsp_port.h` (только Linux / macOS, на Windows настоящие intrinsics) `InterlockedBitTestAndSet/Reset` возвращали всё старое слово (`__atomic_fetch_or/and`). Windows возвращает прежнее значение одного бита (0/1), и WDSP проверяет именно так. В `anull.c` `feed()`: `if (InterlockedBitTestAndReset (&a->restart, 1)) a->nfill = 0;` — условие было истинно при каждом вызове, пока в том же слове стоит бит 0, а его снимает только первый кадр worker'а. Кадр так и не набирался, и оценщик диверсити на Linux / macOS не стартовал вообще. Те же макросы с проверкой результата используются в `analyzer.c` (флаги snap) и `channel.c`.
+**Ошибка.** В `third_party/wdsp/port/include/wdsp_port.h` (только Linux / macOS, на Windows настоящие intrinsics) `InterlockedBitTestAndSet/Reset` возвращали всё старое слово (`__atomic_fetch_or/and`). Windows возвращает прежнее значение одного бита (0/1), и WDSP проверяет именно так. В `anull.c` `feed()`: `if (InterlockedBitTestAndReset (&a->restart, 1)) a->nfill = 0;` — условие было истинно при каждом вызове, пока в том же слове стоит бит 0, а его снимает только первый кадр worker'а. Кадр так и не набирался, и оценщик диверсити на Linux / macOS не стартовал вообще. Те же макросы с проверкой результата используются в `analyzer.c` (флаги snap).
 
 **Исправление.** Макросы возвращают `(old >> bit) & 1` (int), как на Windows. Комментарий в заголовке; `AETHERSDR-PATCHES.md` — раздел о слое портирования.
 
