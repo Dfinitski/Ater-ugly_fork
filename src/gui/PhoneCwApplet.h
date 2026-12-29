@@ -16,7 +16,6 @@ class QStackedWidget;
 namespace AetherSDR {
 
 class HGauge;
-class AppletZoom;
 class SliceModel;
 class TransmitModel;
 
@@ -173,24 +172,10 @@ public slots:
     // Switch between Phone and CW sub-panels based on slice mode.
     void setMode(const QString& mode);
 
-    // ANAN fork build 1215: popped out (a window or the canvas), the whole
-    // applet scales with the width it is given -- fonts, controls, gauges,
-    // spacing (AppletZoom); docked it is exactly as before.
-    void setFloating(bool floating);
-
 protected:
     bool eventFilter(QObject* obj, QEvent* ev) override;
-    void resizeEvent(QResizeEvent* ev) override;      // build 1215
-    QSize minimumSizeHint() const override;            // build 1215
 
 private:
-    // Build 1215: the scale for the width now (1 docked), applied a turn later.
-    void scheduleZoom();
-    void applyZoom();
-    AppletZoom* m_zoom{nullptr};
-    bool m_zoomFloating{false};
-    bool m_zoomPending{false};
-
     void buildPhonePanel();
     void buildCwPanel();
     void syncPhoneFromModel();

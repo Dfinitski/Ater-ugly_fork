@@ -1189,21 +1189,7 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     m_appletOrder.append(makeEntry("TX", "TX Controls", m_txApplet, true, m_drawer, m_drawerLayout));
 
     m_phoneCwApplet = new PhoneCwApplet;
-    {
-        auto micEntry = makeEntry("P/CW", "Mic", m_phoneCwApplet, true, m_drawer, m_drawerLayout, "Mic");
-        m_appletOrder.append(micEntry);
-        // ANAN fork build 1215: popped out (a window or the canvas) the Mic
-        // applet scales with its width (PhoneCwApplet::setFloating).
-        if (auto* c = qobject_cast<ContainerWidget*>(micEntry.widget)) {
-            connect(c, &ContainerWidget::dockModeChanged, m_phoneCwApplet,
-                    [this](ContainerWidget::DockMode mode) {
-                        m_phoneCwApplet->setFloating(
-                            mode != ContainerWidget::DockMode::PanelDocked);
-                    });
-            if (!c->isPanelDocked())
-                m_phoneCwApplet->setFloating(true);
-        }
-    }
+    m_appletOrder.append(makeEntry("P/CW", "Mic", m_phoneCwApplet, true, m_drawer, m_drawerLayout, "Mic"));
     syncMicMeterDuplicates();   // build 758
 
     m_eqApplet = new EqApplet;
