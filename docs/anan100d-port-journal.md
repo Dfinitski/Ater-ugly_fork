@@ -20205,6 +20205,21 @@ Windows-сборку не затрагивает.
 
 На устройстве не проверялось.
 
+### Сборка 1208 — «Disable audio amplifier» (Protocol 2, 7000DLE / 8000DLE / G2) (29.12.2026)
+
+Оператор: пользователь говорит, что в Thetis есть Setup → Audio → Options → «Disable rear speaker jacks audio amplifier»; «добавь эту галку в настройках радио, где звук и микрофон, только для профилей, которые поддерживают».
+
+**Как это сделано в Thetis.** `network.c`: High Priority `packetbuf[1400] = xvtr_enable | (!audioamp_enable) << 1 | atu_tune << 2`, то есть байт 1400, бит 1 = усилитель выключен. Галка показывается только на протоколе 2 и только для ANAN-7000D / 8000D / G2 / G2-1K / Anvelina Pro3 / Red Pitaya (`HardwareSpecific.HasAudioAmplifier`).
+
+**Что было у нас.** В `P2Protocol` бит уже был (`HighPriorityOptions::muteSpeakerAmp`, на платах с `BoardProfile::hasSpeakerAmpMute` — ORION2 / SATURN), но транспорт его никогда не выставлял.
+
+**Сделано:**
+- `P2Transport::setSpeakerAmpOff()`: `m_spkAmpOff` идёт в `muteSpeakerAmp` каждого пакета High Priority. Изменение отправляется сразу, в лог пишется. На протоколе 1 и на платах без этого управления ничего не отправляется.
+- `Hl2Backend`: настройка `AnanSpkAmpOff` (по умолчанию выключена, то есть усилитель работает). Поля страницы — `ananSpkAmpOff` и `ananSpkAmpAvail` (`hasSpeakerAmpMute` и не протокол 1). `pushAnanModelOptions` передаёт значение транспорту при подключении и при изменении.
+- `RadioSetupDialog`, ANAN Hardware → «Microphone & Connectors», вторая колонка под XLR: галка «Disable audio amplifier». Показывается только при `ananSpkAmpAvail`.
+
+На радио не проверялось.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

@@ -666,6 +666,11 @@ QVariantMap Hl2Backend::ananHwFields() const
         {QStringLiteral("ananMicTipPtt"), on("AnanMicTipPtt", false)},
         {QStringLiteral("ananMicBias"), on("AnanMicBias", false)},
         {QStringLiteral("ananMicXlr"), on("AnanMicXlr", false)},
+        // Build 1208: "Disable audio amplifier" -- Protocol 2, the boards with
+        // the amplifier control (ORION2 / SATURN), as Thetis offers it.
+        {QStringLiteral("ananSpkAmpAvail"),
+         profile.hasSpeakerAmpMute && !m_ananP1.load(std::memory_order_relaxed)},
+        {QStringLiteral("ananSpkAmpOff"), on("AnanSpkAmpOff", false)},
         {QStringLiteral("ananAdc2GndOnTx"), on("AnanAdc2GndOnTx", true)},
         {QStringLiteral("ananAdc2FullAttOnTx"), on("AnanAdc2FullAttOnTx", true)},   // build 542
         {QStringLiteral("ananAdc1FullAttOnTx"), on("AnanAdc1FullAttOnTx", true)},   // build 561: RX1
@@ -684,7 +689,9 @@ void Hl2Backend::applyAnanHwFields(const QVariantMap& in)
 {
     auto& st = AppSettings::instance();
     bool any = false;
-    for (const char* k : {"AnanMicPttOff", "AnanMicTipPtt", "AnanMicBias", "AnanMicXlr", "AnanAdc2GndOnTx",
+    for (const char* k : {"AnanMicPttOff", "AnanMicTipPtt", "AnanMicBias", "AnanMicXlr",
+                          "AnanSpkAmpOff",   // build 1208
+                          "AnanAdc2GndOnTx",
                           "AnanAdc2FullAttOnTx",   // build 542
                           "AnanAdc1FullAttOnTx",   // build 561
                           "AnanTxBypassBpf", "AnanTxBypassBpf2", "AnanPsCouplerOnTx"}) {
@@ -756,6 +763,10 @@ void Hl2Backend::pushAnanModelOptions()
     if (t.xlrMic && on("AnanMicXlr", false))
         bits |= anan::kMicXlr;
     QMetaObject::invokeMethod(m_metis, "setMicControl", Qt::QueuedConnection, Q_ARG(int, bits));
+    // Build 1208: the audio amplifier (the transport sends it only where the
+    // board has it, over Protocol 2).
+    QMetaObject::invokeMethod(m_metis, "setSpeakerAmpOff", Qt::QueuedConnection,
+                              Q_ARG(bool, on("AnanSpkAmpOff", false)));
     QMetaObject::invokeMethod(m_metis, "setAdc1GroundOnTx", Qt::QueuedConnection,
                               Q_ARG(bool, on("AnanAdc2GndOnTx", true)));
     QMetaObject::invokeMethod(m_metis, "setAdc1FullAttOnTx", Qt::QueuedConnection,   // build 542

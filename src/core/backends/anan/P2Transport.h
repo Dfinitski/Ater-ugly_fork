@@ -271,6 +271,12 @@ public:
     // ANAN fork build 637: transmit through a transverter set Disable PA --
     // the PA off (General) and the transverter T/R relay on (High Priority).
     Q_INVOKABLE void setXvtrTx(bool on);
+    // ANAN fork build 1208 (operator, 29.12, a user: Thetis Setup > Audio >
+    // Options "Disable rear speaker jacks audio amplifier"): Protocol 2 High
+    // Priority byte 1400 bit 1 -- the radio's audio amplifier off. Sent only
+    // on the boards that have it (BoardProfile::hasSpeakerAmpMute: ORION2 /
+    // SATURN, as Thetis HardwareSpecific.HasAudioAmplifier).
+    Q_INVOKABLE void setSpeakerAmpOff(bool off);
     Q_INVOKABLE void setLna(bool on);
     // ANAN-100D port: User Out (open collector) matrices -- 11 RX band masks,
     // 11 TX band masks (bit n = OC n+1) and 7 TX pin actions (OcTxAction).
@@ -657,6 +663,7 @@ private:
     int m_rxAnt = 0;   // 0..2 = ANT1..ANT3
     bool m_tunerStart = false;
     bool m_xvtrTx = false;   // build 637
+    bool m_spkAmpOff = false;   // build 1208
     bool m_lna = false;
     OcMatrix m_oc;
     WidebandOptions m_wb;

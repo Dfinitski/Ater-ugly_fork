@@ -864,6 +864,7 @@ void P2Transport::sendHighPriority(bool run)
     o.rxAntenna = m_rxAnt;
     o.clientTune = m_tunerStart;   // build 962: ClientControl TUNE bit (spec v4.4)
     o.xvtrEnable = m_xvtrTx;   // build 637
+    o.muteSpeakerAmp = m_spkAmpOff;   // build 1208 (the board gate is boardHasSpeakerAmpMute)
     o.alexPreamp = m_lna;
     o.txAntenna = m_txAnt;
     o.psEnabled = m_psEnabled;
@@ -2425,6 +2426,19 @@ void P2Transport::setTunerStart(bool on)
             sendGeneral();   // build 972: byte 58 bit [1]
         sendHighPriority(true);
     }
+}
+
+void P2Transport::setSpeakerAmpOff(bool off)
+{
+    if (off == m_spkAmpOff)
+        return;
+    m_spkAmpOff = off;
+    qCInfo(lcAnanP2T) << "ANAN: audio amplifier" << (off ? "OFF" : "on")
+                      << (m_p1 ? "(Protocol 1: no such control, nothing sent)"
+                               : m_profile.hasSpeakerAmpMute ? "(P2 High Priority byte 1400 bit 1)"
+                                                             : "(this board has no such control, nothing sent)");
+    if (m_run && m_configured && !m_p1)
+        sendHighPriority(true);
 }
 
 void P2Transport::setXvtrTx(bool on)

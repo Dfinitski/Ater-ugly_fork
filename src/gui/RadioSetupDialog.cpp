@@ -4702,6 +4702,11 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
         "Bias voltage for an electret microphone.");
     auto* micXlrChk = mkChk(connCol2, "Balanced XLR microphone input", "ananHwMicXlr",
         "ANAN-G2: the balanced XLR input instead of the 3.5 mm jack.");
+    // ANAN fork build 1208 (operator, 29.12: a user -- Thetis Setup > Audio >
+    // Options "Disable rear speaker jacks audio amplifier"). Shown only where
+    // the radio has it: Protocol 2, 7000DLE / 8000DLE / G2 boards.
+    auto* spkAmpChk = mkChk(connCol2, "Disable audio amplifier", "ananHwSpkAmpOff",
+        "Switches the radio's audio amplifier (the rear speaker jacks) off.");
     // Build 542 (operator, 20.11): both on by default; switching either off
     // asks first -- without them the RX2 input can be damaged on transmit.
     // Build 561 (operator, 21.11): the same for RX1, above it.
@@ -4932,7 +4937,7 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
     const QPointer<QComboBox> pageGuard(modelCombo);   // build 439 (was the Dither box)
     m_hl2HardwareReseed = [this, pageGuard, noRadioLbl, controls,
                            modelCombo, psNote, micPttChk, micTipChk, micBiasChk, micXlrChk,
-                           gndChk, fullAttChk, fullAtt1Chk, txBypassChk, txBypass2Chk, psCouplerChk, connNone, connGroup, forceModelChk,
+                           spkAmpChk, gndChk, fullAttChk, fullAtt1Chk, txBypassChk, txBypass2Chk, psCouplerChk, connNone, connGroup, forceModelChk,
                            forceNote, hl2Group, hl2W] {
         if (!pageGuard)
             return;
@@ -4985,12 +4990,13 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
                 "from the next connection.").arg(reported));
             forceNote->setVisible(forced);
             const bool adc2 = m.value(QStringLiteral("ananAdc2Bank")).toBool();
-            for (QCheckBox* c : {micPttChk, micTipChk, micBiasChk, micXlrChk, gndChk})
+            for (QCheckBox* c : {micPttChk, micTipChk, micBiasChk, micXlrChk, spkAmpChk, gndChk})
                 c->blockSignals(true);
             micPttChk->setChecked(!m.value(QStringLiteral("ananMicPttOff")).toBool());
             micTipChk->setChecked(m.value(QStringLiteral("ananMicTipPtt")).toBool());
             micBiasChk->setChecked(m.value(QStringLiteral("ananMicBias")).toBool());
             micXlrChk->setChecked(m.value(QStringLiteral("ananMicXlr")).toBool());
+            spkAmpChk->setChecked(m.value(QStringLiteral("ananSpkAmpOff")).toBool());   // build 1208
             gndChk->setChecked(m.value(QStringLiteral("ananAdc2GndOnTx"), true).toBool());
             {   // build 542
                 const QSignalBlocker b(fullAttChk);
@@ -5004,12 +5010,13 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
                 txBypassChk->setChecked(m.value(QStringLiteral("ananTxBypassBpf")).toBool());
                 psCouplerChk->setChecked(m.value(QStringLiteral("ananPsCouplerOnTx")).toBool());
             }
-            for (QCheckBox* c : {micPttChk, micTipChk, micBiasChk, micXlrChk, gndChk})
+            for (QCheckBox* c : {micPttChk, micTipChk, micBiasChk, micXlrChk, spkAmpChk, gndChk})
                 c->blockSignals(false);
             micPttChk->setVisible(orion);
             micTipChk->setVisible(orion);
             micBiasChk->setVisible(orion);
             micXlrChk->setVisible(xlr);
+            spkAmpChk->setVisible(m.value(QStringLiteral("ananSpkAmpAvail")).toBool());   // build 1208
             gndChk->setVisible(adc2);
             // ANAN fork build 671 (operator, 24.11: "I don't see the box for
             // the attenuator on transmit for the second receiver, and this is
@@ -5106,6 +5113,9 @@ QWidget* RadioSetupDialog::buildHl2HardwareTab()
     });
     connect(micXlrChk, &QCheckBox::toggled, this, [apply](bool on) {
         apply(QVariantMap{{QStringLiteral("ananMicXlr"), on}});
+    });
+    connect(spkAmpChk, &QCheckBox::toggled, this, [apply](bool on) {   // build 1208
+        apply(QVariantMap{{QStringLiteral("ananSpkAmpOff"), on}});
     });
     // Build 542: switching an RX2 protection off is confirmed first; "Cancel"
     // puts the tick back and nothing is sent.
