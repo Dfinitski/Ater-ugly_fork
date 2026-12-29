@@ -382,15 +382,22 @@ DivApplet::DivApplet(QWidget* parent)
         m_mode = new QComboBox;
         m_mode->addItem(tr("Wideband"));
         m_mode->addItem(tr("Passband"));
+        // ANAN fork build 1205 (operator, 28.12): WDSP 2.2.0's passband mode
+        // with NNR -- a network keeps the wanted signal out of the estimate.
+        m_mode->addItem(tr("Passband Auto"));
         applyComboStyle(m_mode);
         m_mode->setToolTip(tr("Wideband: local noise heard across the spectrum (switching supplies,\n"
                               "power lines) -- found beside the passband, nothing to press.\n"
                               "Passband: interference only in the passband (an inverter's warble) --\n"
-                              "press Acquire between overs, while it is heard and the station is not"));
+                              "press Acquire between overs, while it is heard and the station is not.\n"
+                              "Passband Auto: the same interference, found by itself -- a neural network\n"
+                              "(NNR, voice or CW model by the mode) keeps the station out of the estimate.\n"
+                              "Not in the digital modes: Wideband runs there instead"));
         row->addWidget(m_mode, 1);
         m_acquireBtn = button(tr("Acquire"), false);
         m_acquireBtn->setToolTip(tr("Passband mode: show the estimator the interference -- press while it\n"
-                                    "is there and the wanted station is not (between overs)"));
+                                    "is there and the wanted station is not (between overs).\n"
+                                    "Passband Auto: starts its search afresh (seldom needed)"));
         row->addWidget(m_acquireBtn);
         vbox->addLayout(row);
     }
@@ -748,7 +755,7 @@ void DivApplet::updateEnables()
     const bool autoOn = m_autoBtn->isChecked();
     m_autoBtn->setEnabled(on);
     m_mode->setEnabled(on && autoOn);
-    m_acquireBtn->setEnabled(on && autoOn && m_mode->currentIndex() == 1);
+    m_acquireBtn->setEnabled(on && autoOn && m_mode->currentIndex() >= 1);   // build 1205: and Auto
     m_gain->setEnabled(on && !autoOn);
     m_phase->setEnabled(on && !autoOn);
     for (QPushButton* b : {m_outRef, m_outAux, m_outMix})
@@ -806,13 +813,16 @@ void DivApplet::refresh()
         text = s.output == 2 ? tr("Gain %1, phase %2°").arg(db1(s.gainDb)).arg(int(std::lround(s.phaseDeg)))
                              : (s.output == 0 ? tr("Main antenna alone") : tr("Aux antenna alone"));
     } else {
+        // Build 1205: the mode in force (Passband Auto is Wideband in the
+        // digital modes).
+        const int mode = st.modeInForce >= 0 ? st.modeInForce : s.mode;
         switch (state) {
         case 1:
-            lampText = s.mode == 1 ? tr("ACQUIRE") : tr("START");
+            lampText = mode == 1 ? tr("ACQUIRE") : mode == 2 ? tr("SEARCH") : tr("START");
             lampBg = QStringLiteral("#0a5a90");
             lampFg = QStringLiteral("#ffffff");
-            text = s.mode == 1 ? tr("Acquiring...") : tr("Starting...");
-            if (s.mode == 1 && st.search[0] > 0)
+            text = mode == 1 ? tr("Acquiring...") : mode == 2 ? tr("Searching...") : tr("Starting...");
+            if (mode >= 1 && st.search[0] > 0)
                 text = tr("Searching %1 / %2").arg(int(st.search[1])).arg(int(st.search[2]));
             break;
         case 2:
@@ -832,10 +842,11 @@ void DivApplet::refresh()
             text = tr("Held, %1").arg(db1(in[4]));
             break;
         case 5:
-            lampText = tr("ACQUIRE?");
+            lampText = mode == 2 ? tr("NO NNR") : tr("ACQUIRE?");
             lampBg = QStringLiteral("#c06010");
             lampFg = QStringLiteral("#ffffff");
-            text = tr("Press Acquire while the interference is heard alone");
+            text = mode == 2 ? tr("NNR unavailable at this sample rate -- use Passband")
+                             : tr("Press Acquire while the interference is heard alone");
             break;
         case 6:
             lampText = tr("HOLDING");
@@ -849,6 +860,8 @@ void DivApplet::refresh()
         }
         if (s.output != 2)
             text = tr("Not heard: Hear is not Mix");
+        else if (s.mode == 2 && st.modeInForce == 0)
+            text += tr(" (Passband Auto: Wideband in the digital modes)");
         else if (s.combine && st.combine[0] == 3.0)
             text += tr(", combining %1%2").arg(st.combine[5] >= 0.0 ? QStringLiteral("+") : QString()).arg(db1(st.combine[5]));
         if (in[9] > 0.0)

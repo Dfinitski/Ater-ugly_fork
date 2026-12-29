@@ -7,6 +7,7 @@
 #include "aether_wdsp.h"                        // build 1184: the Diversity Mixer, the estimator
 #include "core/AppSettings.h"
 #include "core/backends/anan/AnanUiState.h"   // build 751
+#include "core/dsp/FftwPlannerLock.h"          // build 1205: the estimator's NNR front end
 
 #include <QStringList>
 #include <QCoreApplication>
@@ -1768,9 +1769,16 @@ void P2Transport::divApply()
         qCInfo(lcAnanP2T) << "ANAN diversity: WDSP mixer and adaptive null estimator made at" << rate << "Hz";
     }
     if (rate != m_divRate) {
-        m_divRate = rate;
-        SetEXTANULLSamplerate(0, rate);
-        flush_anullEXT(0);
+        // Build 1205: re-plans the estimator's FFTs (and, in Passband Auto,
+        // makes its NNR front end anew) -- under the process-wide FFTW planner
+        // lock, taken only if free: this thread carries the streams, and a
+        // busy planner (a receiver opening) means trying again next packet.
+        std::unique_lock<std::mutex> planLock(AetherSDR::fftwPlannerMutex(), std::try_to_lock);
+        if (planLock.owns_lock()) {
+            m_divRate = rate;
+            SetEXTANULLSamplerate(0, rate);
+            flush_anullEXT(0);
+        }
     }
     // A change of band or antenna: the estimator starts over (WDSP Guide 8.7.5).
     const std::uint32_t nco = m_rxHz[0];
@@ -1790,8 +1798,28 @@ void P2Transport::divApply()
     unsigned gen = 0;
     const AnanDivSettings s = AnanDiversity::instance().settings(gen);
     double lo = 0.0, hi = 0.0, shift = 0.0;
-    bool cw = false;
-    const bool pbValid = AnanDiversity::instance().passband(lo, hi, shift, cw);
+    int modeKind = AnanDiversity::kModeVoice;
+    const bool pbValid = AnanDiversity::instance().passband(lo, hi, shift, modeKind);
+    const bool cw = modeKind == AnanDiversity::kModeCw;
+    // ANAN fork build 1205 (operator, 28.12): Passband Auto -- the passband
+    // mode with NNR (WDSP 2.2.0, the NNR layer of 2.11 since build 1204): a
+    // network keeps the wanted signal out of the estimate, so no Acquire. Its
+    // model follows RX1's mode (WDSP Guide 8.7.5: Standard voice in the voice
+    // modes, Standard CW in CW); not in the data modes, where the models would
+    // take a data signal for interference (8.7.3) -- Wideband there.
+    int anullMode = s.mode;
+    if (anullMode == 2 && modeKind == AnanDiversity::kModeData)
+        anullMode = 0;
+    const int nnrSlot = cw ? 2 : 0;
+    // Into or out of it, or another model: WDSP makes the NNR front end anew
+    // (a model of ~2 ms and an FFTW_ESTIMATE plan) -- under the planner lock,
+    // only if free (see the rate above); the settings stay pending till then.
+    std::unique_lock<std::mutex> planLock;
+    if ((anullMode == 2) != (m_divAnullMode == 2) || (anullMode == 2 && nnrSlot != m_divNnrSlot)) {
+        planLock = std::unique_lock<std::mutex>(AetherSDR::fftwPlannerMutex(), std::try_to_lock);
+        if (!planLock.owns_lock())
+            return;
+    }
     m_divGen = gen;
 
     SetEXTDIVRun(0, 1);
@@ -1814,12 +1842,23 @@ void P2Transport::divApply()
     SetEXTANULLEstBand(0, s.guard, s.halfWidth);
     SetEXTANULLCombine(0, s.combine ? 1 : 0);
     SetEXTANULLHold(0, s.hold ? 1 : 0);
-    SetEXTANULLMode(0, s.mode == 1 ? 1 : 0);
+    // The model first, so that a change of both starts the estimator over
+    // only once (WDSP Guide 8.7.5).
+    SetEXTANULLNNRModel(0, nnrSlot);
+    SetEXTANULLMode(0, anullMode);
+    if (anullMode != m_divAnullMode)
+        qCInfo(lcAnanP2T) << "ANAN diversity: estimator mode"
+                          << (anullMode == 2 ? (cw ? "Passband Auto (NNR, CW model)" : "Passband Auto (NNR, voice model)")
+                              : anullMode == 1 ? "Passband" : "Wideband")
+                          << (s.mode == 2 && anullMode == 0 ? "(Passband Auto is not used in the data modes)" : "");
+    m_divAnullMode = anullMode;
+    m_divNnrSlot = nnrSlot;
+    planLock = {};
     if (pbValid) {
-        // CW in the passband mode: 200 .. 3000 Hz on the receiver's sideband,
+        // CW in the passband modes: 200 .. 3000 Hz on the receiver's sideband,
         // not the narrow filter (WDSP Guide 8.7.2 / 8.7.4); the null is heard
         // in the filter all the same.
-        if (cw && s.mode == 1) {
+        if (cw && anullMode >= 1) {
             if (hi <= 0.0) {
                 lo = -3000.0;
                 hi = -200.0;
@@ -1957,6 +1996,7 @@ void P2Transport::divPublish()
     st.available = st.reason.isEmpty();
     st.feeding = m_divFeeding;
     st.rateHz = m_divRate;
+    st.modeInForce = m_divMade ? m_divAnullMode : -1;   // build 1205
     if (m_divMade) {
         GetEXTANULLInfo(0, st.info.data());
         GetEXTANULLCombineInfo(0, st.combine.data());

@@ -737,6 +737,8 @@ private:
     unsigned m_divAcquireSeen = 0;
     unsigned m_divRestartSeen = 0;
     int m_divRefSeen = -1;
+    int m_divAnullMode = 0;         // build 1205: the estimator's mode in force (0 / 1 / 2)
+    int m_divNnrSlot = 0;           // build 1205: its NNR model (0 voice, 2 CW)
     std::uint32_t m_divNcoHz = 0;
     int m_divRxAntSeen = -1;
     std::optional<std::uint32_t> m_divSeq;

@@ -3658,9 +3658,16 @@ void Hl2Backend::fdvTick()
     // ANAN fork build 1184: the diversity engine (P2Transport) is given RX1's
     // passband and shift, as the WDSP Guide asks for its estimator
     // (SetEXTANULLPassband: f_low + shift .. f_high + shift).
-    if (const Receiver* r0 = rx(0))
-        anan::AnanDiversity::instance().setPassband(r0->filterLowHz, r0->filterHighHz, rxShiftHz(*r0),
-                                                    r0->mode.startsWith(QLatin1String("CW")));
+    // Build 1205: and the kind of its mode (the NNR model of Passband Auto).
+    if (const Receiver* r0 = rx(0)) {
+        const QString& md = r0->mode;
+        const bool voice = md == QLatin1String("LSB") || md == QLatin1String("USB")
+            || md == QLatin1String("AM") || md == QLatin1String("SAM") || md == QLatin1String("DSB")
+            || md == QLatin1String("FM") || md == QLatin1String("NFM");
+        const int kind = md.startsWith(QLatin1String("CW")) ? anan::AnanDiversity::kModeCw
+                       : voice ? anan::AnanDiversity::kModeVoice : anan::AnanDiversity::kModeData;
+        anan::AnanDiversity::instance().setPassband(r0->filterLowHz, r0->filterHighHz, rxShiftHz(*r0), kind);
+    }
     // Build 375: likewise for the codec feed of the audio thread.
     m_codecFwdGainIo.store(codecSpeakerGain(), std::memory_order_relaxed);
     m_codecFwdActiveIo.store(m_metis && m_hw.hasLocalCodec() && !m_codecIoMixActive, std::memory_order_relaxed);

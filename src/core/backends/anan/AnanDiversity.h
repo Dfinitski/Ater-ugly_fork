@@ -46,7 +46,8 @@ struct AnanDivSettings {
     double gainDb = 0.0;         // the auxiliary stream's manual gain, -40 .. +20 dB
     double phaseDeg = 180.0;     // and phase, -180 .. 180 degrees
     bool autoOn = true;          // the estimator sets them (else the manual ones)
-    int mode = 0;                // estimator: 0 floor (wideband), 1 passband (Acquire)
+    int mode = 0;                // estimator: 0 floor (wideband), 1 passband (Acquire),
+                                 // 2 passband with NNR ("Passband Auto", build 1205)
     bool hold = false;           // the estimator's multiplier held
     bool combine = false;        // combining against fading (WDSP 8.7.9)
     double tau = 0.2;            // estimator time-constant, s
@@ -68,6 +69,9 @@ struct AnanDivStatus {
     std::array<double, 8> search{};
     double weightI = 0.0, weightQ = 0.0;   // the auxiliary stream's multiplier in force
     double refLevelDb = -200.0, auxLevelDb = -200.0, outLevelDb = -200.0;   // stream powers, dBFS
+    // Build 1205: the estimator's mode in force -- Passband Auto (2) falls
+    // back to Wideband (0) in the data modes (WDSP Guide 8.7.3); -1 unknown.
+    int modeInForce = -1;
     qint64 updatedMs = 0;
     unsigned seq = 0;            // incremented at each publish
 };
@@ -106,26 +110,31 @@ public:
     void persist() const { save(settings()); }
 
     // RX1's passband in the streams (f_low + shift .. f_high + shift) and its
-    // shift, from Hl2Backend; a change is a new generation.
-    void setPassband(double lowHz, double highHz, double shiftHz, bool cw)
+    // shift, from Hl2Backend; a change is a new generation. Build 1205: and
+    // what kind of mode RX1 is in -- kModeVoice, kModeCw, kModeData (the
+    // NNR model of Passband Auto, or Wideband in its place).
+    static constexpr int kModeVoice = 0;
+    static constexpr int kModeCw = 1;
+    static constexpr int kModeData = 2;
+    void setPassband(double lowHz, double highHz, double shiftHz, int modeKind)
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        if (lowHz == m_pbLow && highHz == m_pbHigh && shiftHz == m_pbShift && cw == m_pbCw)
+        if (lowHz == m_pbLow && highHz == m_pbHigh && shiftHz == m_pbShift && modeKind == m_pbKind)
             return;
         m_pbLow = lowHz;
         m_pbHigh = highHz;
         m_pbShift = shiftHz;
-        m_pbCw = cw;
+        m_pbKind = modeKind;
         m_pbValid = true;
         m_genAtomic.store(++m_gen, std::memory_order_release);
     }
-    bool passband(double& lowHz, double& highHz, double& shiftHz, bool& cw) const
+    bool passband(double& lowHz, double& highHz, double& shiftHz, int& modeKind) const
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         lowHz = m_pbLow;
         highHz = m_pbHigh;
         shiftHz = m_pbShift;
-        cw = m_pbCw;
+        modeKind = m_pbKind;
         return m_pbValid;
     }
 
@@ -183,7 +192,7 @@ private:
             s.phaseDeg -= 360.0;
         while (s.phaseDeg < -180.0)
             s.phaseDeg += 360.0;
-        s.mode = std::clamp(s.mode, 0, 1);
+        s.mode = std::clamp(s.mode, 0, 2);
         s.tau = std::isfinite(s.tau) ? std::clamp(s.tau, 0.064, 5.0) : 0.2;
         s.threshold = std::isfinite(s.threshold) ? std::clamp(s.threshold, 0.0, 1.0) : 0.25;
         s.guard = std::isfinite(s.guard) ? std::clamp(s.guard, 0.0, 20000.0) : 1500.0;
@@ -216,7 +225,7 @@ private:
     unsigned m_gen = 1;
     std::atomic<unsigned> m_genAtomic{1};
     double m_pbLow = 150.0, m_pbHigh = 2850.0, m_pbShift = 0.0;
-    bool m_pbCw = false;
+    int m_pbKind = kModeVoice;
     bool m_pbValid = false;
     AnanDivStatus m_status;
 };

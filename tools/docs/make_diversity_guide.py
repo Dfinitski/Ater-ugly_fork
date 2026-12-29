@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ANAN fork, release 1203: the Diversity guide (English and Russian) as PDF.
+# ANAN fork, release 1203 (Passband Auto: build 1205): the Diversity guide (English and Russian) as PDF.
 # Usage: python3 make_diversity_guide.py <out_dir>
 # Needs reportlab and the DejaVu Sans fonts (Cyrillic).
 
@@ -138,9 +138,9 @@ def build(lang, out):
 TEXT = {
     "en": {
         "title": "Diversity — cancelling local noise",
-        "subtitle": "Ater-ugly_fork build 1203 (AetherSDR for ANAN) · the Div applet and the Div View window",
-        "footer": "Ater-ugly_fork · Diversity guide · build 1203",
-        "untested": "<b>New in build 1184–1202, not yet confirmed on a radio.</b> Please report what you "
+        "subtitle": "Ater-ugly_fork build 1205 (AetherSDR for ANAN) · the Div applet and the Div View window",
+        "footer": "Ater-ugly_fork · Diversity guide · build 1205",
+        "untested": "<b>New in builds 1184–1205, not yet confirmed on a radio.</b> Please report what you "
                     "see (with the log, see the last section).",
         "fig": {"main_ant": "main antenna", "noise_src": "noise source", "noise_ant": "noise antenna",
                 "radio": "ANAN (two ADCs)", "in1": "RX1 antennas (ADC1)", "in2": "RX2 input (ADC2)"},
@@ -175,10 +175,13 @@ TEXT = {
             ("t", ([["Control", "What it does"],
                     ["DIV", "Diversity on / off."],
                     ["AUTO", "The estimator finds the gain and phase itself and keeps them current. Off: Gain / Phase by hand."],
-                    ["Wideband / Passband", "Wideband: noise across the band (switching supplies, power lines), measured "
-                                            "beside the passband — nothing to press. Passband: interference only inside "
-                                            "the passband (an inverter's warble) — needs Acquire."],
-                    ["Acquire", "Passband mode: press it in a pause, while only the interference is heard."],
+                    ["Wideband / Passband / Passband Auto", "Wideband: noise across the band (switching supplies, power "
+                                            "lines), measured beside the passband — nothing to press. Passband: "
+                                            "interference only inside the passband (an inverter's warble) — needs "
+                                            "Acquire. Passband Auto: the same interference, found by itself — a neural "
+                                            "network keeps the wanted station out of the estimate (section 6)."],
+                    ["Acquire", "Passband mode: press it in a pause, while only the interference is heard. "
+                                "Passband Auto: starts the search afresh (seldom needed)."],
                     ["Lamp and state", "What the estimator does now (table in section 9); the text shows the depth in dB."],
                     ["Gain / Phase", "The noise antenna's gain (−40 … +20 dB) and phase (±180°). By hand with AUTO off; "
                                      "with AUTO on they show the estimator's values."],
@@ -199,6 +202,18 @@ TEXT = {
                    "In a pause, while only the interference is heard (no wanted station), press <b>Acquire</b>.",
                    "The lamp goes to <b>NULLING</b>, then <b>HOLDING</b>: the null is held.",
                    "If it shows <b>ACQUIRE?</b>, press Acquire again in a pause."]),
+            ("p", "<b>Passband Auto</b> needs no Acquire. The estimator demodulates the main antenna's passband as "
+                  "a receiver would and runs a neural noise-reduction network (NNR) over it: each frequency adds to "
+                  "the estimate only while the network judges it free of the wanted signal. So it learns in the "
+                  "pauses, between words and between CW elements — in about a second with the interference alone, "
+                  "in 1–3 s when started in the middle of an over. The lamp shows <b>SEARCH</b> (with the "
+                  "frequencies found so far), then <b>NULLING</b>."),
+            ("b", ["The model follows receiver A's mode: the voice model in LSB / USB / AM / FM, the CW model in CW "
+                   "(the estimator then looks at 200–3000 Hz on the receiver's sideband, the null is heard in your "
+                   "filter all the same).",
+                   "Not in the digital modes (DIGU / DIGL, FTX, RTTY, FreeDV): the networks would take a data signal "
+                   "for interference. There Wideband runs instead, and the state text says so.",
+                   "The interference must be coherent over at least about 400 Hz of the passband."]),
             ("h", "7. Manual setting"),
             ("b", ["Switch <b>AUTO</b> off. Find the minimum of the noise with <b>Phase</b>, then deepen it with "
                    "<b>Gain</b>; repeat Phase → Gain a couple of times.",
@@ -231,16 +246,18 @@ TEXT = {
                     ["N/A", "Not available here; the reason is written next to it."],
                     ["WAIT", "PureSignal holds the pair (Protocol 2, transmitting) or the radio is starting."],
                     ["MANUAL", "AUTO off: the manual Gain / Phase are applied."],
-                    ["START / ACQUIRE", "The estimator is starting / acquiring."],
+                    ["START / ACQUIRE / SEARCH", "The estimator is starting / acquiring / searching (Passband Auto)."],
                     ["NULLING", "Cancelling; the text shows the depth in dB."],
                     ["NO NOISE", "No local noise found: the main antenna passes as it is."],
                     ["HELD", "Hold is on."],
                     ["ACQUIRE?", "Passband mode: press Acquire while only the interference is heard."],
-                    ["HOLDING", "Passband mode: the interference is covered, the null is held."]], [35, 135])),
+                    ["HOLDING", "Passband modes: the interference is covered, the null is held."],
+                    ["NO NNR", "Passband Auto: the network is not available at this sample rate — use Passband."]],
+                   [35, 135])),
             ("h", "10. With FTX (FT8 / FT4 / WSPR / JS8)"),
             ("b", ["Works when FTX runs on receiver A (RX1): the decoders take the mixed signal.",
                    "Use <b>Wideband</b>: in an FT8 sub-band someone is almost always transmitting, so Passband / "
-                   "Acquire has no pause to learn from.",
+                   "Acquire has no pause to learn from. Passband Auto turns into Wideband there by itself.",
                    "Keep <b>AUTO</b> on: it follows band changes.",
                    "Protocol 2 with PureSignal: after each own transmission the estimator needs a moment again."]),
             ("h", "11. Checking with one antenna"),
@@ -257,9 +274,9 @@ TEXT = {
     },
     "ru": {
         "title": "Диверсити — подавление местных помех",
-        "subtitle": "Ater-ugly_fork, сборка 1203 (AetherSDR для ANAN) · апплет Div и окно Div View",
-        "footer": "Ater-ugly_fork · Руководство по диверсити · сборка 1203",
-        "untested": "<b>Новое в сборках 1184–1202, на радио ещё не подтверждено.</b> Сообщайте, что "
+        "subtitle": "Ater-ugly_fork, сборка 1205 (AetherSDR для ANAN) · апплет Div и окно Div View",
+        "footer": "Ater-ugly_fork · Руководство по диверсити · сборка 1205",
+        "untested": "<b>Новое в сборках 1184–1205, на радио ещё не подтверждено.</b> Сообщайте, что "
                     "получается (с логом, см. последний раздел).",
         "fig": {"main_ant": "основная антенна", "noise_src": "источник помех", "noise_ant": "шумовая антенна",
                 "radio": "ANAN (два АЦП)", "in1": "антенны RX1 (АЦП1)", "in2": "вход RX2 (АЦП2)"},
@@ -294,10 +311,13 @@ TEXT = {
             ("t", ([["Элемент", "Что делает"],
                     ["DIV", "Включение и выключение диверсити."],
                     ["AUTO", "Оценщик сам находит усиление и фазу и держит их актуальными. Выключено — Gain / Phase вручную."],
-                    ["Wideband / Passband", "Wideband: шум по всему диапазону (импульсные блоки, ЛЭП), измеряется рядом "
-                                            "с полосой — нажимать ничего не нужно. Passband: помеха только в полосе "
-                                            "(трель инвертора) — нужен Acquire."],
-                    ["Acquire", "Режим Passband: нажать в паузе, когда слышна одна помеха."],
+                    ["Wideband / Passband / Passband Auto", "Wideband: шум по всему диапазону (импульсные блоки, ЛЭП), "
+                                            "измеряется рядом с полосой — нажимать ничего не нужно. Passband: помеха "
+                                            "только в полосе (трель инвертора) — нужен Acquire. Passband Auto: та же "
+                                            "помеха, но находится сама — нейросеть не пускает полезную станцию в "
+                                            "оценку (раздел 6)."],
+                    ["Acquire", "Режим Passband: нажать в паузе, когда слышна одна помеха. Passband Auto: начать "
+                                "поиск заново (нужно редко)."],
                     ["Лампа и состояние", "Что сейчас делает оценщик (таблица в разделе 9); в тексте — глубина в дБ."],
                     ["Gain / Phase", "Усиление (−40 … +20 дБ) и фаза (±180°) шумовой антенны. Вручную при выключенном "
                                      "AUTO; при включённом показывают значения оценщика."],
@@ -318,6 +338,18 @@ TEXT = {
                    "В паузе, когда слышна только помеха (без полезной станции), нажмите <b>Acquire</b>.",
                    "Лампа перейдёт в <b>NULLING</b>, затем в <b>HOLDING</b>: подавление держится.",
                    "Если горит <b>ACQUIRE?</b>, нажмите Acquire ещё раз в паузе."]),
+            ("p", "<b>Passband Auto</b> обходится без Acquire. Оценщик демодулирует полосу основной антенны, как "
+                  "приёмник, и пропускает её через нейросетевой шумодав (NNR): каждая частота идёт в оценку только "
+                  "тогда, когда сеть считает её свободной от полезного сигнала. Поэтому он учится в паузах, между "
+                  "словами и между посылками CW — примерно за секунду, если слышна одна помеха, и за 1–3 с, если "
+                  "включён посреди передачи. Лампа показывает <b>SEARCH</b> (с числом найденных частот), затем "
+                  "<b>NULLING</b>."),
+            ("b", ["Модель следует за модой приёмника A: голосовая в LSB / USB / AM / FM, CW-модель в CW (тогда "
+                   "оценщик смотрит полосу 200–3000 Гц на боковой приёмника, а подавление всё равно слышно в вашем "
+                   "фильтре).",
+                   "Не в цифровых модах (DIGU / DIGL, FTX, RTTY, FreeDV): сети приняли бы цифровой сигнал за помеху. "
+                   "Там вместо него работает Wideband, и это написано в строке состояния.",
+                   "Помеха должна быть когерентной хотя бы на 400 Гц полосы."]),
             ("h", "7. Ручная установка"),
             ("b", ["Выключите <b>AUTO</b>. Ползунком <b>Phase</b> найдите минимум шума, затем углубите его ползунком "
                    "<b>Gain</b>; повторите Phase → Gain пару раз.",
@@ -353,16 +385,18 @@ TEXT = {
                     ["N/A", "Здесь недоступно; причина написана рядом."],
                     ["WAIT", "Пару держит PureSignal (Protocol 2, передача) или радио запускается."],
                     ["MANUAL", "AUTO выключен: применяются ручные Gain / Phase."],
-                    ["START / ACQUIRE", "Оценщик запускается / захватывает."],
+                    ["START / ACQUIRE / SEARCH", "Оценщик запускается / захватывает / ищет (Passband Auto)."],
                     ["NULLING", "Подавляет; в тексте — глубина в дБ."],
                     ["NO NOISE", "Местной помехи нет: основная антенна проходит без изменений."],
                     ["HELD", "Включён Hold."],
                     ["ACQUIRE?", "Режим Passband: нажмите Acquire, когда слышна одна помеха."],
-                    ["HOLDING", "Режим Passband: помеха накрыта, подавление держится."]], [35, 135])),
+                    ["HOLDING", "Режимы Passband: помеха накрыта, подавление держится."],
+                    ["NO NNR", "Passband Auto: сеть недоступна на этой частоте дискретизации — выберите Passband."]],
+                   [35, 135])),
             ("h", "10. Вместе с FTX (FT8 / FT4 / WSPR / JS8)"),
             ("b", ["Работает, если FTX на приёмнике A (RX1): декодеры получают смешанный сигнал.",
                    "Используйте <b>Wideband</b>: в полосе FT8 почти всегда кто-то передаёт, и Passband / Acquire "
-                   "негде учиться.",
+                   "негде учиться. Passband Auto там сам переходит в Wideband.",
                    "Держите <b>AUTO</b> включённым: он следует за сменой диапазона.",
                    "Protocol 2 с PureSignal: после каждой своей передачи оценщику снова нужно мгновение."]),
             ("h", "11. Проверка одной антенной"),

@@ -1558,8 +1558,10 @@ section 8.7). The rest of the tree stays 2.10. Local changes to the 2.2.0 files:
   `wdsp_set_thread_name()` does nothing. Until build 1204 2.10's networks were
   not slotted by rate (`nnet_probe_slot()`) and a stub stood in for it, so the
   passband mode with NNR was not here; patch 42 brought the NNR layer of 2.11
-  (which is 2.2.0's) and the stub went: that mode is as in 2.2.0 now (the host
-  does not offer it yet).
+  (which is 2.2.0's) and the stub went: that mode is as in 2.2.0 now. The host
+  offers it since build 1205 as "Passband Auto" (`SetEXTANULLNNRModel()`
+  declared in `include/aether_wdsp.h`; voice Standard / CW Standard by RX1's
+  mode, Wideband in the data modes).
 
 The calls are declared in `include/aether_wdsp.h`. Host: `P2Transport`
 (DDC0 / DDC1 synchronised on the two ADCs), `AnanDiversity.h`, `DivApplet`.

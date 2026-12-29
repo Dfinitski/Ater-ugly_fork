@@ -644,7 +644,10 @@ void SetEXTANULLEstBand(int id, double guard, double half_width);
 void SetEXTANULLTau(int id, double tau);
 void SetEXTANULLThreshold(int id, double min_coh);
 void SetEXTANULLHold(int id, int hold);
-void SetEXTANULLMode(int id, int mode);   // 0 floor, 1 passband (2, with NNR: not in this tree)
+void SetEXTANULLMode(int id, int mode);   // 0 floor, 1 passband, 2 passband with NNR (build 1204/1205)
+// Build 1205: the NNR model of the passband mode with NNR -- slot 0 (voice
+// Standard) in the voice modes, 2 (CW Standard) in CW (WDSP Guide 8.7.5).
+void SetEXTANULLNNRModel(int id, int slot);
 void SetEXTANULLAcquire(int id);
 void SetEXTANULLShift(int id, double fshift);
 void SetEXTANULLCombine(int id, int combine);
