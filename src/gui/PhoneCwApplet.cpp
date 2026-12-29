@@ -3,6 +3,7 @@
 #include "VoiceModeGate.h"   // isCwMode() — one CW-mode list, not thirteen
 #include "ComboStyle.h"
 #include "HGauge.h"
+#include "AppletZoom.h"   // ANAN fork build 1215
 #include "ButtonStyles.h"   // ANAN fork build 771
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -31,6 +32,7 @@
 #include <QToolTip>
 #include <QTimer>
 #include <QMouseEvent>
+#include <QResizeEvent>
 #include <QStyleOptionComboBox>
 #include <QDir>
 #include <QStandardPaths>
@@ -153,6 +155,91 @@ PhoneCwApplet::PhoneCwApplet(QWidget* parent)
     m_stack->setCurrentIndex(0);  // Phone by default
 
     outer->addWidget(m_stack);
+}
+
+// ── ANAN fork build 1215: scaling when popped out ──────────────────────────
+//
+// Operator (29.12): "let us try to make the MIC applet scalable, I want to see
+// what comes out". Popped out, the scale is the applet's width over the width
+// it has docked (kZoomDesignWidth), 1x .. 3x: widen the window and everything
+// grows, the window's height following the content; narrow it and it shrinks
+// back, never below the docked size. Docked: scale 1, exactly as before.
+
+namespace {
+constexpr int kZoomDesignWidth = 250;   // the panel's applet width
+constexpr qreal kZoomMax = 3.0;
+}
+
+void PhoneCwApplet::setFloating(bool floating)
+{
+    if (floating == m_zoomFloating && m_zoom)
+        return;
+    m_zoomFloating = floating;
+    if (!m_zoom) {
+        if (!floating)
+            return;   // never popped out: nothing to put back
+        m_zoom = new AppletZoom(this);
+        // HGauge paints its lettering at fixed metrics of its own.
+        m_zoom->setExtraApply([this](qreal s) {
+            for (HGauge* g : {m_levelGauge, m_compGauge, m_alcGainGauge,
+                              m_alcGaugePhone, m_alcGaugeCw}) {
+                if (g)
+                    g->setMetricScale(s);
+            }
+        });
+    }
+    updateGeometry();
+    scheduleZoom();
+}
+
+void PhoneCwApplet::scheduleZoom()
+{
+    if (m_zoomPending)
+        return;
+    m_zoomPending = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_zoomPending = false;
+        applyZoom();
+    });
+}
+
+void PhoneCwApplet::applyZoom()
+{
+    if (!m_zoom)
+        return;
+    qreal s = 1.0;
+    if (m_zoomFloating && width() > 0)
+        s = std::clamp(static_cast<qreal>(width()) / kZoomDesignWidth, 1.0, kZoomMax);
+    const qreal before = m_zoom->scale();
+    m_zoom->setScale(s);
+    if (std::abs(before - m_zoom->scale()) < 1e-6)
+        return;
+    qInfo().noquote() << "Mic applet: scale" << QString::number(m_zoom->scale(), 'f', 2)
+                      << "at width" << width();
+    // The height follows the content (setMultiMeterShown does the same).
+    if (QWidget* top = window(); top && top->inherits("AetherSDR::FloatingContainerWindow")) {
+        QTimer::singleShot(0, top, [top]() {
+            top->resize(top->width(), top->sizeHint().height());
+        });
+    }
+}
+
+void PhoneCwApplet::resizeEvent(QResizeEvent* ev)
+{
+    QWidget::resizeEvent(ev);
+    if (m_zoomFloating && ev->size().width() != ev->oldSize().width())
+        scheduleZoom();
+}
+
+QSize PhoneCwApplet::minimumSizeHint() const
+{
+    const QSize m = QWidget::minimumSizeHint();
+    if (!m_zoomFloating)
+        return m;
+    // Scaled up, the content's own minimum grows with it; reported as is, the
+    // window could never be narrowed again. The docked minimum stands, and
+    // the narrower window lowers the scale.
+    return QSize(std::min(m.width(), kZoomDesignWidth), m.height());
 }
 
 // ── Phone sub-panel (existing P/CW controls) ────────────────────────────────
