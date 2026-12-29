@@ -2234,6 +2234,9 @@ private:
     // ANAN fork build 1212: the hotkey shows the detached panel without
     // taking the activation from the main window (floatAppletPanel).
     bool        m_appletPanelFloatShowQuiet{false};
+    // ANAN fork build 1213: the detached panel's window rectangle, recorded
+    // only while it is shown in the normal state (see rememberAppletPanelFloatRect).
+    void rememberAppletPanelFloatRect();
     bool        m_dualPanelsActive{false};   // build 894
     void floatAppletPanel();
     void dockAppletPanel();

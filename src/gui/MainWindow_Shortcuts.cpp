@@ -847,9 +847,9 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
     // hide the panel on close (build 1047).
     if (obj == m_appletPanelFloatWindow) {
         if (event->type() == QEvent::Move || event->type() == QEvent::Resize) {
-            AppSettings::instance().setValue(
-                "AppletPanelFloatGeometry",
-                m_appletPanelFloatWindow->saveGeometry().toBase64());
+            // Build 1213: only while shown -- a window being hidden or torn
+            // down reports moves and sizes that are not the operator's.
+            rememberAppletPanelFloatRect();
         } else if ((event->type() == QEvent::LayoutRequest || event->type() == QEvent::Show)
                    && m_appletPanel) {
             // ANAN fork build 1059 (operator, 13.12: "resizing the detached
@@ -871,10 +871,9 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event)
             // During shutdown, leave AppletPanelFloating=True so the
             // next launch re-opens the panel floating — the user
             // didn't "dock it back", the whole app is exiting.
+            // Build 1213: recorded while the window is still shown.
+            rememberAppletPanelFloatRect();
             if (m_shuttingDown) {
-                AppSettings::instance().setValue(
-                    "AppletPanelFloatGeometry",
-                    m_appletPanelFloatWindow->saveGeometry().toBase64());
                 // Fall through — let Qt close the window normally.
             } else {
                 // Build 1047: the X closes the panel -- it goes back to its

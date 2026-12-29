@@ -13374,6 +13374,7 @@ void MainWindow::toggleDetachedAppletPanel()
             && activeBefore == m_appletPanelFloatWindow && !isMinimized() && isVisible()) {
             raise();
             activateWindow();
+            rememberAppletPanelFloatRect();   // build 1213: before it is hidden
             m_appletPanelFloatWindow->hide();
         }
         applyAppletPanelState(/*floating=*/false, dockedLeft, /*visible=*/false);
@@ -14773,6 +14774,34 @@ void MainWindow::floatAppletPanel()
     } else {
         m_appletPanelFloatWindow->resize(320, 720);
     }
+    // ANAN fork build 1213 (operator, 29.12: "the panel comes back in some
+    // earlier state -- its place and size must be kept every time it is
+    // hidden, the hotkey included"). The window's own rectangle, recorded
+    // while it was shown (rememberAppletPanelFloatRect), wins over the Qt
+    // geometry blob -- that one was also written from a window already
+    // hidden or torn down. Used only when it is still on a screen.
+    {
+        const QStringList parts = AppSettings::instance()
+            .value(QStringLiteral("AppletPanelFloatRect"), QString()).toString()
+            .split(QLatin1Char(','));
+        if (parts.size() == 4) {
+            const QRect r(parts[0].toInt(), parts[1].toInt(),
+                          parts[2].toInt(), parts[3].toInt());
+            bool onScreen = false;
+            for (QScreen* sc : QGuiApplication::screens()) {
+                if (sc && sc->availableGeometry().intersects(r)) {
+                    onScreen = true;
+                    break;
+                }
+            }
+            if (r.width() > 0 && r.height() > 0 && onScreen) {
+                m_appletPanelFloatWindow->setGeometry(r);
+                qInfo() << "Applet panel: detached window restored at" << r;
+            } else {
+                qInfo() << "Applet panel: saved detached rect" << r << "not used (off screen)";
+            }
+        }
+    }
 
     // Track geometry changes live so the saved position/size stays
     // current without a per-tick timer.
@@ -14793,15 +14822,34 @@ void MainWindow::floatAppletPanel()
         m_appletPanelFloatWindow->setAttribute(Qt::WA_ShowWithoutActivating, false);
 }
 
+// ANAN fork build 1213: the detached panel's place and size, recorded only
+// while its window is shown in the normal state -- never from a window being
+// hidden, minimized, maximized or torn down.
+void MainWindow::rememberAppletPanelFloatRect()
+{
+    QWidget* const w = m_appletPanelFloatWindow;
+    if (!w || !w->isVisible() || w->isMinimized() || w->isMaximized() || w->isFullScreen())
+        return;
+    const QRect r = w->geometry();
+    if (r.width() <= 0 || r.height() <= 0)
+        return;
+    AppSettings::instance().setValue(QStringLiteral("AppletPanelFloatGeometry"),
+                                     w->saveGeometry().toBase64());
+    AppSettings::instance().setValue(QStringLiteral("AppletPanelFloatRect"),
+        QStringLiteral("%1,%2,%3,%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height()));
+}
+
 void MainWindow::dockAppletPanel()
 {
     if (!m_appletPanel || !m_splitter) return;
     if (!m_appletPanelFloatWindow) return;  // already docked
 
     // Save geometry before tearing the window down.
-    AppSettings::instance().setValue(
-        "AppletPanelFloatGeometry",
-        m_appletPanelFloatWindow->saveGeometry().toBase64());
+    // Build 1213: only from a window still shown (the hotkey hides it first,
+    // the X has closed it); otherwise what was recorded while it was shown
+    // stands. Written out now, not at the next save.
+    rememberAppletPanelFloatRect();
+    AppSettings::instance().save();
 
     // Reparent back to the splitter.  addWidget appends, which is
     // the correct position (last slot) matching the pre-float layout.
