@@ -406,6 +406,17 @@ protected:
     void scheduleFitWidth();
     void fitWidthToApplets();
     bool m_fitWidthPending{false};
+    // ANAN fork build 1210 (operator, 29.12: "with no applets at all on the
+    // panel, the scroll should hide and the height fit the buttons"): the
+    // panel's applet column and its scroll bar hidden while nothing is open
+    // in it; a detached panel's window then as tall as its buttons, and its
+    // former height back when an applet opens again.
+    void updateEmptyState();
+    bool hasPanelApplets() const;
+    bool m_emptyShown{false};
+    int m_fullFloatHeight{0};
+    QTimer* m_emptyTimer{nullptr};
+    QWidget* m_emptyFiller{nullptr};   // takes the slack below the buttons while empty
 
 private:
     void rebuildStackOrder();

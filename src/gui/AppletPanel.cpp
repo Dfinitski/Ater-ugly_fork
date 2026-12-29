@@ -481,6 +481,12 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     m_scrollRow->setSpacing(0);
     m_scrollRow->addWidget(m_meterColumn, 1);
     root->addLayout(m_scrollRow, 1);
+    // ANAN fork build 1210: shown in place of the column while no applet is
+    // open, so the buttons stay at the top of a docked panel.
+    m_emptyFiller = new QWidget(this);
+    m_emptyFiller->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    m_emptyFiller->hide();
+    root->addWidget(m_emptyFiller, 1);
 
     // ── Scrollable applet stack (drop-aware) ────────────────────────────────
     m_scrollArea = new AppletDropArea(this);   // reparented into the column by addWidget
@@ -583,6 +589,15 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     m_dropIndicator->setFixedHeight(2);
     AetherSDR::ThemeManager::instance().applyStyleSheet(m_dropIndicator, "background: {{color.accent}};");
     m_dropIndicator->hide();
+
+    // ANAN fork build 1210: an empty panel -- no scroll, the height of the
+    // buttons (updateEmptyState). Checked a few times a second: an applet
+    // comes and goes by many paths (its button, its X, the canvas, a pop-out,
+    // a capability), and the check is a walk over a few dozen widgets.
+    m_emptyTimer = new QTimer(this);
+    m_emptyTimer->setInterval(300);
+    connect(m_emptyTimer, &QTimer::timeout, this, [this] { updateEmptyState(); });
+    m_emptyTimer->start();
 
     // ── ANAN fork build 894: the second side panel (two-panel mode) ────────
     // Its own column of tiles on the other side of the panadapter, without
@@ -2101,6 +2116,70 @@ void AppletPanel::setAppletVisible(const QString& id, bool visible)
             c->setContainerVisible(visible);
         }
     }
+}
+
+// ANAN fork build 1210: whether anything is open in this panel itself -- a
+// tile in the applet stack, or the S-Meter docked at its top. Popped-out
+// tiles, canvas items and the second panel's tiles are not in it. Explicit
+// hide flags are read (isHidden), so the answer holds while the column
+// itself is hidden.
+bool AppletPanel::hasPanelApplets() const
+{
+    if (m_sMeterContainer && m_sMeterContainer->parentWidget() == m_meterColumn
+        && !m_sMeterContainer->isHidden())
+        return true;
+    if (!m_scrollArea || !m_scrollArea->widget())
+        return true;   // nothing known: as before
+    const auto kids = m_scrollArea->widget()->findChildren<QWidget*>(
+        QString(), Qt::FindDirectChildrenOnly);
+    for (QWidget* w : kids) {
+        if (w == m_dropIndicator)
+            continue;
+        if (!w->isHidden())
+            return true;
+    }
+    return false;
+}
+
+void AppletPanel::updateEmptyState()
+{
+    const bool empty = !hasPanelApplets();
+    QWidget* const host = parentWidget();
+    // Detached: the panel is the content of its own top-level window.
+    const bool detached = host && host->isWindow() && window() == host;
+    if (empty != m_emptyShown) {
+        m_emptyShown = empty;
+        if (m_meterColumn)
+            m_meterColumn->setVisible(!empty);
+        if (m_vBar)
+            m_vBar->setVisible(!empty);
+        if (m_emptyFiller)
+            m_emptyFiller->setVisible(empty);
+        qInfo().noquote() << "AppletPanel:" << (empty ? "no applet open -- the scroll hidden"
+                                                       : "an applet open -- the scroll back")
+                          << (detached ? "(detached window)" : "");
+        if (detached && !empty) {
+            int h = m_fullFloatHeight;
+            if (h <= 0)
+                h = AppSettings::instance().value(QStringLiteral("AppletPanelFloatFullHeight"), 720).toInt();
+            if (h > host->height())
+                host->resize(host->width(), h);
+        }
+    }
+    if (!empty || !detached || !host->layout())
+        return;
+    // Empty and detached: the window as tall as its buttons (the drawer too,
+    // when open). Kept so while it stays empty.
+    host->layout()->activate();
+    const int target = host->layout()->sizeHint().height();
+    if (target <= 0 || target == host->height())
+        return;
+    if (host->height() > target) {
+        m_fullFloatHeight = host->height();
+        AppSettings::instance().setValue(QStringLiteral("AppletPanelFloatFullHeight"), m_fullFloatHeight);
+        AppSettings::instance().save();
+    }
+    host->resize(host->width(), target);
 }
 
 void AppletPanel::setPooDooActiveSide(PooDooSide side)
