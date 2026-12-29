@@ -13361,11 +13361,29 @@ void MainWindow::toggleDetachedAppletPanel()
     if (floating) {
         // As the window's X (build 1047): back to its wall, hidden.
         qInfo() << "Applet panel shortcut: detached panel hidden";
+        // ANAN fork build 1212 (operator, 29.12: "the focus still goes away
+        // after the panel is hidden"). Build 1209 gave the activation back
+        // 50 ms after the detached window was torn down -- by then Windows
+        // had already handed it to another program, and Windows does not
+        // let a program in the background take the foreground: the main
+        // window only flashed on the taskbar. The main window is now made
+        // active FIRST, while this program still owns the foreground, and
+        // the detached window is hidden after that, no longer active, so
+        // Windows has nothing to hand over.
+        if (giveBack && m_appletPanelFloatWindow
+            && activeBefore == m_appletPanelFloatWindow && !isMinimized() && isVisible()) {
+            raise();
+            activateWindow();
+            m_appletPanelFloatWindow->hide();
+        }
         applyAppletPanelState(/*floating=*/false, dockedLeft, /*visible=*/false);
     } else {
         // Detached again, at its saved place and size.
         qInfo() << "Applet panel shortcut: detached panel shown";
+        // Build 1212: shown without taking the activation (see above).
+        m_appletPanelFloatShowQuiet = giveBack;
         applyAppletPanelState(/*floating=*/true, dockedLeft, /*visible=*/true);
+        m_appletPanelFloatShowQuiet = false;
     }
     if (giveBack) {
         // After the window system has done its own activation of the shown
@@ -13377,7 +13395,12 @@ void MainWindow::toggleDetachedAppletPanel()
             activateWindow();
             if (focusBefore && focusBefore->isVisible() && focusBefore->window() == this)
                 focusBefore->setFocus(Qt::ActiveWindowFocusReason);
-            qInfo() << "Applet panel shortcut: the main window active again";
+            QWidget* const nowActive = QApplication::activeWindow();
+            qInfo().noquote() << "Applet panel shortcut: the main window active again --"
+                              << (nowActive == this ? QStringLiteral("active")
+                                  : nowActive ? QStringLiteral("NOT active, active is ")
+                                                    + nowActive->windowTitle()
+                                              : QStringLiteral("NOT active, no window of ours is"));
         });
     }
 }
@@ -14762,7 +14785,12 @@ void MainWindow::floatAppletPanel()
             this, [this]() {
         m_appletPanelFloatWindow = nullptr;
     });
+    // ANAN fork build 1212: the hotkey keeps the main window active.
+    if (m_appletPanelFloatShowQuiet)
+        m_appletPanelFloatWindow->setAttribute(Qt::WA_ShowWithoutActivating, true);
     m_appletPanelFloatWindow->show();
+    if (m_appletPanelFloatShowQuiet)
+        m_appletPanelFloatWindow->setAttribute(Qt::WA_ShowWithoutActivating, false);
 }
 
 void MainWindow::dockAppletPanel()

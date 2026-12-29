@@ -2231,6 +2231,9 @@ private:
     // slot is removed; re-dock appends a fresh slot and re-applies the
     // canonical {0, 0, width-260, 260} sizing.
     QWidget*    m_appletPanelFloatWindow{nullptr};
+    // ANAN fork build 1212: the hotkey shows the detached panel without
+    // taking the activation from the main window (floatAppletPanel).
+    bool        m_appletPanelFloatShowQuiet{false};
     bool        m_dualPanelsActive{false};   // build 894
     void floatAppletPanel();
     void dockAppletPanel();
