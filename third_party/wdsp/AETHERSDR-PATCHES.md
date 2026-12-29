@@ -1555,11 +1555,65 @@ section 8.7). The rest of the tree stays 2.10. Local changes to the 2.2.0 files:
   static functions; `wdsp_plan_dft_1d()` / `wdsp_plan_dft_r2c_1d()` /
   `wdsp_destroy_plan()` as FFTW's own calls (as the rest of 2.10 makes them);
   `flush_to_zero_on()` as `channel.c`'s threads set it;
-  `wdsp_set_thread_name()` does nothing. 2.10's networks are not slotted by
-  rate (`nnet_probe_slot()`), so the passband mode with NNR is not here: the
-  stub finds no slot, its front end is never made (state 5, "unacquired"), and
-  `create_nnet_slot()`'s 2.2.0 call (seven arguments) is a macro that is never
-  reached. Floor mode and passband mode (with Acquire) are as in 2.2.0.
+  `wdsp_set_thread_name()` does nothing. Until build 1204 2.10's networks were
+  not slotted by rate (`nnet_probe_slot()`) and a stub stood in for it, so the
+  passband mode with NNR was not here; patch 42 brought the NNR layer of 2.11
+  (which is 2.2.0's) and the stub went: that mode is as in 2.2.0 now (the host
+  does not offer it yet).
 
 The calls are declared in `include/aether_wdsp.h`. Host: `P2Transport`
 (DDC0 / DDC1 synchronised on the two ADCs), `AnanDiversity.h`, `DivApplet`.
+
+
+## Patch 42 — WDSP 2.11's NNR layer: four models, the CW models' training band (ANAN fork build 1204)
+
+Operator, 28.12: "pull the improvements from the new versions, but only the
+ones really worth it" -- "for CW two more noise reductions, separate for each
+receiver". Taken from WDSP 2.11 (2026-10-15), whose NNR layer 2.2.0 keeps
+(the four built-in models are byte-identical in 2.11 and 2.2.0; 2.2.0's
+`nnet.c` only adds empty slots 4-7):
+
+- `upstream/nnet.c`, `nnet.h`, `nnio.c`, `nnio.h`: 2.11's, whole. Four slots
+  (0 Voice Standard, 1 Voice Premium, 2 CW Standard, 3 CW Premium); every model
+  file states its own geometry (rate, transform, hop, lookahead, training band)
+  and `nnet_probe_slot()` reads it; `create_nnet_slot()` takes the frame rate
+  and the band. 2.11 carries patch 6's `n->df` guards itself, and its own
+  bounds checks in `nnio.c`.
+- `upstream/nnr_model_2.c`, `nnr_model_3.c`: the CW models (2.11's, line
+  endings LF). Models 0 and 1 are unchanged (the data is identical).
+- `upstream/nnr.c`, `nnr.h`: 2.11's (one transform per slot, `create_nnr()`
+  without nrate / fftsize / overlap / lookahead, `setNNRbypassRun()`), with
+  patch 5's standalone control surface put back after `getModel_nnr()`.
+- `upstream/nnrbypass.c`, `nnrbypass.h`: new, 2.11's. `nnrbypass.c` includes
+  `comm.h` instead of `<Windows.h>`, `fftw3.h`, `fir.h`, `firmin.h` and its own
+  `complex` / aligned allocator, and allocates with `malloc0()`.
+- `upstream/RXA.c`, `RXA.h`, `comm.h`: 2.11's NNR hunks only -- the
+  `nnrbypass` stage created, destroyed, flushed, resized and resampled with the
+  channel; in `xrxa()` its input taken ahead of nbp0 and, while it runs, the
+  demodulators and the pre-AGC noise reductions skipped and its output given
+  to NNR (position 0); `setNNRbypassRun()` after a mode, rate or size change;
+  `RXAbp1Check()`'s fourth argument the bypass; `RXAbp1Position()` and the new
+  `RXAbp1Set()` (bp1 before the AGC while the bypass runs, else where the
+  running noise reduction is). NOT taken: 2.11's `create_bandpass()` run flag
+  for bp1 (0 there, 1 here as in 2.10) and its formatting. Patch 31's
+  `RXAFlushFilters()` empties the bypass FIR too.
+- `upstream/amd.c`, `anf.c`, `anr.c`, `emnr.c`, `snb.c`: `RXAbp1Check()` gets
+  `getRun_nnrbypass()`; the ANF / ANR / EMNR position setters call
+  `RXAbp1Set()` instead of writing bp1's position, as in 2.11.
+- `upstream/anull.c`: the `nnet_probe_slot()` stub and the `create_nnet_slot()`
+  macro removed (patch 41).
+
+Checked here with gcc on Linux against the system FFTW: the library builds;
+standalone, slots 0-3 load (51.17 ms; CW Premium 43.17 ms) with the training
+band 200-3000 Hz on slots 2 and 3; in an RXA channel in CWU and CWL (700 Hz
+keyed tone, 200 ms on / off, 6 dB SNR in a 500 Hz passband) the noise between
+elements fell from -8 dB to -32 dB (Standard) / -32 dB (Premium) relative to
+the tone, a carrier at 2 kHz -- in the training band, outside the passband --
+stayed out of the audio, and a voice model on the same tone took it down by
+about 21 dB (why CW needs the CW models).
+
+Host: `WdspChannel::setNnrCw()` (SetRXANNRMaskFloor / SetRXANNRModel /
+SetRXANNRRun, declared in `include/aether_wdsp.h`), `Hl2RxDsp::setNnrCw()`,
+the backend verb `anan.nnrcw`, the receiver's CW method in
+`AnanRxDspStore.h`. `NnrFilter` (the voice NNR in each receiver's audio)
+calls the new `create_nnr()`.

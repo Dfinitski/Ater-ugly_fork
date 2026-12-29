@@ -12578,6 +12578,23 @@ void Hl2Backend::invokeExtension(const QString& ns, const QString& verb, quint64
             }
             return;
         }
+        // ANAN fork build 1204: WDSP 2.11's NNR with a CW model in one
+        // receiver's WDSP chain. arg: {slice, on, slot (2 / 3), maskFloor}.
+        // A sub receiver follows its main one (Hl2RxDsp::setNnrCw).
+        if (verb == QLatin1String("anan.nnrcw")) {
+            const QVariantMap m = arg.toMap();
+            const int ddc = ddcForSlice(m.value(QStringLiteral("slice")).toInt());
+            Receiver* r = rx(ddc);
+            if (r && r->dsp)
+                QMetaObject::invokeMethod(r->dsp, "setNnrCw", Qt::QueuedConnection, Q_ARG(QVariantMap, m));
+            if (requestId != 0) {
+                if (r)
+                    emit extensionResult(requestId, QVariant(true));
+                else
+                    emit extensionError(requestId, QStringLiteral("no such receiver"));
+            }
+            return;
+        }
         // ANAN fork build 591: a receiver's own NNR / DFNR (Hl2AudioMixer).
         // arg: {slice, method "NNR" / "DFNR" / "", nnr*, dfnr*}.
         if (verb == QLatin1String("anan.rxnr")) {

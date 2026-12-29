@@ -399,11 +399,35 @@ void RxApplet::buildUI()
                     return;
                 // ANAN fork build 1179 (operator, 27.12): in CW only NR2 -- no
                 // choice there (the one made is kept for the other modes).
+                // Build 1204 (operator, 28.12: "for CW two more noise
+                // reductions, separate for each receiver"): in CW its own
+                // choice -- NR2 or WDSP 2.11's NNR with a CW model.
                 if (SliceModel* s = rxDspSlice()) {
-                    const QString md = s->mode();
-                    if (md == QLatin1String("CW") || md == QLatin1String("CWL")
-                        || md == QLatin1String("CWU") || md == QLatin1String("CWR"))
+                    if (AetherSDR::anan_rxdsp::isCwMode(s->mode())) {
+                        const QString curCw = AetherSDR::anan_rxdsp::nrMethodCw(
+                            AetherSDR::anan_rxdsp::ownerOf(s->sliceId()));
+                        QMenu menu(m_rxNrBtn);
+                        const std::pair<QString, QString> cwMethods[] = {
+                            {QStringLiteral("NR2"), QStringLiteral("NR2")},
+                            {AetherSDR::anan_rxdsp::nnrCwStandard(), tr("NNR CW Standard")},
+                            {AetherSDR::anan_rxdsp::nnrCwPremium(), tr("NNR CW Premium")},
+                        };
+                        for (const auto& [id, label] : cwMethods) {
+                            QAction* a = menu.addAction(label);
+                            a->setCheckable(true);
+                            a->setChecked(id == curCw);
+                            a->setData(id);
+                        }
+                        menu.actions().at(1)->setToolTip(
+                            tr("WDSP neural noise reduction trained for CW, in this receiver"));
+                        menu.actions().at(2)->setToolTip(
+                            tr("The same, analysing twice as often: crisper keying, about twice the CPU"));
+                        menu.setToolTipsVisible(true);
+                        if (const QAction* sel =
+                                menu.exec(m_rxNrBtn->mapToGlobal(QPoint(0, m_rxNrBtn->height()))))
+                            emit rxNrMethodChosen(sel->data().toString());
                         return;
+                    }
                 }
                 const QString cur = AetherSDR::anan_rxdsp::nrMethod(
                     AetherSDR::anan_rxdsp::ownerOf(m_slice->sliceId()));
@@ -2385,11 +2409,12 @@ void RxApplet::refreshRxDspButtons()
     show1(m_rxNbBtn, kind == AetherSDR::NoiseBlankerKind::Advanced ? QStringLiteral("NB2")
                                                                    : QStringLiteral("NB"),
           s->nbOn());
-    // Build 1179: in CW the receiver runs NR2 whatever its choice.
-    const QString md = s->mode();
-    const bool cw = md == QLatin1String("CW") || md == QLatin1String("CWL")
-        || md == QLatin1String("CWU") || md == QLatin1String("CWR");
-    show1(m_rxNrBtn, cw ? QStringLiteral("NR2") : AetherSDR::anan_rxdsp::nrMethod(owner),
+    // Build 1179: in CW the receiver runs NR2 whatever its choice. Build
+    // 1204: in CW its CW method -- NR2, NNR (CW Standard) or NNR+ (Premium).
+    const bool cw = AetherSDR::anan_rxdsp::isCwMode(s->mode());
+    show1(m_rxNrBtn,
+          cw ? AetherSDR::anan_rxdsp::nrMethodLabel(AetherSDR::anan_rxdsp::nrMethodCw(owner))
+             : AetherSDR::anan_rxdsp::nrMethod(owner),
           AetherSDR::anan_rxdsp::nrOn(owner));
 }
 

@@ -70,6 +70,17 @@ void SetRXAEMNRpost2Factor(int channel, double factor);
 void SetRXAEMNRpost2Nlevel(int channel, double nlevel);
 void SetRXAEMNRpost2Taper(int channel, int taper);
 void SetRXAEMNRpost2Rate(int channel, double tc);
+// ANAN fork build 1204: the receiver's own NNR (nnr.c, WDSP 2.11), for the CW
+// models (slots 2 and 3). With one of those running in LSB / USB / CWL / CWU /
+// DIGL / DIGU, WDSP takes a second copy of the signal ahead of nbp0, filters it
+// to the model's 200-3000 Hz training band on the right sideband, runs NNR on
+// that before the AGC and gives the operator's passband back with bp1 -- so
+// both SetRXABandpassFreqs (bp1) and RXANBPSetFreqs (nbp0) must carry the
+// passband. SetRXANNRModel returns the slot actually in use.
+void SetRXANNRRun(int channel, int setit);
+int SetRXANNRModel(int channel, int slot);
+int GetRXANNRModel(int channel);
+void SetRXANNRMaskFloor(int channel, double floor_db);
 // AetherSDR patch 29 (ANAN fork build 590): the NR2 gain of the last block,
 // 0..1 amplitude, -1 while NR2 is off.
 double GetRXAEMNRGain(int channel);
@@ -485,22 +496,22 @@ double GetRXAMeter(int channel, int meterType);
 // that drives them from a GUI thread while xnnr() runs on an audio thread
 // must serialise them itself.
 //
-// MODEL FILES: every construction looks for wdsp_nnr_0.bin and wdsp_nnr_1.bin
-// in the PROCESS'S WORKING DIRECTORY and prefers either over the built-in
-// copy. A well-formed model with the wrong dimensions leaves that slot
+// MODEL FILES: every construction looks for wdsp_nnr_0.bin ... wdsp_nnr_3.bin
+// (build 1204: four slots) in the PROCESS'S WORKING DIRECTORY and prefers
+// any of them over the built-in copy. A well-formed model with the wrong dimensions leaves that slot
 // passing audio through untouched. Kept deliberately (RFC #5684 §8);
 // third_party/wdsp/README.md has the measured behaviour.
 typedef struct _nnr* NNR;
 
 // run: 0 bypasses (a straight copy when in != out). position: which xnnr()
 // call site acts, for hosts that call it from more than one. size: complex
-// samples per xnnr() call. rate: must be a multiple of nrate. nrate/fftsize/
-// overlap/lookahead: 16000/512/2/1 are what RXA uses and what the models were
-// trained for. mask_floor: how far one bin may be attenuated, −10 (most noise
-// passed) to −50 (maximum suppression), default −25. cmode: 1 zeroes Q.
+// samples per xnnr() call. rate: must be a multiple of 16000. Since WDSP 2.11
+// (ANAN fork build 1204) the network rate, transform, hop and lookahead come
+// from each model file (nnet_probe_slot()), so they are no longer arguments.
+// mask_floor: how far one bin may be attenuated, −10 (most noise passed) to
+// −50 (maximum suppression), default −25. cmode: 1 zeroes Q.
 NNR create_nnr(int run, int position, int size, double* in_buff, double* out_buff,
-               int rate, int nrate, int fftsize, int overlap, int lookahead,
-               double mask_floor, int cmode);
+               int rate, double mask_floor, int cmode);
 void destroy_nnr(NNR a);
 // Runs only when the block's own position matches `pos`; otherwise copies.
 void xnnr(NNR a, int pos);
@@ -513,8 +524,11 @@ void setSize_nnr(NNR a, int size);
 // Algorithmic delay in samples at the dsp rate.
 int getDelay_nnr(NNR a);
 int getRun_nnr(NNR a);
-// 0 = Standard, 1 = Premium. Both are compiled in and both are loaded, so a
-// switch takes effect within a frame. RETURNS THE SLOT ACTUALLY IN USE, which
+// 0 = Standard, 1 = Premium (voice); 2 = CW Standard, 3 = CW Premium (WDSP
+// 2.11, build 1204). All four are compiled in and loaded, so a switch takes
+// effect within a frame. The CW models want a 200-3000 Hz training band ahead
+// of the operator's filter, which only the RXA chain gives them (SetRXANNR*
+// below): a standalone block is for the voice models. RETURNS THE SLOT ACTUALLY IN USE, which
 // differs from the request when that slot holds no model — the documented way
 // to discover what a build contains instead of assuming.
 int setModel_nnr(NNR a, int slot);

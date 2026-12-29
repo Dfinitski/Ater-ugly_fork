@@ -1295,6 +1295,37 @@ bool WdspChannel::setEmnr(const EmnrSettings& in) noexcept
     return true;
 }
 
+bool WdspChannel::setNnrCw(bool run, int slot, double maskFloorDb) noexcept
+{
+    if (m_config.direction != Direction::Receive)
+        return false;
+    slot = std::clamp(slot, 2, 3);
+    maskFloorDb = std::isfinite(maskFloorDb) ? std::clamp(maskFloorDb, -50.0, -10.0) : -25.0;
+    // Unchanged, or off and staying off: no handshake (see setEmnr()).
+    if (m_nnrCwApplied
+        && ((run == m_nnrCwRun && slot == m_nnrCwSlot && maskFloorDb == m_nnrCwFloorDb)
+            || (!run && !m_nnrCwRun))) {
+        return true;
+    }
+    if (!beginControlOperation())
+        return false;
+    {
+        const ControlSetupLock setupLock;
+        // The model and its floor before the run: WDSP's switch then sets the
+        // training band for the model in force (setNNRbypassRun).
+        SetRXANNRMaskFloor(m_channelId, maskFloorDb);
+        if (run)
+            SetRXANNRModel(m_channelId, slot);
+        SetRXANNRRun(m_channelId, run ? 1 : 0);
+    }
+    m_nnrCwRun = run;
+    m_nnrCwSlot = slot;
+    m_nnrCwFloorDb = maskFloorDb;
+    m_nnrCwApplied = true;
+    endControlOperation();
+    return true;
+}
+
 bool WdspChannel::setApf(bool enabled, double centerHz, double bandwidthHz,
                          double gain) noexcept
 {

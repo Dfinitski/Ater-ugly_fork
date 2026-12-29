@@ -21,12 +21,10 @@ namespace {
 // whole number of the 256-sample hops the network runs on.
 constexpr int kBlockFrames = 256;
 
-// The internal rate, transform and overlap the models were trained for, and
-// what RXA.c constructs. Not ours to vary.
-constexpr int kNetworkRate = 16000;
-constexpr int kFftSize = 512;
-constexpr int kOverlap = 2;
-constexpr int kLookahead = 1;
+// The internal rate, transform and overlap are no longer passed: since WDSP
+// 2.11 (ANAN fork build 1204) every model file states its own geometry and
+// create_nnr() reads it (nnet_probe_slot()). The voice models are 16 kHz,
+// 512 points, hop 256, one frame of lookahead, as before.
 
 // The rate NNR actually runs at here. 24 kHz is not a multiple of the network
 // rate, so a 24 kHz source is resampled around the block; a 48 kHz one is not.
@@ -71,7 +69,6 @@ NnrFilter::NnrFilter(int sampleRate, int channels, double resampleTransBandPct)
         for (int channel = 0; channel < m_channels && created; ++channel) {
             m_nnr[channel] = create_nnr(1, 0, m_blockFrames, m_blockIn[channel].data(),
                                         m_blockOut[channel].data(), kProcessingRate,
-                                        kNetworkRate, kFftSize, kOverlap, kLookahead,
                                         Nnr::maskFloorForStrength(m_strength.load()), 1);
             created = m_nnr[channel] != nullptr;
         }

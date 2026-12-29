@@ -95,13 +95,59 @@ inline QString nrMethod(int owner)
     return isRxOwnMethod(m) ? m : QStringLiteral("NR2");
 }
 
+// Build 1204: in CW the method is kept apart (setNrMethodCw), so a method
+// passed while the receiver is in CW leaves the other modes' choice alone.
 inline void setNr(int owner, bool on, const QString& method)
 {
     auto& st = AppSettings::instance();
     st.setValue(key(nrOnKey(owner), owner), on ? QStringLiteral("True") : QStringLiteral("False"));
-    if (!method.isEmpty())
+    if (!method.isEmpty() && !ownerInCw(owner))
         st.setValue(key("NrMethod", owner), method);
     st.save();
+}
+
+// ANAN fork build 1204 (operator, 28.12: "for CW two more noise reductions,
+// separate for each receiver"): the method of a receiver's CW, kept per
+// receiver -- NR2 (WDSP's EMNR, build 1179), or WDSP 2.11's NNR with a CW
+// model in the receiver's WDSP chain: "NNR-CW" (Standard, slot 2) or
+// "NNR-CW+" (Premium, slot 3). Default NR2.
+inline QString nnrCwStandard() { return QStringLiteral("NNR-CW"); }
+inline QString nnrCwPremium() { return QStringLiteral("NNR-CW+"); }
+
+inline bool isCwRxMethod(const QString& m)
+{
+    return m == QLatin1String("NR2") || m == nnrCwStandard() || m == nnrCwPremium();
+}
+
+inline bool isNnrCwMethod(const QString& m)
+{
+    return m == nnrCwStandard() || m == nnrCwPremium();
+}
+
+inline QString nrMethodCw(int owner)
+{
+    const QString m = AppSettings::instance()
+        .value(key("NrMethodCw", owner), QStringLiteral("NR2")).toString();
+    return isCwRxMethod(m) ? m : QStringLiteral("NR2");
+}
+
+inline void setNrMethodCw(int owner, const QString& method)
+{
+    if (!isCwRxMethod(method))
+        return;
+    auto& st = AppSettings::instance();
+    st.setValue(key("NrMethodCw", owner), method);
+    st.save();
+}
+
+// What the button shows for a method: the CW models as NNR / NNR+.
+inline QString nrMethodLabel(const QString& m)
+{
+    if (m == nnrCwStandard())
+        return QStringLiteral("NNR");
+    if (m == nnrCwPremium())
+        return QStringLiteral("NNR+");
+    return m;
 }
 
 } // namespace AetherSDR::anan_rxdsp

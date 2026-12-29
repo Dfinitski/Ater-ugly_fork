@@ -504,6 +504,10 @@ public:
     // runs it (WdspChannel::setEmnr). Keys: on, gainMethod, npeMethod, ae,
     // position, post2Run, post2Factor, post2Nlevel, post2Taper, post2Rate.
     Q_INVOKABLE void setEmnr(const QVariantMap& settings);
+    // ANAN fork build 1204: WDSP 2.11's NNR with a CW model for this receiver
+    // (WdspChannel::setNnrCw). Keys: on, slot (2 Standard, 3 Premium),
+    // maskFloor (dB). A sub receiver follows its main one.
+    Q_INVOKABLE void setNnrCw(const QVariantMap& settings);
 
     // ANAN port: DRM. With an engine set, the channel's output -- in DRM mode
     // the band-pass-filtered I/Q around the slice frequency, since WDSP runs
@@ -797,6 +801,10 @@ private:
     void applyAnf();
     void applyEmnr();                        // build 587
     WdspChannel::EmnrSettings m_emnr;        // build 587: the operator's NR2
+    void applyNnrCw();                       // build 1204
+    bool m_nnrCwOn{false};                   // build 1204: the CW NNR wanted
+    int m_nnrCwSlot{2};
+    double m_nnrCwFloorDb{-25.0};
     void applyAgcOffLevel();
     // True when the next panadapter frame may be computed. Stays true until one
     // actually completes, since a frame spans several EP6 blocks.

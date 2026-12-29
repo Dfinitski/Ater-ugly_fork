@@ -2695,6 +2695,9 @@ MainWindow::MainWindow(QWidget* parent)
         const int owner = AetherSDR::anan_rxdsp::ownerOf(m_activeSliceId);
         if (const SliceModel* sl = m_radioModel.slice(owner))
             AetherSDR::anan_rxdsp::noteMode(owner, sl->mode());   // build 1183
+        // Build 1204: in CW the CW method (NR2 / NNR CW models), kept apart.
+        if (AetherSDR::anan_rxdsp::ownerInCw(owner))
+            AetherSDR::anan_rxdsp::setNrMethodCw(owner, method);
         AetherSDR::anan_rxdsp::setNr(owner, AetherSDR::anan_rxdsp::nrOn(owner), method);
         if (AetherSDR::anan_rxdsp::nrOn(owner))
             ananReceiverNrChosen();   // build 1119
@@ -11861,11 +11864,19 @@ static bool ananNrOwnerInCw(RadioModel& radio, int owner)
     return false;
 }
 
-// The method the receiver runs (on or not): NR2 in CW, else its choice.
+// The method the receiver runs (on or not): in CW its CW method (NR2 or,
+// build 1204, the NNR CW models), else its choice.
 static QString ananNrEffectiveMethod(RadioModel& radio, int owner)
 {
-    return ananNrOwnerInCw(radio, owner) ? QStringLiteral("NR2")
+    return ananNrOwnerInCw(radio, owner) ? AetherSDR::anan_rxdsp::nrMethodCw(owner)
                                          : AetherSDR::anan_rxdsp::nrMethod(owner);
+}
+
+// Build 1204: the engine's switch that stands for a method -- none for the
+// NNR CW models, which run only in the receiver's WDSP chain.
+static QString ananEngineMethod(const QString& method)
+{
+    return AetherSDR::anan_rxdsp::isNnrCwMethod(method) ? QString() : method;
 }
 
 void MainWindow::ananEmnrPushAll()
@@ -11907,17 +11918,30 @@ void MainWindow::ananEmnrPushAll()
         // Build 1178: NR2 in every mode (build 1117 had turned it off in CW
         // and the digital modes). Build 1179 (operator, 27.12): in CW only
         // NR2 -- whatever the choice -- and in every other mode, the digital
-        // ones too, the method chosen (NNR / DFNR as well).
+        // ones too, the method chosen (NNR / DFNR as well). Build 1204: in CW
+        // its CW method -- NR2 or WDSP 2.11's NNR with a CW model.
         const QString method = AetherSDR::anan_rxdsp::nrOn(owner)
-            ? (ananNrCwMode(s->mode()) ? QStringLiteral("NR2") : AetherSDR::anan_rxdsp::nrMethod(owner))
+            ? (ananNrCwMode(s->mode()) ? AetherSDR::anan_rxdsp::nrMethodCw(owner)
+                                       : AetherSDR::anan_rxdsp::nrMethod(owner))
             : QString();
+        const bool nnrCw = AetherSDR::anan_rxdsp::isNnrCwMethod(method);
         {
             QVariantMap rxNr = rxNrCommon;
             rxNr.insert(QStringLiteral("slice"), owner);
             rxNr.insert(QStringLiteral("method"),
-                        method == QLatin1String("NR2") ? QString() : method);
+                        (method == QLatin1String("NR2") || nnrCw) ? QString() : method);
             m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.rxnr"), 0, rxNr);
         }
+        // Build 1204: the NNR CW models, in the receiver's WDSP chain; the
+        // strength is AetherRX's NNR one.
+        m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.nnrcw"), 0,
+            QVariantMap{
+                {QStringLiteral("slice"), owner},
+                {QStringLiteral("on"), nnrCw},
+                {QStringLiteral("slot"), method == AetherSDR::anan_rxdsp::nnrCwPremium() ? 3 : 2},
+                {QStringLiteral("maskFloor"),
+                 AetherSDR::Nnr::maskFloorForStrength(NnrSettings::strength())},
+            });
         const bool on = method == QLatin1String("NR2");
         m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.emnr"), 0,
             QVariantMap{
@@ -12085,8 +12109,9 @@ void MainWindow::ananRxNrApply()
         return;
     }
     // Build 1179: what the receiver runs -- NR2 in CW (the choice kept).
+    // Build 1204: as the engine's switch -- none for the NNR CW models.
     const QString wanted = AetherSDR::anan_rxdsp::nrOn(owner)
-        ? ananNrEffectiveMethod(m_radioModel, owner) : QString();
+        ? ananEngineMethod(ananNrEffectiveMethod(m_radioModel, owner)) : QString();
     // Build 587/588: on an ANAN the NR2 runs in each receiver
     // (ananEmnrPushAll); the engine's NR2 is only its switch (build 588).
     ananEmnrPushAll();
@@ -12150,15 +12175,20 @@ void MainWindow::ananRxNrSyncFromEngine()
     ananEmnrPushAll();
     const bool on = AetherSDR::anan_rxdsp::nrOn(owner);
     const QString effective = ananNrEffectiveMethod(m_radioModel, owner);
-    if (on == !current.isEmpty() && (!on || current == effective))
+    // Build 1204: compared as the engine's switch (none for the NNR CW models).
+    const QString expected = on ? ananEngineMethod(effective) : QString();
+    if (current == expected)
         return;
     // A switch moved elsewhere: the memory of the mode follows it.
     if (cwNow) {
         if (current.isEmpty())
             AetherSDR::anan_rxdsp::setNr(owner, false, AetherSDR::anan_rxdsp::nrMethod(owner));
-        else if (current == QLatin1String("NR2"))
+        else if (current == QLatin1String("NR2")) {
+            // Build 1204: NR2 switched on elsewhere is the CW method from now on.
+            AetherSDR::anan_rxdsp::setNrMethodCw(owner, QStringLiteral("NR2"));
             AetherSDR::anan_rxdsp::setNr(owner, true, AetherSDR::anan_rxdsp::nrMethod(owner));
-        else {
+            ananEmnrPushAll();
+        } else {
             ananRxNrApply();   // NNR / DFNR not in CW
             return;
         }

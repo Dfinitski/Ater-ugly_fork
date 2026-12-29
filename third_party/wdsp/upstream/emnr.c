@@ -1402,7 +1402,7 @@ void SetRXAEMNRRun (int channel, int run)
 	if (a->run != run)
 	{
 		RXAbp1Check(channel, rxa[channel].amd.p->run, rxa[channel].snba.p->run,
-			run, getRun_nnr(rxa[channel].nnr.p), rxa[channel].anf.p->run, rxa[channel].anr.p->run);
+			run, getRun_nnrbypass (rxa[channel].nnrbypass.p), rxa[channel].anf.p->run, rxa[channel].anr.p->run);
 		EnterCriticalSection (&ch[channel].csDSP);
 		a->run = run;
 		RXAbp1Set (channel);
@@ -1440,7 +1440,7 @@ void SetRXAEMNRPosition (int channel, int position)
 	EMNR a = rxa[channel].emnr.p;
 	EnterCriticalSection (&ch[channel].csDSP);
 	a->position = position;
-	rxa[channel].bp1.p->position  = position;
+	RXAbp1Set (channel);		// WDSP 2.11 (build 1204)
 	flush_emnr(a);
 	a->post2.olddmag = 0.0;
 	LeaveCriticalSection (&ch[channel].csDSP);

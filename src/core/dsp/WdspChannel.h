@@ -466,6 +466,15 @@ public:
     [[nodiscard]] bool setEmnrFreeze(bool freeze) noexcept;
     // Build 601: the receive filters emptied after an over (WDSP patch 31).
     [[nodiscard]] bool flushRxFilters() noexcept;
+    // ANAN fork build 1204 (operator, 28.12: "for CW two more noise
+    // reductions, separate for each receiver"): WDSP 2.11's NNR in this
+    // receive channel with a CW model -- slot 2 Standard, 3 Premium. In LSB /
+    // USB / CWL / CWU / DIGL / DIGU WDSP feeds it the model's 200-3000 Hz
+    // training band ahead of nbp0 and restores the passband with bp1, before
+    // the AGC (nnr.c setNNRbypassRun). maskFloorDb: -50 (most) .. -10 (least).
+    // Receive only; not in Config -- a rebuilt channel opens with it off and
+    // the owner applies it again.
+    bool setNnrCw(bool run, int slot, double maskFloorDb) noexcept;
 
     // Runtime filter length / phase mode without reconfigure() (which would
     // destroy the notch database).
@@ -719,6 +728,10 @@ private:
     Config m_config;
     EmnrSettings m_emnr;          // build 587: what WDSP's NR2 runs with
     bool m_emnrApplied = false;   // build 587: m_emnr reached WDSP once
+    bool m_nnrCwRun = false;        // build 1204: the CW NNR as WDSP has it
+    int m_nnrCwSlot = 2;
+    double m_nnrCwFloorDb = -25.0;
+    bool m_nnrCwApplied = false;
     // Fixed for a given Config; cached at open()/reconfigure() so the real-time
     // processIq() buffer-size check does not repeat a divide every block.
     std::size_t m_outputBlockSize = 0;

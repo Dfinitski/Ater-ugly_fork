@@ -316,6 +316,7 @@ void Hl2RxDsp::installChannel(RebuildResult result)
     applyApf();
     applyAnf();
     applyEmnr();   // build 587: a fresh channel opens with NR2 off
+    applyNnrCw();  // build 1204: and with its NNR off
     // A rebuild (rate change) creates a fresh channel; restore the operator's
     // current slice offset rather than silently snapping the slice to centre.
     if (m_shiftHz != 0.0)
@@ -614,6 +615,32 @@ void Hl2RxDsp::setEmnr(const QVariantMap& m)
         applyEmnr();
 }
 
+void Hl2RxDsp::setNnrCw(const QVariantMap& m)
+{
+    if (m_sub)   // the SPLIT receiver is a clone of this one
+        m_sub->setNnrCw(m);
+    const bool on = m.value(QStringLiteral("on")).toBool();
+    const int slot = std::clamp(m.value(QStringLiteral("slot"), 2).toInt(), 2, 3);
+    const double floorDb = m.value(QStringLiteral("maskFloor"), -25.0).toDouble();
+    if (on == m_nnrCwOn && slot == m_nnrCwSlot && floorDb == m_nnrCwFloorDb)
+        return;
+    if (on != m_nnrCwOn || (on && slot != m_nnrCwSlot))
+        qCInfo(lcHl2RxDsp) << "NNR CW (WDSP 2.11)" << (on ? "on," : "off")
+                           << (on ? (slot == 3 ? "Premium model" : "Standard model") : "")
+                           << "mask floor" << floorDb << "dB";
+    m_nnrCwOn = on;
+    m_nnrCwSlot = slot;
+    m_nnrCwFloorDb = floorDb;
+    if (canPushToChannel())
+        applyNnrCw();
+}
+
+void Hl2RxDsp::applyNnrCw()
+{
+    if (!m_channel->setNnrCw(m_nnrCwOn, m_nnrCwSlot, m_nnrCwFloorDb))
+        qCWarning(lcHl2RxDsp) << "NNR CW refused by the channel; re-applied on the next configure()";
+}
+
 void Hl2RxDsp::applyEmnr()
 {
     if (!m_channel->setEmnr(m_emnr))
@@ -863,10 +890,14 @@ double Hl2RxDsp::overFilterTailMs() const
     // Build 587: WDSP's NR2 (EMNR) runs bp1 too (RXAbp1Check) and adds its
     // overlap-add delay, fsize - fsize / ovrlp = 4096 - 1024 at 48 kHz.
     const bool emnr = m_emnr.run;
-    const bool bp1 = anfInCircuit() || emnr || mode == WdspChannel::Mode::Am
+    // Build 1204: the CW NNR runs bp1 as well and adds its own delay, 51.17 ms
+    // (Standard) / 43.17 ms (Premium), plus the training-band filter's.
+    const bool nnrCw = m_nnrCwOn;
+    const bool bp1 = anfInCircuit() || emnr || nnrCw || mode == WdspChannel::Mode::Am
                      || mode == WdspChannel::Mode::Sam || mode == WdspChannel::Mode::Fm;
     return (bp1 ? 2.0 : 1.0) * (taps - 1) / 2.0 * 1000.0 / kWdspDspSampleRateHz
-           + (emnr ? (4096.0 - 1024.0) * 1000.0 / kWdspDspSampleRateHz : 0.0) + 30.0;
+           + (emnr ? (4096.0 - 1024.0) * 1000.0 / kWdspDspSampleRateHz : 0.0)
+           + (nnrCw ? 55.0 : 0.0) + 30.0;
 }
 
 double Hl2RxDsp::overBlankMs() const
@@ -1209,6 +1240,13 @@ void Hl2RxDsp::startSubBuild()
         sub->m_emnr = m_emnr;
         if (sub->canPushToChannel())
             sub->applyEmnr();
+    }
+    {   // build 1204
+        sub->m_nnrCwOn = m_nnrCwOn;
+        sub->m_nnrCwSlot = m_nnrCwSlot;
+        sub->m_nnrCwFloorDb = m_nnrCwFloorDb;
+        if (sub->canPushToChannel())
+            sub->applyNnrCw();
     }
     sub->setLinearPhaseWanted(m_linearWanted);
     sub->setBinaural(m_binaural);

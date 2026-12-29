@@ -338,17 +338,26 @@ void create_rxa (int channel)
 	// NNR
 	rxa[channel].nnr.p = create_nnr (
 		0,												// run
-		1,												// position
+		1,												// position - see setNNRbypassRun()
 		ch[channel].dsp_size,							// buffer size
 		rxa[channel].midbuff,							// input buffer
 		rxa[channel].midbuff,							// output buffer
 		ch[channel].dsp_rate,							// samplerate
-		16000,											// internal samplerate
-		512,											// fft size
-		2,												// overlap
-		1,												// lookahead
 		-25.0,											// mask floor
-		1);												// output mode, 1=>(q=0.0)
+		1);												// output mode, 1 => (Q=0.0)
+
+	// NNRBYPASS (WDSP 2.11, ANAN fork build 1204): a CW model's training band, taken ahead
+	//    of nbp0 -- setNNRbypassRun () in nnr.c
+	rxa[channel].nnrbypass.p = create_nnrbypass (
+		0,                                              // run
+		ch[channel].dsp_size,							// buffer size
+		2048,                                           // nc default
+		rxa[channel].midbuff,							// input buffer
+		rxa[channel].midbuff,							// output buffer
+		200.0,                                          // f_low
+		3000.0,                                         // f_high
+		ch[channel].dsp_rate,							// samplerate
+		1.0);                                           // gain
 
 	// AGC
 	rxa[channel].agc.p = create_wcpagc (
@@ -573,6 +582,7 @@ void destroy_rxa (int channel)
 	destroy_bandpass (rxa[channel].bp1.p);
 	destroy_meter (rxa[channel].agcmeter.p);
 	destroy_wcpagc (rxa[channel].agc.p);
+	destroy_nnrbypass (rxa[channel].nnrbypass.p);
 	destroy_nnr (rxa[channel].nnr.p);
 	destroy_emnr (rxa[channel].emnr.p);
 	destroy_anr (rxa[channel].anr.p);
@@ -622,6 +632,7 @@ void flush_rxa (int channel)
 	flush_anr (rxa[channel].anr.p);
 	flush_emnr (rxa[channel].emnr.p);
 	flush_nnr (rxa[channel].nnr.p);
+	flush_nnrbypass (rxa[channel].nnrbypass.p);
 	flush_wcpagc (rxa[channel].agc.p);
 	flush_meter (rxa[channel].agcmeter.p);
 	flush_bandpass (rxa[channel].bp1.p);
@@ -663,6 +674,7 @@ RXAFlushFilters (int channel)
 	flush_anr (rxa[channel].anr.p);
 	flush_wcpagc (rxa[channel].agc.p);
 	flush_bandpass (rxa[channel].bp1.p);
+	flush_nnrbypass (rxa[channel].nnrbypass.p);		// build 1204: the CW models' training band
 	flush_resample (rxa[channel].rsmpout.p);
 	LeaveCriticalSection (&ch[channel].csDSP);
 }
@@ -673,23 +685,28 @@ void xrxa (int channel)
 	xHBResampler(rxa[channel].rsmpin.p);
 	xgen (rxa[channel].gen0.p);
 	xmeter (rxa[channel].adcmeter.p);
+	xnnrbypin (rxa[channel].nnrbypass.p);		// WDSP 2.11: a CW model's training band (build 1204)
 	xbpsnbain (rxa[channel].bpsnba.p, 0);
 	xnbp (rxa[channel].nbp0.p, 0);
 	xmeter (rxa[channel].smeter.p);
 	xsender (rxa[channel].sender.p);
 	xamsqcap (rxa[channel].amsq.p);
-	xbpsnbaout (rxa[channel].bpsnba.p, 0);
-	xamd (rxa[channel].amd.p);
-	xwbfm(rxa[channel].wbfm.p);
-	xfmd (rxa[channel].fmd.p);
-	xfmsq (rxa[channel].fmsq.p);
-	xbpsnbain (rxa[channel].bpsnba.p, 1);
-	xbpsnbaout (rxa[channel].bpsnba.p, 1);
-	xsnba (rxa[channel].snba.p);
-	xeqp (rxa[channel].eqp.p);
-	xanf (rxa[channel].anf.p, 0);
-	xanr (rxa[channel].anr.p, 0);
-	xemnr (rxa[channel].emnr.p, 0);
+	if (!getRun_nnrbypass (rxa[channel].nnrbypass.p))
+	{
+		xbpsnbaout (rxa[channel].bpsnba.p, 0);
+		xamd (rxa[channel].amd.p);
+		xwbfm(rxa[channel].wbfm.p);
+		xfmd (rxa[channel].fmd.p);
+		xfmsq (rxa[channel].fmsq.p);
+		xbpsnbain (rxa[channel].bpsnba.p, 1);
+		xbpsnbaout (rxa[channel].bpsnba.p, 1);
+		xsnba (rxa[channel].snba.p);
+		xeqp (rxa[channel].eqp.p);
+		xanf (rxa[channel].anf.p, 0);
+		xanr (rxa[channel].anr.p, 0);
+		xemnr (rxa[channel].emnr.p, 0);
+	}
+	xnnrbypout (rxa[channel].nnrbypass.p);
 	xnnr (rxa[channel].nnr.p, 0);
 	xbandpass (rxa[channel].bp1.p, 0);
 	xwcpagc (rxa[channel].agc.p);
@@ -772,6 +789,7 @@ void setDSPSamplerate_rxa (int channel)
 	setSamplerate_anr (rxa[channel].anr.p, ch[channel].dsp_rate);
 	setSamplerate_emnr (rxa[channel].emnr.p, ch[channel].dsp_rate);
 	setSamplerate_nnr (rxa[channel].nnr.p, ch[channel].dsp_rate);
+	setSamplerate_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_rate);
 	setSamplerate_bandpass (rxa[channel].bp1.p, ch[channel].dsp_rate);
 	setSamplerate_wcpagc (rxa[channel].agc.p, ch[channel].dsp_rate);
 	setSamplerate_meter (rxa[channel].agcmeter.p, ch[channel].dsp_rate);
@@ -788,6 +806,7 @@ void setDSPSamplerate_rxa (int channel)
 	setBuffers_resample (rxa[channel].rsmpout.p, rxa[channel].midbuff, rxa[channel].outbuff);
 	setInRate_resample (rxa[channel].rsmpout.p, ch[channel].dsp_rate);
 	RXAResCheck (channel);
+	setNNRbypassRun (channel);
 }
 
 void setDSPBuffsize_rxa (int channel)
@@ -840,6 +859,8 @@ void setDSPBuffsize_rxa (int channel)
 	setSize_emnr (rxa[channel].emnr.p, ch[channel].dsp_size);
 	setBuffers_nnr(rxa[channel].nnr.p, rxa[channel].midbuff, rxa[channel].midbuff);
 	setSize_nnr(rxa[channel].nnr.p, ch[channel].dsp_size);
+	setBuffers_nnrbypass (rxa[channel].nnrbypass.p, rxa[channel].midbuff, rxa[channel].midbuff);
+	setSize_nnrbypass (rxa[channel].nnrbypass.p, ch[channel].dsp_size);
 	setBuffers_bandpass (rxa[channel].bp1.p, rxa[channel].midbuff, rxa[channel].midbuff);
 	setSize_bandpass (rxa[channel].bp1.p, ch[channel].dsp_size);
 	setBuffers_wcpagc (rxa[channel].agc.p, rxa[channel].midbuff, rxa[channel].midbuff);
@@ -867,6 +888,7 @@ void setDSPBuffsize_rxa (int channel)
 	// output resampler
 	setBuffers_resample (rxa[channel].rsmpout.p, rxa[channel].midbuff, rxa[channel].outbuff);
 	setSize_resample (rxa[channel].rsmpout.p, ch[channel].dsp_size);
+	setNNRbypassRun (channel);		// see setDSPSamplerate_rxa
 }
 
 /********************************************************************************************************
@@ -883,7 +905,8 @@ void SetRXAMode (int channel, int mode)
 		int amd_run = (mode == RXA_AM) || (mode == RXA_SAM);
 		RXAbpsnbaCheck (channel, mode, rxa[channel].ndb.p->master_run);
 		RXAbp1Check (channel, amd_run, rxa[channel].snba.p->run, rxa[channel].emnr.p->run, 
-			getRun_nnr(rxa[channel].nnr.p), rxa[channel].anf.p->run, rxa[channel].anr.p->run);
+			getRun_nnrbypass (rxa[channel].nnrbypass.p), 
+			rxa[channel].anf.p->run, rxa[channel].anr.p->run);
 		EnterCriticalSection (&ch[channel].csDSP);
 		rxa[channel].mode = mode;
 		rxa[channel].amd.p->run   = 0;
@@ -921,6 +944,7 @@ void SetRXAMode (int channel, int mode)
 		}
 		RXAbp1Set (channel);
 		RXAbpsnbaSet (channel);
+		setNNRbypassRun (channel);
 		LeaveCriticalSection (&ch[channel].csDSP);
 	}
 }
@@ -934,32 +958,62 @@ void RXAResCheck (int channel)
 }
 
 void RXAbp1Check (int channel, int amd_run, int snba_run, 
-	int emnr_run, int nnr_run, int anf_run, int anr_run)
+	int emnr_run, int nnrbypass_run, int anf_run, int anr_run)
 {
 	BANDPASS a = rxa[channel].bp1.p;
 	double gain;
-	if (amd_run  ||
-		snba_run ||
-		emnr_run ||
-		nnr_run  ||
-		anf_run  ||
+	if (amd_run        ||
+		snba_run       ||
+		emnr_run       ||
+		nnrbypass_run  ||
+		anf_run        ||
 		anr_run)	gain = 2.0;
 	else			gain = 1.0;
 	if (a->gain != gain)
 		setGain_bandpass (a, gain, 0);
 }
 
+// WDSP 2.11 (ANAN fork build 1204): bp1 before the AGC while a CW model's training band runs --
+//    it gives the operator's passband back to NNR's output -- and otherwise where the noise
+//    reduction that runs is.
+int RXAbp1Position(int channel)
+{
+	int position = 0;
+	int run_nnrbypass = getRun_nnrbypass(rxa[channel].nnrbypass.p);
+	int run_emnr = rxa[channel].emnr.p->run;
+	int pos_emnr = rxa[channel].emnr.p->position;
+	int run_anr = rxa[channel].anr.p->run;
+	int pos_anr = rxa[channel].anr.p->position;
+	int run_anf = rxa[channel].anf.p->run;
+	int pos_anf = rxa[channel].anf.p->position;
+
+	if (!run_nnrbypass)
+	{
+		int pre = (run_emnr && pos_emnr == 0) || (run_anr && pos_anr == 0)
+			|| (run_anf && pos_anf == 0);
+		int post = (run_emnr && pos_emnr == 1) || (run_anr && pos_anr == 1)
+			|| (run_anf && pos_anf == 1);
+		if (post && !pre) position = 1;
+	}
+	return position;
+}
+
 void RXAbp1Set (int channel)
 {
 	BANDPASS a = rxa[channel].bp1.p;
-	int old = a->run;
-	if ((rxa[channel].amd.p->run  == 1) ||
-		(rxa[channel].snba.p->run == 1) ||
-		(rxa[channel].emnr.p->run == 1) ||
-		(rxa[channel].anf.p->run  == 1) ||
-		(rxa[channel].anr.p->run  == 1))	a->run = 1;
-	else									a->run = 0;
-	if (!old && a->run) flush_bandpass (a);
+	int old_run = a->run;
+	int old_pos = a->position;
+	int run_nnrbypass = getRun_nnrbypass (rxa[channel].nnrbypass.p);
+	if (rxa[channel].amd.p->run     ||
+		rxa[channel].snba.p->run    ||
+		rxa[channel].emnr.p->run    ||
+		run_nnrbypass               ||
+		rxa[channel].anf.p->run     ||
+		rxa[channel].anr.p->run)	a->run = 1;
+	else							a->run = 0;
+	int position = RXAbp1Position (channel);
+	a->position = position;
+	if ((!old_run && a->run) || (old_pos != position)) flush_bandpass (a);
 	setUpdate_fircore (a->p);
 }
 

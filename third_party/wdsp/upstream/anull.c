@@ -36,9 +36,9 @@ warren@pratt.one
 *    - the FFTW plan wrappers: FFTW itself, as the rest of this 2.10 tree calls it;						*
 *    - flush_to_zero_on (): flush-to-zero, as channel.c's threads set it;								*
 *      wdsp_set_thread_name (): nothing;																*
-*    - NNR: 2.10's networks have no slots probed by rate (nnet_probe_slot) -- the passband mode with	*
-*      NNR is not available here: its front end is never made (state "unacquired"), floor mode and		*
-*      passband mode (with Acquire) are as in 2.2.0.													*
+*    - NNR: build 1204 took the NNR layer of WDSP 2.11 (nnet_probe_slot (), create_nnet_slot () with	*
+*      the model's geometry), which is the one 2.2.0 has, so the passband mode with NNR is as in		*
+*      2.2.0 too (until then its front end was never made here).										*
 ********************************************************************************************************/
 
 static double hann (double cosphi)
@@ -76,17 +76,6 @@ static void wdsp_set_thread_name (const char* name, int index)
 	(void)name;
 	(void)index;
 }
-
-static int nnet_probe_slot (int slot, int* nbins, int* nrate, int* nfft,
-	int* hop, int* lookahead, double* band_lo, double* band_hi)
-{
-	(void)slot; (void)nbins; (void)nrate; (void)nfft; (void)hop; (void)lookahead; (void)band_lo; (void)band_hi;
-	return 0;
-}
-
-// Never reached (nnet_probe_slot () finds no slot): 2.10's create_nnet_slot () takes four arguments.
-#define create_nnet_slot(slot, nbins, lookahead, floor_db, frame_rate, band_low, band_high) \
-	((NNET)0)
 
 #define ANULL_BIN_HZ		(46.875)
 #define ANULL_MIN_NFFT		(256)
