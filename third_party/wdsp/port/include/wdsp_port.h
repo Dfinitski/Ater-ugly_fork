@@ -61,10 +61,15 @@ typedef struct WdspPortHandle* HANDLE;
 
 #define InterlockedIncrement(base) __atomic_add_fetch((base), 1L, __ATOMIC_SEQ_CST)
 #define InterlockedDecrement(base) __atomic_sub_fetch((base), 1L, __ATOMIC_SEQ_CST)
+// Windows returns the BIT's previous value (0 or 1), not the whole word --
+// WDSP tests it that way (anull.c: `if (InterlockedBitTestAndReset (&a->restart, 1))`
+// with bit 0 of the same word set; analyzer.c's snap flags). Returning the
+// word kept the diversity estimator from ever starting here (ANAN fork build
+// 1206).
 #define InterlockedBitTestAndSet(base, bit) \
-    __atomic_fetch_or((base), (1L << (bit)), __ATOMIC_SEQ_CST)
+    ((int)((__atomic_fetch_or((base), (1L << (bit)), __ATOMIC_SEQ_CST) >> (bit)) & 1L))
 #define InterlockedBitTestAndReset(base, bit) \
-    __atomic_fetch_and((base), ~(1L << (bit)), __ATOMIC_SEQ_CST)
+    ((int)((__atomic_fetch_and((base), ~(1L << (bit)), __ATOMIC_SEQ_CST) >> (bit)) & 1L))
 #define InterlockedExchange(base, value) \
     __atomic_exchange_n((base), (value), __ATOMIC_SEQ_CST)
 #define InterlockedAnd(base, mask) \

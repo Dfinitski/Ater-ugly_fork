@@ -1619,3 +1619,19 @@ SetRXANNRRun, declared in `include/aether_wdsp.h`), `Hl2RxDsp::setNnrCw()`,
 the backend verb `anan.nnrcw`, the receiver's CW method in
 `AnanRxDspStore.h`. `NnrFilter` (the voice NNR in each receiver's audio)
 calls the new `create_nnr()`.
+
+
+## Port layer — `InterlockedBitTestAndSet/Reset` return the bit (ANAN fork build 1206)
+
+`port/include/wdsp_port.h` (Linux / macOS only; Windows uses the real
+intrinsics): the two macros returned the whole previous word
+(`__atomic_fetch_or` / `__atomic_fetch_and`), where Windows returns the bit's
+previous value, 0 or 1 -- which is how WDSP tests them. In `anull.c`'s
+`feed()`, `if (InterlockedBitTestAndReset (&a->restart, 1)) a->nfill = 0;` was
+therefore true on every call while bit 0 of the same word was still set
+(cleared only by the worker's first frame), so no frame was ever completed and
+the diversity estimator never started. They now return
+`(old >> bit) & 1`. Checked with gcc against the system FFTW: the estimator
+runs with the stock header (Passband Auto acquired in under 1 s), and the RXA
+NNR CW measurements of patch 42 are unchanged. Not in upstream WDSP (which has
+no such port layer).
