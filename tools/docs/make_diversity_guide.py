@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# ANAN fork, release 1203 (Passband Auto: build 1205; release 1216: the DIV button): the Diversity guide (English and Russian) as PDF.
+# ANAN fork, release 1203 (Passband Auto: build 1205; release 1216: the DIV button;
+# release 1229: the null across the whole span, build 1217): the Diversity guide (English and Russian) as PDF.
 # Usage: python3 make_diversity_guide.py <out_dir>
 # Needs reportlab and the DejaVu Sans fonts (Cyrillic).
 
@@ -138,7 +139,7 @@ def build(lang, out):
 TEXT = {
     "en": {
         "title": "Diversity — cancelling local noise",
-        "subtitle": "Ater-ugly_fork build 1216 (AetherSDR for ANAN) · the Div applet and the Div View window",
+        "subtitle": "Ater-ugly_fork build 1229 (AetherSDR for ANAN) · the Div applet and the Div View window",
         "footer": "Ater-ugly_fork · Diversity guide · build 1205",
         "untested": "<b>New in builds 1184–1205, not yet confirmed on a radio.</b> Please report what you "
                     "see (with the log, see the last section).",
@@ -197,6 +198,10 @@ TEXT = {
                    "Choose <b>Wideband</b> and switch <b>AUTO</b> on.",
                    "The lamp shows <b>NULLING</b> with the depth in dB. <b>NO NOISE</b> means no local noise is seen "
                    "and the main antenna passes as it is."]),
+            ("p", "In Wideband the null holds across the whole panadapter, not only around the receive frequency: "
+                  "the estimator measures how the needed correction changes across the band (the delay between the "
+                  "two antennas' paths and the difference of their filters), and the mixer applies it at every "
+                  "frequency. Interference at the panadapter's edges goes as deep as at its centre."),
             ("h", "6. Interference inside the passband"),
             ("n", ["Choose <b>Passband</b>, AUTO on.",
                    "In a pause, while only the interference is heard (no wanted station), press <b>Acquire</b>.",
@@ -274,7 +279,7 @@ TEXT = {
     },
     "ru": {
         "title": "Диверсити — подавление местных помех",
-        "subtitle": "Ater-ugly_fork, сборка 1216 (AetherSDR для ANAN) · апплет Div и окно Div View",
+        "subtitle": "Ater-ugly_fork, сборка 1229 (AetherSDR для ANAN) · апплет Div и окно Div View",
         "footer": "Ater-ugly_fork · Руководство по диверсити · сборка 1205",
         "untested": "<b>Новое в сборках 1184–1205, на радио ещё не подтверждено.</b> Сообщайте, что "
                     "получается (с логом, см. последний раздел).",
@@ -333,6 +338,10 @@ TEXT = {
                    "Выберите <b>Wideband</b> и включите <b>AUTO</b>.",
                    "Лампа покажет <b>NULLING</b> и глубину в дБ. <b>NO NOISE</b> — местной помехи не видно, основная "
                    "антенна проходит без изменений."]),
+            ("p", "В режиме Wideband подавление держится по всей панораме, а не только вокруг частоты приёма: "
+                  "оценщик измеряет, как нужная поправка меняется по полосе (задержка между путями двух антенн и "
+                  "различие их фильтров), а смеситель применяет её на каждой частоте. Помехи у краёв панорамы "
+                  "давятся так же глубоко, как в центре."),
             ("h", "6. Помеха внутри полосы"),
             ("n", ["Выберите <b>Passband</b>, AUTO включён.",
                    "В паузе, когда слышна только помеха (без полезной станции), нажмите <b>Acquire</b>.",

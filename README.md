@@ -95,6 +95,20 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1229
+
+Full notes: [docs/release-notes-build-1229.md](docs/release-notes-build-1229.md).
+
+- **Diversity:** the Wideband null now holds across the whole panadapter, not only around the
+  receive frequency. Guide updated: [English](docs/diversity/Diversity-Guide-EN.pdf),
+  [Russian](docs/diversity/Diversity-Guide-RU.pdf).
+- **Rotator (new):** the ROT applet -- PSTRotator (UDP) or Hamlib rotctld (TCP); click the dial to
+  turn. Shown with View -> Appearance -> Title Bar -> Rotator Applet.
+- **MIDI:** several controllers at once, bindings per device; new functions Mute (PC Audio +
+  Codec), Sub RX on/off, Split ON, Split OFF.
+- **CW:** a Break-in checkbox in the CW applet.
+- **Other:** round slider handles in Setup and the controller dialogs.
+
 ## Build 1216
 
 Full notes: [docs/release-notes-build-1216.md](docs/release-notes-build-1216.md).
@@ -134,21 +148,7 @@ Full notes: [docs/release-notes-build-1203.md](docs/release-notes-build-1203.md)
 - **Other:** no squeak with MON and a receiver heard on transmit; the TCI spot click sends the
   callsign; Appearance → Show DRM Button; the Ulanzi D100H over Bluetooth.
 
-## Build 1163
-
-Full notes: [docs/release-notes-build-1163.md](docs/release-notes-build-1163.md).
-
-- **FT8 / FT4:** the received audio without time jumps (about a third more decodes) and a louder
-  decoder input; the MTD removed again, the standard decoder decodes the band in parts at the
-  same time (66 stations in about 1 s on a reference recording), callsigns shared between the
-  parts; stations shown as they are decoded; Save WAVs and Decode WAV... (in its own thread).
-- **Time correction:** one for all modes (FT and JS8); the field shows the correction applied.
-- **RTTY:** a Log button -- the QSO into the ADIF log, to the logger (WSJT-X UDP) and to QRZ.com;
-  `%m` takes My call of the FTX window.
-- **Noise reduction:** all methods on the common audio again, one for all receivers; the receiver
-  row's NR button removed.
-
-Earlier notes: [build 1142](docs/release-notes-build-1142.md), [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1163](docs/release-notes-build-1163.md), [build 1142](docs/release-notes-build-1142.md), [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
