@@ -2320,6 +2320,39 @@ void MainWindow::registerMidiParams()
             if (auto* a = m_shortcutManager.action("cycle_tx_slice"); a && a->handler)
                 a->handler();
         });
+    // ANAN fork build 1227 (operator, 30.12: "Split ON -- on a press the
+    // transmit goes to the other open receivers: first the active receiver's
+    // sub receiver, then the second receiver, then its sub, then receivers 3
+    // and 4 in that order; with no other receiver nothing happens"). The
+    // order A, A', B, B', C, D (slices 0, 6, 1, 7, 2, 3), from the receiver
+    // that transmits now to the next open one, round to the start.
+    reg("global.splitOnNext", "Split ON (TX to the next receiver)", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            static constexpr int kOrder[] = {0, 6, 1, 7, 2, 3};
+            constexpr int kN = static_cast<int>(sizeof(kOrder) / sizeof(kOrder[0]));
+            // The transmitting one: a sub receiver first (its owner keeps
+            // the transmit flag of the radio while the sub transmits).
+            int cur = -1;
+            for (int id : {6, 7, 0, 1, 2, 3}) {
+                SliceModel* sl = m_radioModel.slice(id);
+                if (sl && sl->isTxSlice()) { cur = id; break; }
+            }
+            int at = kN - 1;   // none transmits: start at A
+            for (int i = 0; i < kN; ++i) {
+                if (kOrder[i] == cur) { at = i; break; }
+            }
+            for (int step = 1; step < kN; ++step) {
+                const int id = kOrder[(at + step) % kN];
+                if (id == cur)
+                    continue;
+                if (SliceModel* next = m_radioModel.slice(id)) {
+                    qInfo() << "MIDI Split ON: transmit from slice" << cur << "to slice" << id;
+                    next->setTxSlice(true);
+                    return;
+                }
+            }
+            // No other receiver open: nothing to do.
+        });
     reg("tx.procLevel", "Speech Processor Level", "Phone/CW", P::Slider, 0, 100,
         [this](float v) {
             auto& tx = m_radioModel.transmitModel();
