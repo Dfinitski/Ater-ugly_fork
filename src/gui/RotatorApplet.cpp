@@ -314,7 +314,7 @@ void RotatorApplet::buildUI()
         m_portSpin = new QSpinBox(this);
         m_portSpin->setRange(1, 65534);
         m_portSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        m_portSpin->setFixedWidth(52);
+        m_portSpin->setFixedWidth(60);   // build 1222: five digits
         tm.applyStyleSheet(m_portSpin, QStringLiteral("QSpinBox { %1 }").arg(kFieldStyle));
         row->addWidget(m_portSpin);
         outer->addLayout(row);
@@ -361,6 +361,9 @@ void RotatorApplet::buildUI()
     }
 
     connect(m_connectBtn, &QPushButton::clicked, this, [this](bool) { toggleConnection(); });
+    // Build 1222: a new host or port -- kept, and the link made anew with it.
+    connect(m_hostEdit, &QLineEdit::editingFinished, this, [this] { applyHostPort(); });
+    connect(m_portSpin, &QAbstractSpinBox::editingFinished, this, [this] { applyHostPort(); });
     connect(m_linkCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
             this, &RotatorApplet::onLinkChanged);
     connect(m_turnBtn, &QPushButton::clicked, this, [this] { sendTurn(); });
@@ -423,6 +426,19 @@ void RotatorApplet::toggleConnection()
     syncState();
 }
 
+void RotatorApplet::applyHostPort()
+{
+    auto& s = AppSettings::instance();
+    const QString host = m_hostEdit->text().trimmed();
+    const int port = m_portSpin->value();
+    const bool changed = host != s.value(kKeyHost).toString() || port != s.value(kKeyPort).toInt();
+    saveSettings();
+    if (changed && m_client->running()) {
+        m_client->stopLink();
+        toggleConnection();
+    }
+}
+
 void RotatorApplet::saveSettings()
 {
     auto& s = AppSettings::instance();
@@ -465,8 +481,12 @@ void RotatorApplet::syncState()
     }
     m_connectBtn->setEnabled(m_featureOn);
     m_linkCombo->setEnabled(true);
-    m_hostEdit->setEnabled(!running);
-    m_portSpin->setEnabled(!running);
+    // Build 1222 (operator, 30.12: "I cannot enter the port, why?"): the host
+    // and the port were locked while connected (also while only waiting for
+    // PSTRotator). Now always editable; a change applies on Enter / leaving
+    // the field (applyHostPort()).
+    m_hostEdit->setEnabled(true);
+    m_portSpin->setEnabled(true);
     const bool can = running && m_client->online();
     m_turnBtn->setEnabled(can);
     m_stopBtn->setEnabled(can);

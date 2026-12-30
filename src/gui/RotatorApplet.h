@@ -42,6 +42,7 @@ private:
     void syncState();
     void onLinkChanged(int index);
     void saveSettings();
+    void applyHostPort();   // build 1222
 
     RotatorClient* m_client{nullptr};
     QComboBox*     m_linkCombo{nullptr};
