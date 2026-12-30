@@ -7,6 +7,9 @@
 > FPGA firmware). It is not affiliated with or supported by the AetherSDR project. Please report
 > problems with this fork here, not upstream.
 
+**Community:** news, new builds, help and videos in the Facebook group
+[AetherSDR for ANAN](https://www.facebook.com/groups/aethersdrforanan/).
+
 **What the fork adds**
 
 - openHPSDR Protocol 2 and Protocol 1 backend for the ANAN radios: up to 4 receivers, TX, drive, attenuators, LNA, Alex filters
