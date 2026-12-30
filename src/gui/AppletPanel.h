@@ -32,6 +32,7 @@ namespace AetherSDR {
 class SliceModel;
 class RxApplet;
 class BandApplet;   // build 858
+class RotatorApplet;   // build 1218
 class DetachedFlagApplet;   // build 864
 class ExtraButtonsApplet;   // build 868
 class OdysseyFwUpdaterApplet;   // build 900
@@ -256,6 +257,9 @@ public:
 
     // Show/hide the ShackSwitch applet based on device presence.
     void setShackSwitchVisible(bool visible);
+    // ANAN fork build 1218: the ROT applet's bar button (View > Appearance >
+    // Extra Applets > Rotator Applet); off also closes its link.
+    void setRotatorVisible(bool visible);
 
     // Show/hide the PROF button and applet based on whether the connected radio
     // has an on-radio profile store (RadioCapabilities::hasProfiles).
@@ -547,6 +551,7 @@ private:
     ShackSwitchApplet*   m_ssApplet{nullptr};
     GreenHeronApplet*    m_greenHeronApplet{nullptr};   // build 858: no longer created
     BandApplet*          m_bandApplet{nullptr};         // build 858
+    RotatorApplet*       m_rotApplet{nullptr};          // build 1218
     DetachedFlagApplet*  m_detachedFlags[kDetachedFlagCount]{};   // build 864
     ExtraButtonsApplet*  m_extraBand{nullptr};   // build 868
     OdysseyFwUpdaterApplet* m_odysseyFw{nullptr};   // build 900

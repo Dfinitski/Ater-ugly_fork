@@ -44,6 +44,7 @@
 #include "AntennaGeniusApplet.h"
 #include "ShackSwitchApplet.h"
 #include "GreenHeronApplet.h"
+#include "RotatorApplet.h"   // ANAN fork build 1218
 #include "ProfileSwitcherApplet.h"
 #ifdef HAVE_RADE
 #include "RadeApplet.h"
@@ -1368,6 +1369,19 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // Saved layouts move GHE's place to it (loadButtonLayout, AppletOrder).
     m_bandApplet = new BandApplet;
     m_appletOrder.append(makeEntry("BAND", "Bands", m_bandApplet, false, m_drawer, m_drawerLayout));
+
+    // ANAN fork build 1218 (operator, 30.12: PSTRotator for a user, Hamlib's
+    // rotctld too; "its button switched on by a check box in Appearance"):
+    // the ROT applet. Its button is hardware-conditional, shown by
+    // setRotatorVisible() from View > Appearance > Extra Applets.
+    m_rotApplet = new RotatorApplet;
+    m_appletOrder.append(makeEntry("ROT", "Rotator", m_rotApplet, false, m_drawer, m_drawerLayout));
+    markHardwareConditional("ROT");
+    QTimer::singleShot(0, this, [this] {
+        setRotatorVisible(AppSettings::instance()
+                              .value(QStringLiteral("RotatorAppletEnabled"), QStringLiteral("False"))
+                              .toString() == QStringLiteral("True"));
+    });
 
     // ANAN fork build 864: the detached-flag applets (View > Appearance >
     // Extra Applets > Detach Flag to Applet), one per receiver 0 .. 5, no bar
@@ -2731,6 +2745,14 @@ void AppletPanel::setRfkitVisible(bool visible)
 {
     updateHardwareAvailability("RFKIT", "Applet_RFKIT", visible);
     applyBarLayout();
+}
+
+// ANAN fork build 1218: the ROT applet's button by the Appearance check box.
+void AppletPanel::setRotatorVisible(bool visible)
+{
+    if (m_rotApplet)
+        m_rotApplet->setFeatureEnabled(visible);
+    applyCapabilityVisibility(QStringLiteral("ROT"), QStringLiteral("Applet_ROT"), visible);
 }
 
 void AppletPanel::setLpMeterVisible(bool visible)

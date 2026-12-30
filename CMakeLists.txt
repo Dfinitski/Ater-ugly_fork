@@ -1019,6 +1019,7 @@ set(CORE_SOURCES
     src/core/MiniPanSettings.cpp
     src/core/Ctr2RelaySettings.cpp
     src/core/GreenHeronProtocol.cpp
+    src/core/RotatorClient.cpp    # ANAN fork build 1218: PSTRotator / rotctld client
     src/core/PacketLossConcealment.cpp
     src/core/PerfTelemetry.cpp
     src/core/MemoryTelemetry.cpp
@@ -1577,6 +1578,7 @@ set(GUI_SOURCES
     src/gui/DetachedFlagApplet.cpp    # ANAN fork build 864: detached flag applet
     src/gui/ExtraButtonsApplet.cpp    # ANAN fork build 868: extra band / mode applets
     src/gui/OdysseyFwUpdaterApplet.cpp   # ANAN fork build 900: Odyssey-3 firmware updater applet
+    src/gui/RotatorApplet.cpp    # ANAN fork build 1218: the ROT applet
     src/gui/TitleBar.cpp
     src/gui/RoundedMenu.cpp
     src/gui/StatusIndicator.cpp
