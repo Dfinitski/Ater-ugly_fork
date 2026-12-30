@@ -64,6 +64,11 @@ public:
     void setPcAudioLocked(bool locked);
     void setPcAudioDevices(const QString& inputDevice, const QString& outputDevice);
     void setLineoutMuted(bool muted);
+    // ANAN fork build 1225 (operator, 30.12: a MIDI "Mute" -- the crosses on
+    // the volume control for the PC and for the codec): both mutes at once,
+    // as their own clicks would set them (settings, signals, the icon).
+    void setAllMuted(bool muted);
+    bool allMuted() const { return m_pcMuted && m_codecMuted; }
     void setHeadphoneMuted(bool muted);
     void setMasterVolume(int pct);
     void setHeadphoneVolume(int pct);

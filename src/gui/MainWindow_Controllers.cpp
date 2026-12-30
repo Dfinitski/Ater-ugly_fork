@@ -2971,6 +2971,16 @@ void MainWindow::registerMidiParams()
         [this](float v) { m_audio->setMuted(v > 0.5f); },
         [this]() -> float { return m_audio->isMuted() ? 1 : 0; });
 
+    // ANAN fork build 1225 (operator, 30.12): "Mute" -- the title bar's mute
+    // crosses for the PC audio AND the radio's codec, together. A press mutes
+    // both; with both muted, it unmutes both.
+    reg("global.muteAll", "Mute (PC Audio + Codec)", "Global", P::Toggle, 0, 1,
+        [this](float v) {
+            if (m_titleBar)
+                m_titleBar->setAllMuted(v > 0.5f);
+        },
+        [this]() -> float { return m_titleBar && m_titleBar->allMuted() ? 1 : 0; });
+
     reg("global.txButton", "TX Button", "Global", P::Toggle, 0, 1,
         [this](float v) { m_radioModel.setTransmit(v > 0.5f); },
         [this]() -> float { return m_radioModel.transmitModel().isTransmitting() ? 1 : 0; });

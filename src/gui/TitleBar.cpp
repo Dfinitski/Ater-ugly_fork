@@ -2008,6 +2008,27 @@ void TitleBar::setLineoutMuted(bool muted)
     applyAudioIcon(m_speakerBtn, AudioIcon::Speaker, muted);
 }
 
+// ANAN fork build 1225: the PC's and the codec's mute together (MIDI "Mute").
+void TitleBar::setAllMuted(bool muted)
+{
+    if (m_pcMuted != muted) {
+        m_pcMuted = muted;
+        emit lineoutMuteChanged(muted);
+    }
+    if (m_codecMuted != muted) {
+        m_codecMuted = muted;
+        auto& ss = AppSettings::instance();
+        ss.setValue("CodecMuted", muted ? "True" : "False");
+        ss.save();
+        emit codecMuteChanged(muted);
+    }
+    if (m_speakerBtn) {
+        QSignalBlocker b(m_speakerBtn);
+        m_speakerBtn->setChecked(m_codecTarget ? m_codecMuted : m_pcMuted);
+        applyAudioIcon(m_speakerBtn, AudioIcon::Speaker, m_speakerBtn->isChecked());
+    }
+}
+
 void TitleBar::setHeadphoneMuted(bool muted)
 {
     QSignalBlocker b(m_headphoneBtn);
