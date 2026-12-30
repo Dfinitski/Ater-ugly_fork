@@ -1,6 +1,5 @@
 #include "RotatorApplet.h"
 
-#include "GreenHeronApplet.h"      // RotorCompass
 #include "core/AppSettings.h"
 #include "core/RotatorClient.h"
 #include "core/ThemeManager.h"
@@ -12,12 +11,17 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMouseEvent>
+#include <QPainterPath>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <QtMath>
+
 #include <cmath>
+#include <functional>
 
 namespace AetherSDR {
 
@@ -37,6 +41,18 @@ const QString kButtonStyle = QStringLiteral(
     "background-color: {{color.toggle.success.background.checked}}; "
     "color: {{color.toggle.success.foreground.checked}}; "
     "border: 1px solid {{color.toggle.success.border.checked}}; }");
+
+// Build 1221 (operator, 30.12: "the Turn Stop Park buttons larger, in
+// proportion" -- to the heading field's 16 px).
+const QString kBigButtonStyle = QStringLiteral(
+    "QPushButton { background: {{color.toggle.background}}; "
+    "border: 1px solid {{color.toggle.border}}; border-radius: 3px; "
+    "padding: 4px 6px; font-size: 14px; font-weight: bold; "
+    "color: {{color.toggle.foreground}}; text-align: center; }"
+    "QPushButton:hover { background: {{color.background.2}}; }"
+    "QPushButton:disabled { color: {{color.toggle.foreground.disabled}}; "
+    "background: {{color.toggle.background.disabled}}; "
+    "border: 1px solid {{color.toggle.border.disabled}}; }");
 
 const QString kLabelStyle = QStringLiteral(
     "color: {{color.text.label}}; font-size: 10px; font-weight: bold;");
@@ -106,7 +122,134 @@ QString fmtHeading(double az)
     return QString::number(az, 'f', 1) + QChar(0x00B0);
 }
 
+// Heading 0 is north, growing clockwise; screen y grows downward.
+QPointF headingPoint(const QPointF& centre, double radius, double headingDeg)
+{
+    const double rad = qDegreesToRadians(headingDeg);
+    return {centre.x() + radius * std::sin(rad), centre.y() - radius * std::cos(rad)};
+}
+
+QPainterPath needlePath(const QPointF& centre, double length, double width, double heading)
+{
+    QPainterPath n;
+    n.moveTo(headingPoint(centre, length, heading));
+    n.lineTo(headingPoint(centre, width, heading - 90.0));
+    n.lineTo(headingPoint(centre, width, heading + 90.0));
+    n.closeSubpath();
+    return n;
+}
+
+const QColor kOrange(255, 140, 0);
+
 } // namespace
+
+// ANAN fork build 1221 (operator, 30.12: "on the circle an orange needle the
+// user sets by a click, and that sets the degrees at once; as it turns, the
+// white needle goes toward the orange one"). The GHE tile's dial (RotorCompass)
+// is read-only by design and stays so; this one is the ROT applet's own.
+class RotatorDial : public QWidget {
+public:
+    explicit RotatorDial(QWidget* parent = nullptr) : QWidget(parent)
+    {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        setCursor(Qt::CrossCursor);
+        setToolTip(QStringLiteral("Click a heading: the orange needle goes there and the antenna turns to it.\n"
+                                  "The white needle is the heading the rotator reports."));
+    }
+
+    std::function<void(double)> onPick;
+
+    void setHeading(bool hasReported, double reported, bool hasAsked, double asked)
+    {
+        if (hasReported == m_hasReported && hasAsked == m_hasAsked
+            && std::abs(reported - m_reported) < 1e-6 && std::abs(asked - m_asked) < 1e-6)
+            return;
+        m_hasReported = hasReported;
+        m_reported = reported;
+        m_hasAsked = hasAsked;
+        m_asked = asked;
+        update();
+    }
+
+    QSize sizeHint() const override { return {190, 190}; }
+    QSize minimumSizeHint() const override { return {120, 120}; }
+
+protected:
+    void mousePressEvent(QMouseEvent* ev) override
+    {
+        if (ev->button() != Qt::LeftButton || !onPick) {
+            QWidget::mousePressEvent(ev);
+            return;
+        }
+        const QPointF c = QRectF(rect()).center();
+        const QPointF d = ev->position() - c;
+        if (std::hypot(d.x(), d.y()) < 6.0)
+            return;   // the hub: no direction
+        double deg = qRadiansToDegrees(std::atan2(d.x(), -d.y()));
+        if (deg < 0.0)
+            deg += 360.0;
+        deg = std::fmod(std::round(deg), 360.0);
+        onPick(deg);
+        ev->accept();
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        auto& theme = ThemeManager::instance();
+        const QColor ring = theme.color(this, QStringLiteral("color.text.disabled"));
+        const QColor label = theme.color(this, QStringLiteral("color.text.label"));
+        const QColor white = theme.color(this, QStringLiteral("color.text.primary"));
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing, true);
+        const QRectF box = rect();
+        const double side = std::min(box.width(), box.height());
+        const QPointF centre = box.center();
+        const double radius = side / 2.0 - 14.0;
+        if (radius <= 4.0)
+            return;
+        p.setPen(QPen(ring, 1.0));
+        p.setBrush(Qt::NoBrush);
+        p.drawEllipse(centre, radius, radius);
+        QFont f = font();
+        f.setPointSizeF(std::max(7.0, f.pointSizeF() - 1.0));
+        p.setFont(f);
+        const QFontMetricsF fm(f);
+        for (int deg = 0; deg < 360; deg += 30) {
+            const bool cardinal = (deg % 90) == 0;
+            p.setPen(QPen(cardinal ? label : ring, cardinal ? 1.4 : 1.0));
+            p.drawLine(headingPoint(centre, radius - (cardinal ? 8.0 : 4.0), deg),
+                       headingPoint(centre, radius, deg));
+            if (!cardinal)
+                continue;
+            const QString letter = deg == 0 ? QStringLiteral("N") : deg == 90 ? QStringLiteral("E")
+                                 : deg == 180 ? QStringLiteral("S") : QStringLiteral("W");
+            const QPointF at = headingPoint(centre, radius + 8.0, deg);
+            p.setPen(label);
+            p.drawText(QRectF(at.x() - fm.horizontalAdvance(letter) / 2.0, at.y() - fm.height() / 2.0,
+                              fm.horizontalAdvance(letter), fm.height()),
+                       Qt::AlignCenter, letter);
+        }
+        p.setPen(Qt::NoPen);
+        // The asked heading: orange, under the white one.
+        if (m_hasAsked) {
+            p.setBrush(kOrange);
+            p.drawPath(needlePath(centre, radius - 2.0, 4.0, m_asked));
+        }
+        // The reported heading: white, on top.
+        if (m_hasReported) {
+            p.setBrush(white);
+            p.drawPath(needlePath(centre, radius - 8.0, 5.0, m_reported));
+        }
+        p.setBrush(m_hasReported ? white : ring);
+        p.drawEllipse(centre, 2.5, 2.5);
+    }
+
+private:
+    bool   m_hasReported{false};
+    double m_reported{0.0};
+    bool   m_hasAsked{false};
+    double m_asked{0.0};
+};
 
 RotatorApplet::RotatorApplet(QWidget* parent) : QWidget(parent)
 {
@@ -181,7 +324,8 @@ void RotatorApplet::buildUI()
     outer->addWidget(m_statusLabel);
 
     // The heading.
-    m_compass = new RotorCompass(this);
+    m_compass = new RotatorDial(this);
+    m_compass->onPick = [this](double az) { turnFromDial(az); };
     outer->addWidget(m_compass);
     m_readout = new QLabel(this);
     m_readout->setAlignment(Qt::AlignCenter);
@@ -210,7 +354,7 @@ void RotatorApplet::buildUI()
         m_parkBtn->setToolTip(QStringLiteral("Park the antenna (the park heading set in PSTRotator / the rotator)."));
         for (QPushButton* b : {m_turnBtn, m_stopBtn, m_parkBtn}) {
             b->setAutoDefault(false);
-            tm.applyStyleSheet(b, kButtonStyle);
+            tm.applyStyleSheet(b, kBigButtonStyle);   // build 1221
             row->addWidget(b);
         }
         outer->addLayout(row);
@@ -298,6 +442,18 @@ void RotatorApplet::sendTurn()
     syncState();
 }
 
+// Build 1221: a click on the dial -- the field takes the degrees, the turn goes.
+void RotatorApplet::turnFromDial(double azimuth)
+{
+    if (!m_client->running() || !m_client->online())
+        return;
+    {
+        QSignalBlocker b(m_headingSpin);
+        m_headingSpin->setValue(static_cast<int>(std::lround(azimuth)) % 360);
+    }
+    sendTurn();
+}
+
 void RotatorApplet::syncState()
 {
     auto& tm = ThemeManager::instance();
@@ -338,13 +494,13 @@ void RotatorApplet::syncState()
 
     if (running && m_client->hasHeading()) {
         const double az = m_client->heading();
-        m_compass->setHeading(az, m_hasAsked, m_asked);
+        m_compass->setHeading(true, az, m_hasAsked, m_asked);
         QString r = fmtHeading(az);
         if (m_hasAsked)
             r += QStringLiteral("  \u00B7  asked ") + fmtHeading(m_asked);
         m_readout->setText(r);
     } else {
-        m_compass->setHeading(0.0, false, 0.0);
+        m_compass->setHeading(false, 0.0, false, 0.0);
         m_readout->setText(QStringLiteral("--"));
     }
 }
