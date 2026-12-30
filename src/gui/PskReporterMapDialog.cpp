@@ -198,6 +198,8 @@ QString bandName(qint64 freqHz)
 // it: everything is transparent over CanonWindow's ground except the surfaces
 // that hold content. Each sidebar section is a raised card; fields sit on
 // control; selection and focus are canon cyan. The map itself paints its own.
+// ANAN fork build 1229: the slider handle a 12 px circle (-3 px margins on
+// the 4 px groove with its 1 px border); it was 12 x 16.
 constexpr const char* kAetherMapStyle = R"(
 QWidget {
     color: {{color.canon.inkSoft}};
@@ -292,7 +294,7 @@ QSlider::handle:horizontal {
     background: {{color.canon.ink}};
     border: none;
     width: 12px;
-    margin: -5px 0;
+    margin: -3px 0;
     border-radius: 6px;
 }
 QSlider::sub-page:horizontal:disabled {

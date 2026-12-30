@@ -75,6 +75,8 @@ constexpr qint64 kWheelCoastInputQuietMs = 32;
 // state (an aux LED, the selected Aux button, a connected FlexControl, a
 // checked option, an armed capture) keeps AetherControl's green, through the
 // toggle.success and accent.success tokens.
+// ANAN fork build 1229: the slider handle round (15 px + its 1 px ring =
+// 17, the height its -6 px margins give); it was 16 + 2 wide by 17 tall.
 constexpr const char* kFlexControlStyle = R"(
 QWidget {
     color: {{color.canon.inkSoft}};
@@ -205,7 +207,7 @@ QSlider::sub-page:horizontal {
     border-radius: 2px;
 }
 QSlider::handle:horizontal {
-    width: 16px;
+    width: 15px;
     margin: -6px 0;
     border-radius: 8px;
     background: {{color.slider.handle}};

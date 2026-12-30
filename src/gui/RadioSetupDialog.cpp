@@ -786,6 +786,11 @@ static void refreshOscillatorSourceCombo(QComboBox* combo, const RadioModel* mod
 // list and the group boxes are cards, fields sit on control, and section
 // titles and focus are cyan. Every page is styled here; widgets carry a role
 // (RadioSetupDialogCommon.h) rather than a sheet of their own.
+// ANAN fork build 1229 (operator, 30.12: "every slider in the settings has a
+// defect on top of its knob"): the handle was 14 px wide and 16 px tall (a 6 px
+// groove with -5 px margins), the round corners of 7 px leaving it flat on
+// top and clipped by the slider's own height. Now a 14 px circle (-4 px
+// margins) and the slider at least 16 px tall.
 static constexpr const char* kRadioSetupStyle = R"(
 QWidget {
     color: {{color.canon.inkSoft}};
@@ -1037,8 +1042,11 @@ QSlider::sub-page:horizontal {
 QSlider::handle:horizontal {
     background: {{color.canon.ink}};
     width: 14px;
-    margin: -5px 0;
+    margin: -4px 0;
     border-radius: 7px;
+}
+QSlider:horizontal {
+    min-height: 16px;
 }
 QSlider::groove:horizontal:disabled,
 QSlider::sub-page:horizontal:disabled {

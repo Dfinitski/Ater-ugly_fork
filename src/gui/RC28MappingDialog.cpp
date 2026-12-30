@@ -69,6 +69,8 @@ static const ActionEntry kHoldActions[] = {
 // cyan title above it, key labels muted, fields and buttons on control, and
 // the activity log nested. The log's right-click menu is a child of the log,
 // so the transparent rule reaches it too; QMenu gets its panel back.
+// ANAN fork build 1229: the slider handle a 14 px circle, as the settings
+// dialog's (kRadioSetupStyle): it was 14 x 16, flat on top.
 constexpr const char* kRc28Style = R"(
 QWidget {
     color: {{color.canon.inkSoft}};
@@ -179,8 +181,11 @@ QSlider::sub-page:horizontal {
 QSlider::handle:horizontal {
     background: {{color.canon.ink}};
     width: 14px;
-    margin: -5px 0;
+    margin: -4px 0;
     border-radius: 7px;
+}
+QSlider:horizontal {
+    min-height: 16px;
 }
 QPlainTextEdit {
     color: {{color.canon.inkSoft}};
