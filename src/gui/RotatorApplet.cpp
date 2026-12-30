@@ -6,6 +6,9 @@
 #include "core/ThemeManager.h"
 
 #include <QComboBox>
+#include <QDir>
+#include <QImage>
+#include <QPainter>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -52,6 +55,51 @@ const QString kKeyLink = QStringLiteral("RotatorLink");          // 0 PSTRotator
 const QString kKeyHost = QStringLiteral("RotatorHost");
 const QString kKeyPort = QStringLiteral("RotatorPort");
 const QString kKeyConnected = QStringLiteral("RotatorConnected"); // reconnect at start
+
+// Build 1220 (operator, 30.12: "the degrees field narrower, a larger font, and
+// its arrows are invisible now"): a style sheet on a spin box drops the native
+// arrows, so they are drawn -- two small triangles in PNGs in the temp folder,
+// as the FTX window's spin boxes do (MainWindow_Ftx.cpp).
+QString headingSpinStyle()
+{
+    auto arrow = [](const QString& name, bool up) -> QString {
+        const QString path = QDir(QDir::tempPath())
+                                 .filePath(QStringLiteral("aethersdr-rot-%1.png").arg(name));
+        QImage img(16, 10, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        {
+            QPainter p(&img);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(200, 216, 232));
+            const QPointF upTri[] = {{2, 9}, {14, 9}, {8, 1}};
+            const QPointF downTri[] = {{2, 1}, {14, 1}, {8, 9}};
+            p.drawPolygon(up ? upTri : downTri, 3);
+        }
+        return img.save(path, "PNG") ? QString(path).replace(QLatin1Char('\\'), QLatin1Char('/'))
+                                     : QString();
+    };
+    const QString up = arrow(QStringLiteral("up"), true);
+    const QString down = arrow(QStringLiteral("down"), false);
+    QString css = QStringLiteral(
+        "QSpinBox { background: {{color.background.1}}; "
+        "border: 1px solid {{color.background.1}}; border-radius: 3px; "
+        "padding: 1px 18px 1px 4px; color: {{color.text.primary}}; "
+        "font-size: 16px; font-weight: bold; }"
+        "QSpinBox::up-button, QSpinBox::down-button {"
+        " subcontrol-origin: border; width: 16px; border: none;"
+        " border-left: 1px solid {{color.border.strong}}; background: transparent; }"
+        "QSpinBox::up-button { subcontrol-position: top right; }"
+        "QSpinBox::down-button { subcontrol-position: bottom right; }"
+        "QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: {{color.background.2}}; }");
+    if (!up.isEmpty() && !down.isEmpty()) {
+        css += QStringLiteral(
+            "QSpinBox::up-arrow { image: url(\"%1\"); width: 8px; height: 5px; }"
+            "QSpinBox::down-arrow { image: url(\"%2\"); width: 8px; height: 5px; }")
+                   .arg(up, down);
+    }
+    return css;
+}
 
 QString fmtHeading(double az)
 {
@@ -150,8 +198,10 @@ void RotatorApplet::buildUI()
         m_headingSpin->setSuffix(QString(QChar(0x00B0)));
         m_headingSpin->setToolTip(QStringLiteral(
             "The heading to turn to. Nothing is sent until Turn (or Enter)."));
-        tm.applyStyleSheet(m_headingSpin, QStringLiteral("QSpinBox { %1 }").arg(kFieldStyle));
-        row->addWidget(m_headingSpin, 1);
+        // Build 1220: narrow, a large font, arrows of its own (headingSpinStyle).
+        m_headingSpin->setFixedWidth(78);
+        tm.applyStyleSheet(m_headingSpin, headingSpinStyle());
+        row->addWidget(m_headingSpin);
         m_turnBtn = new QPushButton(QStringLiteral("Turn"), this);
         m_turnBtn->setToolTip(QStringLiteral("Turn the antenna to the heading on the left."));
         m_stopBtn = new QPushButton(QStringLiteral("Stop"), this);
