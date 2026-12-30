@@ -632,6 +632,10 @@ void SetEXTDIVNr(int id, int nr);
 void SetEXTDIVOutput(int id, int output);
 void SetEXTDIVRotate(int id, int nr, double* Irotate, double* Qrotate);
 void SetEXTDIVAutoNull(int id, int anull_id);
+// Build 1217: the wide mixer -- the estimator's whole wideband model (the weight's
+// change across the band and the paths' delay) applied as a 32-tap filter; every
+// stream 16 samples late. SetEXTANULLWide() fits the model across the band for it.
+void SetEXTDIVWide(int id, int wide);
 
 void create_anullEXT(int id, int run, int nr, int ref, int rate);
 void destroy_anullEXT(int id);
@@ -642,6 +646,7 @@ void SetEXTANULLSamplerate(int id, int rate);
 void SetEXTANULLPassband(int id, double f_low, double f_high);
 void SetEXTANULLEstBand(int id, double guard, double half_width);
 void SetEXTANULLTau(int id, double tau);
+void SetEXTANULLWide(int id, int wide);   // build 1217 (see SetEXTDIVWide)
 void SetEXTANULLThreshold(int id, double min_coh);
 void SetEXTANULLHold(int id, int hold);
 void SetEXTANULLMode(int id, int mode);   // 0 floor, 1 passband, 2 passband with NNR (build 1204/1205)

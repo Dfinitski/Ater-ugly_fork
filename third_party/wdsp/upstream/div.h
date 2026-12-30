@@ -41,4 +41,7 @@ extern PORT void create_divEXT (int id, int run, int nr, int size);
 
 extern PORT void destroy_divEXT (int id);
 
+extern PORT void SetEXTDIVWide (int id, int wide);	// AetherSDR build 1217
+
+
 #endif

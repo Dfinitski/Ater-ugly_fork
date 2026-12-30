@@ -1764,6 +1764,15 @@ void P2Transport::divApply()
         create_divEXT(0, 1, 2, kDivChunk);
         create_anullEXT(0, 0, 2, 0, rate);
         SetEXTDIVAutoNull(0, 0);
+        // Build 1217 (operator, 30.12: a charger's three lines across 192 kHz,
+        // the middle one nulled to nothing, the side ones still on the
+        // waterfall): one complex weight nulls at one frequency only -- the
+        // paths' delay and filters turn the needed weight across the span.
+        // The wide mixer applies the estimator's whole wideband model (its
+        // change across the band and the delay) as a short filter, so the
+        // null holds across the span. Wideband mode; the others as before.
+        SetEXTDIVWide(0, 1);
+        SetEXTANULLWide(0, 1);
         m_divMade = true;
         m_divRate = rate;
         m_divGen = 0;

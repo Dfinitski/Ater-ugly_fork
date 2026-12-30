@@ -82,6 +82,7 @@ static void wdsp_set_thread_name (const char* name, int index)
 #define ANULL_MAX_NFFT		(65536)
 #define ANULL_C_INLIER		(3.0)
 #define ANULL_TAPER_HZ		(15000.0)
+#define ANULL_WIDE_TAPER	(0.7)			// AetherSDR build 1217: the wide taper's sigma, of half_width
 #define ANULL_EDGE			(0.45)
 #define ANULL_MIN_FRAMES	(3)
 #define ANULL_STEP_DB		(10.0)
@@ -168,6 +169,9 @@ typedef struct _anull
 	int* bin;									// FFT index of each used bin:  nest estimation, then npb passband
 	double* fbin;								// freq of each used bin re the passband's center, Hz
 	double* taper;								// the final solve's taper, per estimation bin
+	int wide;									// AetherSDR build 1217: 1:  the mixer applies the whole model
+	double bin_fc;								// the estimation bins' centre (calc_bins ()), Hz
+	double bin_xmax;							// the farthest estimation bin from it, Hz
 	double* nw;									// final solve's weight per bin: taper/reference_power
 	double* S;									// averaged cross-spectra, complex, [nfft][ntri]
 	int navg;									// frames in the averages since the last restart
@@ -182,6 +186,8 @@ typedef struct _anull
 
 	double w[2 * NAUX];							// estimated weights, complex, per aux rcvr
 	double slope[NAUX];							// phase slope, radians/Hz, per aux rcvr
+	double w1[2 * NAUX];						// build 1217: the weights' change per ANULL_TAPER_HZ, complex
+	double wslope[NAUX];						// build 1217: the slope the estimate in 'w', 'w1' was made with
 	double coh, depth, inlier_frac;
 	int have_est;
 	int bad_frames;								// consecutive frames with null ANULL_STEP_DB worse
@@ -215,6 +221,14 @@ typedef struct _anull
 	double Iprev[ANULL_MAX_NR], Qprev[ANULL_MAX_NR];	// the weights in force at the last frame
 
 	double Iw[ANULL_MAX_NR], Qw[ANULL_MAX_NR];	// weights in force, ref = 1 + j0
+	// AetherSDR build 1217: the rest of the model in force (anull_wide ()):  the weight
+	// of receiver i at the streams' frequency f is
+	//   (Iw + j Qw + (Iw1 + j Qw1) (f - wfc) / ANULL_TAPER_HZ) exp (j wsl (f - wfc)),
+	// f - wfc held within +-wxmax.  wide_on:  0 when the weights in force are not
+	// the estimator's wideband model (another mode, combining, low coherence, ...).
+	double Iw1[ANULL_MAX_NR], Qw1[ANULL_MAX_NR], wsl[ANULL_MAX_NR];
+	double wfc, wxmax;
+	int wide_on;
 	double info[ANULL_INFO_SIZE];
 	double cinfo[ANULL_CMB_INFO_SIZE];			// combining's information
 	double sinfo[ANULL_SRCH_INFO_SIZE];			// the search's figures, as published (GetEXTANULLSearchInfo ())
@@ -330,6 +344,13 @@ static void calc_bins (ANULL a)
 	a->ctr   = (double*) malloc0 (2 * (ne + np + 1) * sizeof (double));
 	a->cmbw  = (double*) malloc0 ((ne + 1) * a->ntri * sizeof (complex));
 	ne = 0; np = 0;
+	// AetherSDR build 1217: with the mixer applying the whole model (a->wide), the
+	// model is fitted across the estimation band, not only near its centre.
+	{
+	double sig = ANULL_TAPER_HZ;
+	if (a->wide && ANULL_WIDE_TAPER * a->half_width > sig) sig = ANULL_WIDE_TAPER * a->half_width;
+	a->bin_fc = fc;
+	a->bin_xmax = 0.0;
 	for (k = 0; k < n; k++)
 	{
 		double f = (k < n / 2) ? k * df : (k - n) * df;
@@ -338,9 +359,11 @@ static void calc_bins (ANULL a)
 		{
 			a->bin[ne] = k;
 			a->fbin[ne] = f - fc;
-			a->taper[ne] = exp (-0.5 * (f - fc) * (f - fc) / (ANULL_TAPER_HZ * ANULL_TAPER_HZ));
+			a->taper[ne] = exp (-0.5 * (f - fc) * (f - fc) / (sig * sig));
+			if (d > a->bin_xmax) a->bin_xmax = d;
 			ne++;
 		}
+	}
 	}
 	for (k = 0; k < n; k++)
 	{
@@ -1162,6 +1185,8 @@ static void estimate (ANULL a)
 	a->inlier_frac = (double)n_in / (double)a->nest;
 	if (Py < 0.0) Py = 0.0;
 	memcpy (a->w, w, 2 * na * sizeof (double));
+	memcpy (a->w1, w + 2 * na, 2 * na * sizeof (double));	// build 1217
+	memcpy (a->wslope, a->slope, na * sizeof (double));
 	a->coh = Pref > 0.0 ? 1.0 - Py / Pref : 0.0;
 	if (a->coh < 0.0) a->coh = 0.0;
 	if (a->coh > 1.0) a->coh = 1.0;
@@ -1947,14 +1972,34 @@ static double frame_depth (ANULL a)
 	return -10.0 * log10 (Py / Pr);
 }
 
-static double applied_depth (ANULL a, const double* Iw, const double* Qw, int lo, int hi, int inliers_only)
+// Build 1217: with 'wide' the weights at each bin are the whole model the wide mixer
+// applies (Iw1, Qw1, wsl; see the struct), not the centre's alone.
+static double applied_depth (ANULL a, const double* Iw0, const double* Qw0, int lo, int hi, int inliers_only,
+	int wide, const double* Iw1, const double* Qw1, const double* wsl)
 {
 	int u, i, j;
 	double Pr = 0.0, Py = 0.0;
+	double Iw[ANULL_MAX_NR], Qw[ANULL_MAX_NR];
 	for (u = lo; u < hi; u++)
 	{
 		const double* Sb = a->S + 2 * a->bin[u] * a->ntri;
 		double re, im, tw = 1.0, py = 0.0;
+		for (i = 0; i < a->nr; i++)
+		{
+			Iw[i] = Iw0[i];
+			Qw[i] = Qw0[i];
+			if (wide)
+			{
+				double x = a->fbin[u], xl, br, bi, c, sn;
+				xl = x > a->bin_xmax ? a->bin_xmax : (x < -a->bin_xmax ? -a->bin_xmax : x);
+				br = Iw0[i] + Iw1[i] * xl / ANULL_TAPER_HZ;
+				bi = Qw0[i] + Qw1[i] * xl / ANULL_TAPER_HZ;
+				c = cos (wsl[i] * x);
+				sn = sin (wsl[i] * x);
+				Iw[i] = br * c - bi * sn;
+				Qw[i] = br * sn + bi * c;
+			}
+		}
 		if (inliers_only)
 		{
 			if (!a->inl[u]) continue;
@@ -1982,6 +2027,8 @@ static void process_frame (ANULL a)
 	int i, k, u;
 	double alpha;
 	double Iw[ANULL_MAX_NR], Qw[ANULL_MAX_NR];
+	double Iw1[ANULL_MAX_NR], Qw1[ANULL_MAX_NR], wsl[ANULL_MAX_NR];	// build 1217
+	int wide_on = 0;
 	double min_coh, alpha_min, f_low, f_high, fshift;
 	double ci[ANULL_CMB_INFO_SIZE];
 	int hold, state, mode, skip = 0, combine;
@@ -2150,11 +2197,19 @@ static void process_frame (ANULL a)
 			a->est_count = 0;
 		}
 	}
+	memset (Iw1, 0, sizeof (Iw1));
+	memset (Qw1, 0, sizeof (Qw1));
+	memset (wsl, 0, sizeof (wsl));
 	EnterCriticalSection (&a->cs_result);
 	if (hold)
 	{
 		memcpy (Iw, a->Iw, sizeof (Iw));
 		memcpy (Qw, a->Qw, sizeof (Qw));
+		// Build 1217: the rest of the model held with them.
+		memcpy (Iw1, a->Iw1, sizeof (Iw1));
+		memcpy (Qw1, a->Qw1, sizeof (Qw1));
+		memcpy (wsl, a->wsl, sizeof (wsl));
+		wide_on = a->wide_on;
 		state = ANULL_STATE_HELD;
 	}
 	else
@@ -2202,12 +2257,18 @@ static void process_frame (ANULL a)
 			{
 				Iw[a->aux[i]] = a->w[2 * i + 0];
 				Qw[a->aux[i]] = a->w[2 * i + 1];
+				// Build 1217: the wideband model's change across the band.
+				Iw1[a->aux[i]] = a->w1[2 * i + 0];
+				Qw1[a->aux[i]] = a->w1[2 * i + 1];
+				wsl[a->aux[i]] = a->wslope[i];
 			}
+			wide_on = a->wide;
 			state = ANULL_STATE_NULLING;
 		}
 	}
 	LeaveCriticalSection (&a->cs_result);
 	cmb_apply (a, mode, combine, hold, Iw, Qw, ci);
+	if (a->cmb_on) wide_on = 0;		// build 1217: combining's weights are another thing
 	memcpy (a->Iprev, Iw, sizeof (a->Iprev));
 	memcpy (a->Qprev, Qw, sizeof (a->Qprev));
 	{
@@ -2215,14 +2276,23 @@ static void process_frame (ANULL a)
 		if (a->have_est)
 		{
 			if (mode != ANULL_MODE_FLOOR)
-				info_applied = -applied_depth (a, Iw, Qw, a->nest, a->nest + a->npb, 1);
+				info_applied = -applied_depth (a, Iw, Qw, a->nest, a->nest + a->npb, 1, wide_on, Iw1, Qw1, wsl);
 			else
-				info_applied = -applied_depth (a, Iw, Qw, 0, a->nest, 1);
-			info_pb = a->npb > 0 ? applied_depth (a, Iw, Qw, a->nest, a->nest + a->npb, 0) : 0.0;
+				info_applied = -applied_depth (a, Iw, Qw, 0, a->nest, 1, wide_on, Iw1, Qw1, wsl);
+			info_pb = a->npb > 0 ? applied_depth (a, Iw, Qw, a->nest, a->nest + a->npb, 0, wide_on, Iw1, Qw1, wsl) : 0.0;
 		}
 		EnterCriticalSection (&a->cs_result);
 		memcpy (a->Iw, Iw, sizeof (Iw));
 		memcpy (a->Qw, Qw, sizeof (Qw));
+		memcpy (a->Iw1, Iw1, sizeof (Iw1));		// build 1217
+		memcpy (a->Qw1, Qw1, sizeof (Qw1));
+		memcpy (a->wsl, wsl, sizeof (wsl));
+		a->wide_on = wide_on;
+		if (!hold)
+		{
+			a->wfc = a->bin_fc;
+			a->wxmax = a->bin_xmax;
+		}
 		memcpy (a->cinfo, ci, sizeof (ci));
 		a->info[ANULL_INFO_STATE] = (double)state;
 		a->info[ANULL_INFO_COHERENCE] = a->have_est ? a->coh : 0.0;
@@ -2373,6 +2443,31 @@ int anull_weights (int id, int nr, double* Iw, double* Qw)
 	{
 		memcpy (Iw, a->Iw, nr * sizeof (double));
 		memcpy (Qw, a->Qw, nr * sizeof (double));
+	}
+	LeaveCriticalSection (&a->cs_result);
+	return ok;
+}
+
+// AetherSDR build 1217: the rest of the wideband model in force (see Iw1 in the struct).
+// Returns 1 when the mixer is to apply it:  Iw1, Qw1, slope per receiver, the model's
+// centre, its reach either side and the sample rate, all in the streams' frequencies.
+int anull_wide (int id, int nr, double* Iw1, double* Qw1, double* slope, double* fc, double* xmax, int* rate)
+{
+	ANULL a;
+	int ok;
+	if (id < 0 || id >= MAX_EXT_ANULLS) return 0;
+	a = pan[id];
+	if (a == 0 || !_InterlockedAnd (&a->run, 1)) return 0;
+	EnterCriticalSection (&a->cs_result);
+	ok = (a->nr == nr) && a->wide_on && a->wxmax > 0.0 && a->rate > 0;
+	if (ok)
+	{
+		memcpy (Iw1, a->Iw1, nr * sizeof (double));
+		memcpy (Qw1, a->Qw1, nr * sizeof (double));
+		memcpy (slope, a->wsl, nr * sizeof (double));
+		*fc = a->wfc;
+		*xmax = a->wxmax;
+		*rate = a->rate;
 	}
 	LeaveCriticalSection (&a->cs_result);
 	return ok;
@@ -2587,6 +2682,23 @@ void SetEXTANULLEstBand (int id, double guard, double half_width)
 }
 
 #define ANULL_MIN_TAU		(0.064)
+
+// AetherSDR build 1217: 1:  the mixer applies the whole wideband model (xdivEXT () with
+// SetEXTDIVWide () on), so it is fitted across the estimation band.  0:  as WDSP 2.2.0.
+PORT
+void SetEXTANULLWide (int id, int wide)
+{
+	ANULL a = get (id);
+	if (a == 0) return;
+	wide = wide ? 1 : 0;
+	EnterCriticalSection (&a->cs_update);
+	if (wide != a->wide)
+	{
+		a->wide = wide;
+		a->bins_changed = 1;
+	}
+	LeaveCriticalSection (&a->cs_update);
+}
 
 PORT
 void SetEXTANULLTau (int id, double tau)

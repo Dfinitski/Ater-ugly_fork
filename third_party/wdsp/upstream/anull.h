@@ -102,6 +102,7 @@ extern PORT void SetEXTANULLSamplerate (int id, int rate);
 extern PORT void SetEXTANULLPassband (int id, double f_low, double f_high);
 extern PORT void SetEXTANULLEstBand (int id, double guard, double half_width);
 extern PORT void SetEXTANULLTau (int id, double tau);
+extern PORT void SetEXTANULLWide (int id, int wide);	// AetherSDR build 1217
 extern PORT void SetEXTANULLThreshold (int id, double min_coh);
 extern PORT void SetEXTANULLHold (int id, int hold);
 extern PORT void SetEXTANULLMode (int id, int mode);
@@ -117,5 +118,6 @@ extern PORT void GetEXTANULLSearchInfo (int id, double* info);
 extern int  anull_active (int id, int nr);
 extern void anull_feed (int id, int nr, int nsamples, double** in);
 extern int  anull_weights (int id, int nr, double* Iw, double* Qw);
+extern int  anull_wide (int id, int nr, double* Iw1, double* Qw1, double* slope, double* fc, double* xmax, int* rate);	// build 1217
 
 #endif

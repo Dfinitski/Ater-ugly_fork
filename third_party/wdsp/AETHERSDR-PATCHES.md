@@ -1635,3 +1635,48 @@ the diversity estimator never started. They now return
 runs with the stock header (Passband Auto acquired in under 1 s), and the RXA
 NNR CW measurements of patch 42 are unchanged. Not in upstream WDSP (which has
 no such port layer).
+
+
+## Diversity — the wide mixer: the null across the whole span (ANAN fork build 1217)
+
+`div.c`, `div.h`, `anull.c`, `anull.h`. One complex multiplier per stream
+nulls one source at one frequency only: the two paths' delay (feeders, the
+antennas' places) and their filters turn the needed multiplier with
+frequency, so in Wideband mode the null was deep at the estimator's centre
+and shallow tens of kHz away (an operator's video: a car charger's three
+lines across 192 kHz, the middle one gone, the side ones still on the
+waterfall). The estimator already fitted the multiplier across its band as a
+straight line, `u0 + u1 (f - fc) / 15 kHz`, with a phase slope (the delay)
+taken out first, and published only `u0`.
+
+- `anull.c`: `estimate()` keeps `u1` and the slope it was made with;
+  `process_frame()` publishes them with the weights in force when they are
+  the Wideband model (Nulling, or Held after it; not in the passband modes,
+  not with combining's weights); `anull_wide()` hands them to the mixer with
+  the model's centre and reach. `SetEXTANULLWide(id, 1)` widens the final
+  solve's taper from 15 kHz to 0.7 of the half width, so the line is fitted
+  across the band. `applied_depth()` (the Applied figure) counts the whole
+  model when it is in force.
+- `div.c`: `SetEXTDIVWide(id, 1)` -- every stream goes through a 32-tap FIR
+  filter (`xdiv_wide()`): the model's response, sampled at 32 points across
+  the sample rate (a frequency-sampling design), the phase slope at every
+  frequency, the straight-line change held at its value at the estimation
+  band's edges beyond them, the stretch beyond +-0.45 of the rate run
+  straight between the two edges through +-rate/2 so the response has no
+  step to ring on. The streams without the model (the reference, manual
+  multipliers, the passband modes, one stream alone) are one multiplier 16
+  samples late, so all stay aligned. New taps are cross-faded over a block.
+
+Checked with gcc and the system FFTW (`nnrtest/t8.c`, 192 kHz, three
+charger-like lines at -70, 0, +70 kHz from one source plus a broadband floor
+from it, the main antenna's path delayed by an exact band-limited
+fractional delay):
+
+| Path delay | Lines at +-70 kHz, before / after | Line at 0 | Floor at -35 kHz |
+|---|---|---|---|
+| 0.1 sample (0.5 us) | -12.8 / -57.1 dB | -56.9 / -84.3 dB | -18.8 / -64.9 dB |
+| 0.5 sample (2.6 us) | +0.7 / -47.0 dB | -42.9 / -78.8 dB | -5.0 / -62.9 dB |
+
+A wanted tone in the main antenna only is unchanged. The filter's own error
+against the model: below -53 dB up to 70 kHz from the centre for delays up to
+1 sample, below -43 dB for 3 samples. Not in upstream WDSP.
