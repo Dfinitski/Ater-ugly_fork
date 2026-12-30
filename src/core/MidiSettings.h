@@ -50,6 +50,11 @@ public:
     // Device preferences
     QString lastDevice() const { return m_lastDevice; }
     void setLastDevice(const QString& name) { m_lastDevice = name; }
+    // ANAN fork build 1223: every port to open at start-up (several MIDI
+    // controllers at once). Read from <Devices>; a file from before has
+    // only <LastDevice>, which then is the list.
+    QStringList lastDevices() const;
+    void setLastDevices(const QStringList& names);
 
     bool autoConnect() const { return m_autoConnect; }
     void setAutoConnect(bool on) { m_autoConnect = on; }
@@ -106,6 +111,7 @@ private:
                                 const QVector<MidiBinding>& bindings);
 
     QString m_lastDevice;
+    QStringList m_lastDevices;   // build 1223
     bool    m_autoConnect{true};
 };
 

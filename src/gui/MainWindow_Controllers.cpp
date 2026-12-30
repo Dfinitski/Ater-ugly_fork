@@ -4183,10 +4183,12 @@ void MainWindow::wireExternalControllers()
 #endif
 #ifdef HAVE_MIDI
     if (MidiSettings::instance().autoConnect()) {
-        QString dev = MidiSettings::instance().lastDevice();
-        if (!dev.isEmpty()) {
-            QMetaObject::invokeMethod(m_midiControl, [this, dev] {
-                m_midiControl->openPortByName(dev);
+        // ANAN fork build 1223: every controller that was connected.
+        const QStringList devs = MidiSettings::instance().lastDevices();
+        if (!devs.isEmpty()) {
+            QMetaObject::invokeMethod(m_midiControl, [this, devs] {
+                for (const QString& dev : devs)
+                    m_midiControl->openPortByName(dev);
             });
         }
     }

@@ -7,6 +7,8 @@
 #include <QHash>
 #include <QVector>
 #include <QString>
+#include <QStringList>
+#include <vector>
 #include <functional>
 #include <memory>
 #include <RtMidi.h>
@@ -54,8 +56,15 @@ struct MidiBinding {
     static constexpr int kProgressiveRateMin = 5;
     static constexpr int kProgressiveRateMax = 5000;
     int     progressiveRate{kProgressiveRateDefault};
+    // ANAN fork build 1223 (operator, 30.12: two MIDI controllers, each its
+    // own bindings): the input port the binding answers -- its name as
+    // RtMidi gave it when it was learnt; empty: any port (bindings from
+    // before, and the manual form's "Any device"). Last member, so the
+    // aggregate initialisations above it keep their meaning.
+    QString device;
 
-    // Unique key for hash lookup
+    // Unique key for hash lookup (the message only; the device is matched
+    // separately -- MidiControlManager::findBinding()).
     quint32 key() const {
         int ch = (channel < 0) ? 0xFF : channel;
         int num = (msgType == PitchBend) ? 0xFF : (number & 0x7F);
@@ -88,11 +97,18 @@ public:
     // (it touches no member). On Windows it can take seconds -- the MIDI
     // dialog runs it off the interface thread.
     static QStringList enumeratePorts();
+    // ANAN fork build 1223: any number of input ports at once. openPort()
+    // and openPortByName() open one MORE (a port already open stays as it
+    // is); closePort() closes them all, closePortNamed() one.
     bool openPort(int portIndex);
     bool openPortByName(const QString& portName);
     void closePort();
-    bool isOpen() const;
-    QString currentPortName() const { return m_portName; }
+    void closePortNamed(const QString& portName);
+    bool isOpen() const;                                  // any port open
+    bool isPortOpen(const QString& portName) const;       // that one (exact name)
+    QStringList openPortNames() const;
+    // The open ports' names, ", " between them (empty: none).
+    QString currentPortName() const { return openPortNames().join(QStringLiteral(", ")); }
 
     // Parameter registry
     void registerParam(const MidiParam& param);
@@ -147,28 +163,49 @@ private:
                                void* userData);
     void onMidiMessage(int status, int data1, int data2,
                        quint64 traceId, quint64 midiCallbackMs,
-                       double rtDeltaSeconds, const TxCoordinator::Request& input);
+                       double rtDeltaSeconds, const TxCoordinator::Request& input,
+                       const QString& device);
     std::function<TxCoordinator::Request()> m_captureTxInput;
     std::function<void()> m_discardTxInputs;
 
-    std::unique_ptr<RtMidiIn> m_midiIn;
-    QString m_portName;
-    // ANAN fork build 534: the port to keep trying to open (the one asked for
-    // at start-up, or the one that was open); empty after closePort(). And
-    // the last failure logged, so a retry every 5 s does not fill the log.
-    QString m_retryName;
+    // ANAN fork build 1223: one entry per open input port. The entry is the
+    // RtMidi callback's userData, so it stays where it is (unique_ptr) until
+    // the port is closed.
+    struct Port {
+        std::unique_ptr<RtMidiIn> in;
+        QString name;                      // as RtMidi named it when opened
+        MidiControlManager* self{nullptr};
+    };
+    std::vector<std::unique_ptr<Port>> m_ports;
+    // ANAN fork build 534: the ports to keep trying to open (asked for at
+    // start-up, or once open); a port closed on purpose leaves the list. And
+    // the last failure logged, so a retry does not fill the log.
     // Build 535: five attempts in all, a second apart (operator).
+    // Build 1223: one entry per wanted port.
     static constexpr int kOpenAttempts = 5;
-    int m_retriesLeft{kOpenAttempts - 1};
-    QString m_lastOpenError;
-    void noteOpenFailure(const QString& what);
+    struct Wanted {
+        QString name;
+        int     retriesLeft{kOpenAttempts - 1};
+        QString lastError;
+    };
+    QVector<Wanted> m_wanted;
+    Wanted* wantedFor(const QString& name);
+    void noteOpenFailure(const QString& name, const QString& what);
+    // Build 1223: the binding for a message `key` from `device` -- one learnt
+    // on that device first, else one for any device; -1: none.
+    int findBinding(quint32 key, const QString& device) const;
+    bool deviceMatches(const QString& bindingDevice, const QString& device) const;
+    static QString encodingKey(const MidiBinding& b);
 
     QVector<MidiParam>   m_params;
     QHash<QString, int>  m_paramIndex;  // paramId → index into m_params
 
     QVector<MidiBinding> m_bindings;
-    QHash<quint32, int>  m_bindingIndex; // binding key → index into m_bindings
-    QHash<quint32, MidiRelativeCcEncoding> m_relativeCcEncodings;
+    // Build 1223: a message key -> the bindings on it (one per device).
+    QHash<quint32, QVector<int>> m_bindingIndex;
+    // Keyed by device + message (encodingKey()): two controllers' knobs on
+    // the same CC each keep their own encoding.
+    QHash<QString, MidiRelativeCcEncoding> m_relativeCcEncodings;
     // Encoding state for the automation-only injectVfoCcForAutomation() path,
     // kept separate from m_relativeCcEncodings so a test injection can never
     // collide with (and mis-lock) a real controller's binding key.

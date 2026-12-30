@@ -9,6 +9,7 @@
 #include <RtMidi.h>
 #include <QDateTime>
 #include <QDebug>
+#include <QSet>
 #include <cmath>
 
 namespace AetherSDR {
@@ -69,6 +70,8 @@ bool MidiControlManager::isVfoTuneKnob(const QString& paramId)
 
 QString MidiBinding::sourceDisplayName() const
 {
+    // ANAN fork build 1223: the device, when the binding is for one.
+    const QString dev = device.isEmpty() ? QString() : QStringLiteral("[%1] ").arg(device);
     QString typeName;
     switch (msgType) {
     case CC:       typeName = QString("CC #%1").arg(number); break;
@@ -77,8 +80,8 @@ QString MidiBinding::sourceDisplayName() const
     case PitchBend: typeName = "Pitch Bend"; break;
     }
     if (channel >= 0)
-        return QString("Ch %1 %2").arg(channel + 1).arg(typeName);
-    return typeName;
+        return dev + QString("Ch %1 %2").arg(channel + 1).arg(typeName);
+    return dev + typeName;
 }
 
 // ── MidiControlManager ──────────────────────────────────────────────────────
@@ -91,18 +94,35 @@ MidiControlManager::MidiControlManager(QObject* parent)
     // ANAN fork build 535 (operator, 20.11: "5 s is too long -- five attempts
     // in all, one second apart"). One tick a second: with the port open it
     // only refills the attempts; with it closed it spends one and tries.
+    // Build 1223: the same for every wanted port.
     m_hotplugTimer->setInterval(1000);
     connect(m_hotplugTimer, &QTimer::timeout, this, [this] {
-        if (m_midiIn && m_midiIn->isPortOpen()) {
-            m_retriesLeft = kOpenAttempts - 1;
-            return;
+        bool pending = false;
+        QStringList toTry;
+        for (Wanted& w : m_wanted) {
+            bool open = false;
+            for (const auto& port : m_ports) {
+                if (port->in && port->in->isPortOpen()
+                    && port->name.contains(w.name, Qt::CaseInsensitive)) {
+                    open = true;
+                    break;
+                }
+            }
+            if (open) {
+                w.retriesLeft = kOpenAttempts - 1;
+                pending = true;   // keep watching it
+                continue;
+            }
+            if (w.retriesLeft <= 0)
+                continue;
+            --w.retriesLeft;
+            pending = true;
+            toTry << w.name;
         }
-        if (m_retryName.isEmpty() || m_retriesLeft <= 0) {
+        for (const QString& name : toTry)
+            openPortByName(name);
+        if (!pending)
             m_hotplugTimer->stop();
-            return;
-        }
-        --m_retriesLeft;
-        openPortByName(m_retryName);
     });
 
     // Coalesce relative knob events every 20ms. Some generic relative controls
@@ -149,73 +169,97 @@ QStringList MidiControlManager::enumeratePorts()
 // tried once. Now the port asked for is remembered (m_retryName) and tried
 // again -- build 535: five attempts in all, a second apart -- until it opens
 // or closePort() is called (Disconnect, shutdown).
-void MidiControlManager::noteOpenFailure(const QString& what)
+MidiControlManager::Wanted* MidiControlManager::wantedFor(const QString& name)
 {
-    const bool more = !m_retryName.isEmpty() && m_retriesLeft > 0;
+    for (Wanted& w : m_wanted) {
+        if (w.name == name)
+            return &w;
+    }
+    return nullptr;
+}
+
+void MidiControlManager::noteOpenFailure(const QString& name, const QString& what)
+{
+    Wanted* w = wantedFor(name);
+    const bool more = w && w->retriesLeft > 0;
     if (more)
         m_hotplugTimer->start();
-    if (what == m_lastOpenError && more)
+    if (w && what == w->lastError && more)
         return;   // the same failure as a second ago: said once, and at the end
-    m_lastOpenError = what;
+    if (w)
+        w->lastError = what;
     qCWarning(lcDevices).noquote()
-        << "MidiControlManager: open failed:" << what
-        << (more ? QStringLiteral("-- %1 more attempt(s), 1 s apart").arg(m_retriesLeft)
+        << "MidiControlManager: open failed:" << name << "--" << what
+        << (more ? QStringLiteral("-- %1 more attempt(s), 1 s apart").arg(w->retriesLeft)
                  : QStringLiteral("-- no more attempts"));
     emit portError(what);
 }
 
 bool MidiControlManager::openPort(int portIndex)
 {
-    {
-        // What closePort() does, keeping the port to retry.
-        const QString retry = m_retryName;
-        if (m_midiIn)
-            closePort();
-        else
-            m_hotplugTimer->stop();
-        m_retryName = retry;
-    }
+    QString name;
     try {
-        m_midiIn = std::make_unique<RtMidiIn>();
-        if (static_cast<unsigned>(portIndex) >= m_midiIn->getPortCount()) {
+        auto port = std::make_unique<Port>();
+        port->self = this;
+        port->in = std::make_unique<RtMidiIn>();
+        if (static_cast<unsigned>(portIndex) >= port->in->getPortCount()) {
             qCWarning(lcDevices) << "MidiControlManager: port index" << portIndex << "out of range";
-            m_midiIn.reset();
             return false;
         }
-        m_portName = QString::fromStdString(m_midiIn->getPortName(portIndex));
-        m_midiIn->openPort(portIndex);
-        m_midiIn->setCallback(&rtmidiCallback, this);
-        m_midiIn->ignoreTypes(true, true, true); // ignore sysex, timing, active sensing
-        qCInfo(lcDevices) << "MidiControlManager: opened port" << m_portName;
-        m_retryName = m_portName;
-        m_retriesLeft = kOpenAttempts - 1;
-        m_lastOpenError.clear();
+        name = QString::fromStdString(port->in->getPortName(portIndex));
+        // Build 1223: a port already open stays as it is.
+        if (isPortOpen(name))
+            return true;
+        port->name = name;
+        port->in->openPort(portIndex);
+        port->in->setCallback(&rtmidiCallback, port.get());
+        port->in->ignoreTypes(true, true, true); // ignore sysex, timing, active sensing
+        m_ports.push_back(std::move(port));
+        qCInfo(lcDevices) << "MidiControlManager: opened port" << name
+                          << "--" << m_ports.size() << "open";
+        Wanted* w = wantedFor(name);
+        if (!w) {
+            m_wanted.append(Wanted{name});
+            w = &m_wanted.last();
+        }
+        w->retriesLeft = kOpenAttempts - 1;
+        w->lastError.clear();
         m_hotplugTimer->start();
-        emit portOpened(m_portName);
+        emit portOpened(name);
         return true;
     } catch (const RtMidiError& e) {
-        m_midiIn.reset();
-        noteOpenFailure(QString::fromStdString(e.getMessage()));
+        noteOpenFailure(name.isEmpty() ? QStringLiteral("port %1").arg(portIndex) : name,
+                        QString::fromStdString(e.getMessage()));
         return false;
     }
 }
 
 bool MidiControlManager::openPortByName(const QString& portName)
 {
-    m_retryName = portName;   // build 534: wanted until closePort()
+    if (portName.isEmpty())
+        return false;
+    if (!wantedFor(portName))
+        m_wanted.append(Wanted{portName});   // build 534: wanted until closed
     try {
         RtMidiIn probe;
         unsigned int n = probe.getPortCount();
+        // An exact name first (two of the same controller differ only by
+        // the number RtMidi adds), else the first that contains it.
+        int found = -1;
         for (unsigned int i = 0; i < n; ++i) {
-            if (QString::fromStdString(probe.getPortName(i)).contains(portName, Qt::CaseInsensitive))
-                return openPort(static_cast<int>(i));
+            const QString pn = QString::fromStdString(probe.getPortName(i));
+            if (pn == portName) { found = static_cast<int>(i); break; }
+            if (found < 0 && pn.contains(portName, Qt::CaseInsensitive)) found = static_cast<int>(i);
         }
+        if (found >= 0)
+            return openPort(found);
     } catch (const RtMidiError& e) {
-        noteOpenFailure(QString::fromStdString(e.getMessage()));
+        noteOpenFailure(portName, QString::fromStdString(e.getMessage()));
         return false;
     }
     // Not in the list (not plugged in, or not enumerated yet): look again.
-    if (!m_retryName.isEmpty() && m_retriesLeft > 0)
+    Wanted* w = wantedFor(portName);
+    if (w && w->retriesLeft > 0)
         m_hotplugTimer->start();
     return false;
 }
@@ -224,21 +268,73 @@ void MidiControlManager::closePort()
 {
     if (m_discardTxInputs) { m_discardTxInputs(); }
     m_hotplugTimer->stop();
-    m_retryName.clear();   // build 534: closed on purpose -- no more attempts
-    m_retriesLeft = kOpenAttempts - 1;
-    if (m_midiIn) {
+    m_wanted.clear();   // build 534: closed on purpose -- no more attempts
+    for (auto& port : m_ports) {
         try {
-            if (m_midiIn->isPortOpen())
-                m_midiIn->closePort();
+            if (port->in && port->in->isPortOpen())
+                port->in->closePort();
         } catch (...) {}
-        m_midiIn.reset();
+        port->in.reset();
     }
+    m_ports.clear();
     emit portClosed();
+}
+
+// Build 1223: one port, the others stay open.
+void MidiControlManager::closePortNamed(const QString& portName)
+{
+    for (int i = m_wanted.size() - 1; i >= 0; --i) {
+        if (m_wanted[i].name == portName)
+            m_wanted.removeAt(i);
+    }
+    bool closed = false;
+    for (auto it = m_ports.begin(); it != m_ports.end();) {
+        if ((*it)->name == portName) {
+            try {
+                if ((*it)->in && (*it)->in->isPortOpen())
+                    (*it)->in->closePort();
+            } catch (...) {}
+            (*it)->in.reset();
+            it = m_ports.erase(it);
+            closed = true;
+        } else {
+            ++it;
+        }
+    }
+    if (closed) {
+        qCInfo(lcDevices) << "MidiControlManager: closed port" << portName
+                          << "--" << m_ports.size() << "open";
+        if (m_discardTxInputs) { m_discardTxInputs(); }
+        emit portClosed();
+    }
 }
 
 bool MidiControlManager::isOpen() const
 {
-    return m_midiIn && m_midiIn->isPortOpen();
+    for (const auto& port : m_ports) {
+        if (port->in && port->in->isPortOpen())
+            return true;
+    }
+    return false;
+}
+
+bool MidiControlManager::isPortOpen(const QString& portName) const
+{
+    for (const auto& port : m_ports) {
+        if (port->name == portName && port->in && port->in->isPortOpen())
+            return true;
+    }
+    return false;
+}
+
+QStringList MidiControlManager::openPortNames() const
+{
+    QStringList names;
+    for (const auto& port : m_ports) {
+        if (port->in && port->in->isPortOpen())
+            names << port->name;
+    }
+    return names;
 }
 
 // ── Parameter registry ──────────────────────────────────────────────────────
@@ -286,8 +382,11 @@ void MidiControlManager::clearBindings()
 void MidiControlManager::rebuildIndex()
 {
     m_bindingIndex.clear();
-    for (int i = 0; i < m_bindings.size(); ++i)
-        m_bindingIndex[m_bindings[i].key()] = i;
+    QSet<QString> encKeys;   // build 1223
+    for (int i = 0; i < m_bindings.size(); ++i) {
+        m_bindingIndex[m_bindings[i].key()].append(i);
+        encKeys.insert(encodingKey(m_bindings[i]));
+    }
 
     // Preserve detected relative-CC encodings for bindings that still exist;
     // only drop entries whose binding was removed. Clearing the whole map here
@@ -296,11 +395,63 @@ void MidiControlManager::rebuildIndex()
     // rebuildIndex()), re-opening the ambiguous-first-sample window far more
     // often than the intended once-per-connect.
     for (auto it = m_relativeCcEncodings.begin(); it != m_relativeCcEncodings.end();) {
-        if (!m_bindingIndex.contains(it.key()))
+        if (!encKeys.contains(it.key()))
             it = m_relativeCcEncodings.erase(it);
         else
             ++it;
     }
+}
+
+// Build 1223: the relative-CC encoding's key -- the device and the message.
+QString MidiControlManager::encodingKey(const MidiBinding& b)
+{
+    return b.device + QLatin1Char('|') + QString::number(b.key());
+}
+
+// Build 1223: Windows names a port "<device> <n>", n its place in the list,
+// which moves when another device comes or goes. A binding's device matches
+// the port of that exact name; failing that (the number has moved), the
+// same device without the number -- unless a port of the binding's exact
+// name is open (then it is that other one, a second controller of the same
+// kind).
+namespace {
+QString withoutPortNumber(const QString& name)
+{
+    int i = name.size();
+    while (i > 0 && name.at(i - 1).isDigit())
+        --i;
+    if (i < name.size() && i > 0 && name.at(i - 1) == QLatin1Char(' '))
+        return name.left(i - 1);
+    return name;
+}
+} // namespace
+
+bool MidiControlManager::deviceMatches(const QString& bindingDevice, const QString& device) const
+{
+    if (bindingDevice.isEmpty() || bindingDevice == device)
+        return true;
+    if (isPortOpen(bindingDevice))
+        return false;
+    return withoutPortNumber(bindingDevice) == withoutPortNumber(device);
+}
+
+int MidiControlManager::findBinding(quint32 key, const QString& device) const
+{
+    auto it = m_bindingIndex.constFind(key);
+    if (it == m_bindingIndex.constEnd())
+        return -1;
+    int any = -1;
+    for (int idx : it.value()) {
+        const QString& d = m_bindings[idx].device;
+        if (d.isEmpty()) {
+            if (any < 0)
+                any = idx;
+            continue;
+        }
+        if (deviceMatches(d, device))
+            return idx;
+    }
+    return any;
 }
 
 bool MidiControlManager::injectVfoCcForAutomation(int value)
@@ -359,7 +510,11 @@ void MidiControlManager::rtmidiCallback(double deltatime,
     }
 
     if (!message || message->size() < 2) return;
-    auto* self = static_cast<MidiControlManager*>(userData);
+    // Build 1223: userData is the port's entry.
+    auto* port = static_cast<Port*>(userData);
+    if (!port || !port->self) return;
+    auto* self = port->self;
+    const QString device = port->name;
     int status = (*message)[0];
     int data1 = (*message)[1];
     int data2 = message->size() > 2 ? (*message)[2] : 0;
@@ -380,14 +535,15 @@ void MidiControlManager::rtmidiCallback(double deltatime,
 
     // Bridge to Qt main thread
     QMetaObject::invokeMethod(self, [self, status, data1, data2,
-                                     traceId, callbackMs, deltatime, input]() {
-        self->onMidiMessage(status, data1, data2, traceId, callbackMs, deltatime, input);
+                                     traceId, callbackMs, deltatime, input, device]() {
+        self->onMidiMessage(status, data1, data2, traceId, callbackMs, deltatime, input, device);
     }, Qt::QueuedConnection);
 }
 
 void MidiControlManager::onMidiMessage(int status, int data1, int data2,
                                        quint64 traceId, quint64 midiCallbackMs,
-                                       double rtDeltaSeconds, const TxCoordinator::Request& input)
+                                       double rtDeltaSeconds, const TxCoordinator::Request& input,
+                                       const QString& device)
 {
     const quint64 dispatchMs = cwTraceNowMs();
     int channel = status & 0x0F;
@@ -449,6 +605,7 @@ void MidiControlManager::onMidiMessage(int status, int data1, int data2,
         binding.msgType = msgType;
         binding.number = (msgType == MidiBinding::PitchBend) ? -1 : data1;
         binding.paramId = m_learnParamId;
+        binding.device = device;   // build 1223: the controller it came from
         binding.inverted = false;
         binding.relative = isVfoTuneKnobParamId(binding.paramId)
                            && msgType == MidiBinding::CC;
@@ -469,29 +626,30 @@ void MidiControlManager::onMidiMessage(int status, int data1, int data2,
     }
 
     // Normal dispatch — look up binding and route value
+    // Build 1223: each lookup takes the binding learnt on this device first.
     quint32 key = MidiBinding{channel, msgType, number, {}, false}.key();
-    auto it = m_bindingIndex.find(key);
+    int found = findBinding(key, device);
 
     // Try wildcard channel (-1 → 0xFF in key)
-    if (it == m_bindingIndex.end()) {
+    if (found < 0) {
         quint32 wildKey = (0xFF << 16) | (msgType << 8) |
                           ((msgType == MidiBinding::PitchBend) ? 0xFF : (number & 0x7F));
-        it = m_bindingIndex.find(wildKey);
+        found = findBinding(wildKey, device);
     }
 
     // For Gate params (CW key): NoteOff must also match NoteOn bindings
-    if (it == m_bindingIndex.end() && msgType == MidiBinding::NoteOff) {
+    if (found < 0 && msgType == MidiBinding::NoteOff) {
         quint32 noteOnKey = MidiBinding{channel, MidiBinding::NoteOn, number, {}, false}.key();
-        it = m_bindingIndex.find(noteOnKey);
-        if (it == m_bindingIndex.end()) {
+        found = findBinding(noteOnKey, device);
+        if (found < 0) {
             quint32 wildNoteOnKey = (0xFF << 16) | (MidiBinding::NoteOn << 8) | (number & 0x7F);
-            it = m_bindingIndex.find(wildNoteOnKey);
+            found = findBinding(wildNoteOnKey, device);
         }
     }
 
-    if (it == m_bindingIndex.end()) return;
+    if (found < 0) return;
 
-    const auto& binding = m_bindings[it.value()];
+    const auto& binding = m_bindings[found];
     const bool cwBinding = isCwMomentaryParamId(binding.paramId);
 
     if (isVfoTuneKnobParamId(binding.paramId)
@@ -594,7 +752,7 @@ void MidiControlManager::dispatchRelativeCc(const MidiBinding& binding, int valu
 {
     int delta = 0;
     if (isVfoTuneKnobParamId(binding.paramId)) {
-        MidiRelativeCcEncoding& encoding = m_relativeCcEncodings[binding.key()];
+        MidiRelativeCcEncoding& encoding = m_relativeCcEncodings[encodingKey(binding)];
         const MidiRelativeCcDecodeResult result = decodeMidiRelativeCc(value, encoding);
         encoding = result.encoding;
         delta = result.delta;

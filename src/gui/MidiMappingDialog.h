@@ -43,6 +43,11 @@ private:
     // the named port is no longer there.
     bool connectToSelectedPort();
     void setPortStatus(const QString& text, const QString& colorToken);
+    // ANAN fork build 1223: several ports at once -- the Connect button acts
+    // on the port selected in the list (Connect / Disconnect), the status
+    // line names every open one.
+    void updateConnectUi();
+    void rememberOpenPorts(const QString& closedNow = QString());
     void refreshBindingTable();
     void refreshProfileList();
     // Manual add/edit form (#4760). One form serves both the "Manual…" button
@@ -58,9 +63,9 @@ private:
 
     MidiControlManager* m_manager;
 
-    QComboBox*    m_portCombo;
-    QPushButton*  m_connectBtn;
-    QLabel*       m_statusLabel;
+    QComboBox*    m_portCombo{nullptr};
+    QPushButton*  m_connectBtn{nullptr};
+    QLabel*       m_statusLabel{nullptr};
     QLabel*       m_activityLabel;
     QTableWidget* m_bindingTable;
     QComboBox*    m_paramCombo;

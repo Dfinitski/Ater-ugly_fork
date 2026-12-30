@@ -164,20 +164,29 @@ MidiMappingDialog::MidiMappingDialog(MidiControlManager* manager, QWidget* paren
         grid->addWidget(refreshBtn, 0, 2);
 
         m_connectBtn = makeStyledButton("Connect");
+        // ANAN fork build 1223: Connect / Disconnect for the selected port;
+        // the other ports stay as they are.
+        m_connectBtn->setToolTip(QStringLiteral(
+            "Connects or disconnects the port selected on the left. Several MIDI\n"
+            "controllers can be connected at once: select another and Connect again.\n"
+            "Each learnt binding answers the controller it was learnt on."));
         connect(m_connectBtn, &QPushButton::clicked, this, [this] {
-            if (m_manager->isOpen()) {
-                m_manager->closePort();
-                m_connectBtn->setText("Connect");
-                setPortStatus(QStringLiteral("Disconnected"),
-                              QStringLiteral("{{color.text.label}}"));
+            const QString sel = m_portCombo->currentData().toString();
+            if (!sel.isEmpty() && m_manager->isPortOpen(sel)) {
+                m_manager->closePortNamed(sel);
+                rememberOpenPorts(sel);
+                updateConnectUi();
             } else {
                 connectToSelectedPort();
             }
         });
+        connect(m_portCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+                [this](int) { updateConnectUi(); });
         grid->addWidget(m_connectBtn, 0, 3);
 
         m_statusLabel = new QLabel(m_manager->isOpen()
             ? "Connected: " + m_manager->currentPortName() : "Disconnected");
+        m_statusLabel->setWordWrap(true);   // build 1223: several names
         m_statusLabel->setStyleSheet(m_manager->isOpen()
             ? "QLabel { color: #30d050; font-size: 11px; }"
             : "QLabel { color: #808080; font-size: 11px; }");
@@ -462,9 +471,7 @@ MidiMappingDialog::MidiMappingDialog(MidiControlManager* manager, QWidget* paren
     refreshBindingTable();
     refreshProfileList();
 
-    if (m_manager->isOpen()) {
-        m_connectBtn->setText("Disconnect");
-    }
+    updateConnectUi();   // build 1223
 }
 
 void MidiMappingDialog::importProfileFromFile()
@@ -671,7 +678,7 @@ void MidiMappingDialog::applyPortList(const QStringList& ports)
     // now, else the port actually open, else the remembered device.
     QString keep = m_portCombo->currentData().toString();
     if (keep.isEmpty()) {
-        keep = m_manager->isOpen() ? m_manager->currentPortName()
+        keep = m_manager->isOpen() ? m_manager->openPortNames().value(0)   // build 1223
                                    : MidiSettings::instance().lastDevice();
     }
 
@@ -695,6 +702,7 @@ void MidiMappingDialog::applyPortList(const QStringList& ports)
         selected = 0;
     }
     m_portCombo->setCurrentIndex(selected < 0 ? 0 : selected);
+    updateConnectUi();   // build 1223: the blocked signal above
 }
 
 bool MidiMappingDialog::connectToSelectedPort()
@@ -721,15 +729,20 @@ bool MidiMappingDialog::connectToSelectedPort()
         return false;
     }
 
+    const QStringList before = m_manager->openPortNames();   // build 1223
     if (!m_manager->openPort(idx))
         return false;   // openPort() already emitted portError()
 
     // Catch a changed index-to-name mapping at the manager's name lookup.
-    // currentPortName() is cached before RtMidi opens the native endpoint;
-    // this narrows the race but cannot detect a later topology change inside
-    // the native open call. Duplicate names also remain indistinguishable.
-    if (m_manager->currentPortName() != wanted) {
-        m_manager->closePort();
+    // The name is read before RtMidi opens the native endpoint; this narrows
+    // the race but cannot detect a later topology change inside the native
+    // open call. Build 1223: the port that came in by mistake is closed, the
+    // ones open before stay.
+    if (!m_manager->isPortOpen(wanted)) {
+        for (const QString& n : m_manager->openPortNames()) {
+            if (!before.contains(n))
+                m_manager->closePortNamed(n);
+        }
         setPortStatus(
             QStringLiteral("Port list changed while connecting — press Refresh"),
             QStringLiteral("{{color.accent.warning}}"));
@@ -737,14 +750,41 @@ bool MidiMappingDialog::connectToSelectedPort()
         return false;
     }
 
-    m_connectBtn->setText("Disconnect");
-    setPortStatus("Connected: " + m_manager->currentPortName(),
-                  QStringLiteral("{{color.accent.success}}"));
-    // Save device preference
-    auto& ms = MidiSettings::instance();
-    ms.setLastDevice(m_manager->currentPortName());
-    ms.save();
+    rememberOpenPorts();
+    updateConnectUi();
     return true;
+}
+
+// Build 1223: the ports to open at start-up -- the ones open now. One
+// disconnected by hand leaves the list, unless it was the only one (then it
+// stays, as a single controller's did before).
+void MidiMappingDialog::rememberOpenPorts(const QString& closedNow)
+{
+    auto& ms = MidiSettings::instance();
+    QStringList list = m_manager->openPortNames();
+    if (list.isEmpty() && !closedNow.isEmpty())
+        list << closedNow;
+    if (list.isEmpty())
+        return;
+    ms.setLastDevices(list);
+    ms.save();
+}
+
+void MidiMappingDialog::updateConnectUi()
+{
+    if (!m_connectBtn || !m_portCombo)
+        return;
+    const QString sel = m_portCombo->currentData().toString();
+    m_connectBtn->setText(!sel.isEmpty() && m_manager->isPortOpen(sel)
+                              ? QStringLiteral("Disconnect") : QStringLiteral("Connect"));
+    const QStringList open = m_manager->openPortNames();
+    if (open.isEmpty()) {
+        setPortStatus(QStringLiteral("Disconnected"), QStringLiteral("{{color.text.label}}"));
+    } else {
+        setPortStatus(QStringLiteral("Connected (%1): %2")
+                          .arg(open.size()).arg(open.join(QStringLiteral(", "))),
+                      QStringLiteral("{{color.accent.success}}"));
+    }
 }
 
 void MidiMappingDialog::showEvent(QShowEvent* event)
@@ -756,12 +796,7 @@ void MidiMappingDialog::showEvent(QShowEvent* event)
     // hidden: MidiControlManager's 5 s hotplug timer re-opens a remembered
     // port on its own (openPortByName) and nothing here listens for
     // portOpened/portClosed. Re-read the manager rather than trusting them.
-    const bool open = m_manager->isOpen();
-    m_connectBtn->setText(open ? "Disconnect" : "Connect");
-    setPortStatus(open ? "Connected: " + m_manager->currentPortName()
-                       : QStringLiteral("Disconnected"),
-                  open ? QStringLiteral("{{color.accent.success}}")
-                       : QStringLiteral("{{color.text.label}}"));
+    updateConnectUi();   // build 1223
 }
 
 void MidiMappingDialog::refreshBindingTable()
@@ -1000,6 +1035,23 @@ void MidiMappingDialog::openManualEditor(const QString& paramId, const MidiBindi
     numberSpin->setAccessibleName("Note or CC number");
     form->addRow("Number:", numberSpin);
 
+    // ANAN fork build 1223: which controller the binding answers.
+    auto* deviceCombo = new QComboBox(&dlg);
+    deviceCombo->setObjectName("manualDeviceCombo");
+    deviceCombo->setAccessibleName("MIDI device");
+    deviceCombo->addItem("Any device", QString());
+    for (const QString& n : manager->openPortNames())
+        deviceCombo->addItem(n, n);
+    if (existing && !existing->device.isEmpty() && deviceCombo->findData(existing->device) < 0)
+        deviceCombo->addItem(existing->device + " (not connected)", existing->device);
+    if (existing) {
+        const int dIdx = deviceCombo->findData(existing->device);
+        if (dIdx >= 0) deviceCombo->setCurrentIndex(dIdx);
+    } else if (manager->openPortNames().size() == 1) {
+        deviceCombo->setCurrentIndex(1);
+    }
+    form->addRow("Device:", deviceCombo);
+
     auto* invertCheck = new QCheckBox("Invert value range", &dlg);
     invertCheck->setObjectName("manualInvertCheck");
     form->addRow(QString(), invertCheck);
@@ -1059,6 +1111,7 @@ void MidiMappingDialog::openManualEditor(const QString& paramId, const MidiBindi
     // Learn stores -1 for Pitch Bend (the message carries no number); mirror it.
     b.number   = (b.msgType == MidiBinding::PitchBend) ? -1 : numberSpin->value();
     b.paramId  = stableParamId;
+    b.device   = deviceCombo->currentData().toString();   // build 1223
     b.inverted = invertCheck->isChecked();
     b.relative = relativeCheck->isChecked() && b.msgType == MidiBinding::CC;
     b.progressive = existing && existing->progressive;   // build 529: kept by an edit
@@ -1082,7 +1135,9 @@ void MidiMappingDialog::openManualEditor(const QString& paramId, const MidiBindi
         // Gate param is a separate, far rarer case — out of scope here.)
         const bool sameSource = cur.msgType == b.msgType
             && (b.msgType == MidiBinding::PitchBend || cur.number == b.number)
-            && (cur.channel < 0 || b.channel < 0 || cur.channel == b.channel);
+            && (cur.channel < 0 || b.channel < 0 || cur.channel == b.channel)
+            // Build 1223: and the same controller (or either for any).
+            && (cur.device.isEmpty() || b.device.isEmpty() || cur.device == b.device);
         if (cur.paramId != b.paramId && sameSource) {
             const MidiParam* cp = manager->findParam(cur.paramId);
             shadowedNames << (cp ? QString("[%1] %2").arg(cp->category, cp->displayName)

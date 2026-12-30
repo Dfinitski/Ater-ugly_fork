@@ -47,6 +47,8 @@ void writeBindingElement(QXmlStreamWriter& xml, const MidiBinding& b)
     if (b.progressive) xml.writeAttribute("progressive", "True");   // build 529
     if (b.progressiveRate != MidiBinding::kProgressiveRateDefault)   // build 530
         xml.writeAttribute("progressiveRate", QString::number(b.progressiveRate));
+    if (!b.device.isEmpty())   // ANAN fork build 1223: the controller it answers
+        xml.writeAttribute("device", b.device);
     xml.writeEndElement();
 }
 
@@ -337,7 +339,7 @@ QVector<MidiBinding> parseProfileXml(const QByteArray& bytes,
 {
     QVector<MidiBinding> bindings;
     QSet<QString> importedParams;
-    QSet<quint32> importedKeys;
+    QSet<QString> importedKeys;   // build 1223: device + message
     bool sawRoot = false;
     bool sawBindingElement = false;
 
@@ -435,11 +437,13 @@ QVector<MidiBinding> parseProfileXml(const QByteArray& bytes,
             b.progressiveRate = std::clamp(attrs.value("progressiveRate").toInt(),
                                            MidiBinding::kProgressiveRateMin,
                                            MidiBinding::kProgressiveRateMax);
+        b.device = attrs.value("device").toString();   // build 1223
+        const QString srcKey = b.device + QLatin1Char('|') + QString::number(b.key());
         // Same MIDI-source collision as the .map path, and likelier here:
         // addBinding() dedups by param only, so our own export can carry two
         // bindings on one source. The later one would win the index after
         // Load and the earlier would go quiet with nothing reporting it.
-        if (importedKeys.contains(b.key())) {
+        if (importedKeys.contains(srcKey)) {
             result.duplicates
                 << param + QStringLiteral(" (%1 %2 on channel %3 already bound)")
                                .arg(midiMsgTypeName(b.msgType))
@@ -450,7 +454,7 @@ QVector<MidiBinding> parseProfileXml(const QByteArray& bytes,
         }
         bindings.append(b);
         importedParams.insert(param);
-        importedKeys.insert(b.key());
+        importedKeys.insert(srcKey);
     }
 
     if (xml.hasError()) {
@@ -493,17 +497,34 @@ QString MidiSettings::profileDir()
 
 // ── Load / Save ─────────────────────────────────────────────────────────────
 
+// ANAN fork build 1223: the ports to open at start-up.
+QStringList MidiSettings::lastDevices() const
+{
+    if (!m_lastDevices.isEmpty())
+        return m_lastDevices;
+    return m_lastDevice.isEmpty() ? QStringList{} : QStringList{m_lastDevice};
+}
+
+void MidiSettings::setLastDevices(const QStringList& names)
+{
+    m_lastDevices = names;
+    m_lastDevice = names.isEmpty() ? QString() : names.first();
+}
+
 void MidiSettings::load()
 {
     QFile file(settingsFilePath());
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return;
 
     QXmlStreamReader xml(&file);
+    m_lastDevices.clear();   // build 1223
     while (!xml.atEnd()) {
         xml.readNext();
         if (!xml.isStartElement()) continue;
         if (xml.name() == u"LastDevice")
             m_lastDevice = xml.readElementText();
+        else if (xml.name() == u"Device")   // build 1223, inside <Devices>
+            m_lastDevices << xml.readElementText();
         else if (xml.name() == u"AutoConnect")
             m_autoConnect = (xml.readElementText() == "True");
     }
@@ -550,6 +571,11 @@ bool MidiSettings::writeSettingsDocument(const QString& filePath,
         xml.writeStartElement("MidiSettings");
 
         xml.writeTextElement("LastDevice", m_lastDevice);
+        // ANAN fork build 1223: every port to open at start-up.
+        xml.writeStartElement("Devices");
+        for (const QString& d : m_lastDevices)
+            xml.writeTextElement("Device", d);
+        xml.writeEndElement();
         xml.writeTextElement("AutoConnect", m_autoConnect ? "True" : "False");
 
         // Write bindings inline in the main settings file
@@ -595,6 +621,7 @@ QVector<MidiBinding> MidiSettings::parseBindingsFromXml(const QString& filePath)
             b.inverted = (xml.attributes().value("inverted") == u"True");
             b.relative = (xml.attributes().value("relative") == u"True");
             b.progressive = (xml.attributes().value("progressive") == u"True");   // build 529
+            b.device = xml.attributes().value("device").toString();   // build 1223
             if (xml.attributes().hasAttribute("progressiveRate"))   // build 530
                 b.progressiveRate = std::clamp(xml.attributes().value("progressiveRate").toInt(),
                                                MidiBinding::kProgressiveRateMin,
