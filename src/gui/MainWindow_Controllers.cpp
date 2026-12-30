@@ -2353,6 +2353,27 @@ void MainWindow::registerMidiParams()
             }
             // No other receiver open: nothing to do.
         });
+    // Build 1228 (operator, 30.12: "and Split OFF -- the transmit comes back,
+    // to the active receiver I think"): back to the active receiver -- its
+    // main one when the active one is a sub receiver (A for A', B for B'),
+    // so transmit and receive are on the same VFO again.
+    reg("global.splitOff", "Split OFF (TX to the active receiver)", "Slice", P::Trigger, 0, 1,
+        [this](float) {
+            SliceModel* a = activeSlice();
+            if (!a)
+                return;
+            int id = a->sliceId();
+            if (id == 6 || id == 7)
+                id -= 6;
+            SliceModel* target = m_radioModel.slice(id);
+            if (!target)
+                return;
+            SliceModel* sub = (id == 0 || id == 1) ? m_radioModel.slice(6 + id) : nullptr;
+            if (target->isTxSlice() && !(sub && sub->isTxSlice()))
+                return;   // already there
+            qInfo() << "MIDI Split OFF: transmit back to slice" << id;
+            target->setTxSlice(true);
+        });
     reg("tx.procLevel", "Speech Processor Level", "Phone/CW", P::Slider, 0, 100,
         [this](float v) {
             auto& tx = m_radioModel.transmitModel();

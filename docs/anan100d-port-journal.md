@@ -20537,6 +20537,16 @@ Windows-сборку не затрагивает.
 - **Без других открытых приёмников** ничего не происходит.
 - **Лог:** «MIDI Split ON: transmit from slice … to slice …».
 
+### Сборка 1228 — MIDI-функция «Split OFF (TX to the active receiver)»
+
+**Запрос оператора (30.12):** «И кнопку Split OFF — передача возвращается, наверное, в активный приёмник».
+
+`MainWindow_Controllers.cpp`: MIDI-параметр `global.splitOff`, «Split OFF (TX to the active receiver)», категория Slice, тип Trigger.
+- Передача возвращается на активный приёмник. Если активен субприёмник (A' / B'), то на его основной (A / B), чтобы передача и приём снова были на одном VFO.
+- `SliceModel::setTxSlice(true)` пересылает запрос всегда; `Hl2Backend::setTxSlice()` для основного приёмника снимает передачу с SPLIT VFO и возвращает частоту передачи.
+- Если передача уже на нём и не на его субприёмнике, ничего не происходит.
+- Лог: «MIDI Split OFF: transmit back to slice …».
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
