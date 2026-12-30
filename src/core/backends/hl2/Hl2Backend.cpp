@@ -3644,7 +3644,13 @@ void Hl2Backend::ananPushCwKeyer()
     }
     k.hangMs = std::clamp(st.value(QStringLiteral("AnanHangTime"), 250).toInt(), 10, 1000);
     k.demo = flag("AnanCwDemo");
-    k.breakIn = true;   // the radio keys T/R itself and holds it for the hang time
+    // ANAN fork build 1224 (operator, 30.12: "break-in in CW does not switch
+    // off"): it was always on here. The CW applet's "Break-in" (on by
+    // default): on, the radio's keyer keys T/R itself and holds it for the
+    // hang time (and its paddle raises our MOX); off, the paddle gives the
+    // side tone only and CW goes out only under MOX / PTT.
+    k.breakIn = st.value(QStringLiteral("AnanCwBreakIn"), QStringLiteral("True")).toString()
+                == QLatin1String("True");
     // ANAN-100D port (operator, 31.10): the transmitter's readiness delay,
     // TX applet "RF Delay", 25 ms by default; the voice start follows it too
     // (P2Transport::fillTxPacket).
@@ -3655,7 +3661,7 @@ void Hl2Backend::ananPushCwKeyer()
         + QByteArray::number(k.paddleSwap) + ',' + QByteArray::number(k.strictSpacing) + ','
         + QByteArray::number(k.sidetoneLevel) + ',' + QByteArray::number(k.sidetoneHz) + ','
         + QByteArray::number(k.hangMs) + ',' + QByteArray::number(k.demo) + ','
-        + QByteArray::number(k.rfDelayMs);
+        + QByteArray::number(k.rfDelayMs) + ',' + QByteArray::number(k.breakIn);   // build 1224
     if (sig == m_ananCwKeyerPushed)
         return;
     m_ananCwKeyerPushed = sig;

@@ -61,6 +61,7 @@ private:
     QSlider*   m_hang{nullptr};
     QLabel*    m_hangValue{nullptr};
     QCheckBox* m_demo{nullptr};
+    QCheckBox* m_breakIn{nullptr};   // build 1224
     QSlider*   m_stLevel{nullptr};
     QLabel*    m_stLevelValue{nullptr};
     QSlider*   m_stFreq{nullptr};

@@ -31,6 +31,7 @@ constexpr const char* kStLevel   = "AnanSideToneLevelPct"; // 0..99 %, 50
 constexpr const char* kStFreq    = "AnanSideToneFreq";     // 400..1000 Hz, 700
 constexpr const char* kHang      = "AnanHangTime";         // 10..1000 ms, 250
 constexpr const char* kDemo      = "AnanCwDemo";           // True/False
+constexpr const char* kBreakIn   = "AnanCwBreakIn";        // True/False, default True (build 1224)
 
 constexpr int kLabelW = 64;
 constexpr int kValueW = 46;
@@ -158,6 +159,13 @@ CwApplet::CwApplet(QWidget* parent)
     vbox->addWidget(sectionLabel(tr("Transmit")));
     m_hang = sliderRow(vbox, tr("Hang time:"), 10, 1000, 10, &m_hangValue);
     m_hang->setToolTip(tr("The relay stays on after the last CW element, 10..1000 ms"));
+    // ANAN fork build 1224 (operator, 30.12: "break-in in CW does not switch
+    // off -- a check box in the CW applet, on by default").
+    m_breakIn = checkBox(tr("Break-in"));
+    m_breakIn->setToolTip(tr("On: the key (the radio's paddle) switches to transmit by itself and back\n"
+                             "after the hang time. Off: the key gives the side tone only; CW goes on\n"
+                             "the air only under MOX / PTT (practice, setting the speed)."));
+    vbox->addWidget(m_breakIn);
     m_demo = checkBox(tr("CW demo (CW without RF)"));
     m_demo->setToolTip(tr("CW without RF: the relay and the PA stay off"));
     vbox->addWidget(m_demo);
@@ -179,6 +187,8 @@ CwApplet::CwApplet(QWidget* parent)
     m_autoSpace->setChecked(flag(kAutoSpace));
     m_hang->setValue(intSetting(kHang, 250, 10, 1000) / 10 * 10);
     m_demo->setChecked(flag(kDemo));
+    m_breakIn->setChecked(AppSettings::instance().value(QLatin1String(kBreakIn), QStringLiteral("True"))
+                              .toString() == QLatin1String("True"));   // build 1224
     m_stLevel->setValue(intSetting(kStLevel, 50, 0, 99));
     m_stFreq->setValue(intSetting(kStFreq, 700, 400, 1000) / 10 * 10);
     m_loading = false;
@@ -222,6 +232,8 @@ CwApplet::CwApplet(QWidget* parent)
     });
     connect(m_demo, &QCheckBox::toggled, this,
             [this](bool on) { if (!m_loading) store(kDemo, tf(on)); });
+    connect(m_breakIn, &QCheckBox::toggled, this,
+            [this](bool on) { if (!m_loading) store(kBreakIn, tf(on)); });   // build 1224
     connect(m_stLevel, &QSlider::valueChanged, this, [this, showValues](int v) {
         showValues();
         if (!m_loading) store(kStLevel, v);

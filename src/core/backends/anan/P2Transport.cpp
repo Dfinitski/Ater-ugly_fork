@@ -1272,8 +1272,12 @@ void P2Transport::timelineTick()
 
 void P2Transport::updateRadioPtt()
 {
-    const bool keyed = m_pttLine || m_paddleDown || m_paddleHold
-                       || m_hostPaddleDown || m_hostPaddleHold;   // build 851
+    // ANAN fork build 1224: the keyer's paddle (the radio's own and the PC
+    // key lines into it) keys only with break-in on; off, it gives the side
+    // tone and the PTT line / MOX alone transmit (CW applet "Break-in").
+    const bool paddle = m_paddleDown || m_paddleHold
+                        || m_hostPaddleDown || m_hostPaddleHold;   // build 851
+    const bool keyed = m_pttLine || (m_cwKeyer.breakIn && paddle);
     if (keyed == m_radioPtt)
         return;
     m_radioPtt = keyed;
@@ -1323,7 +1327,8 @@ void P2Transport::setCwKeyer(const CwKeyerOptions& k)
         << "ANAN P2 transport: CW keyer " << (k.enabled ? "on" : "off") << " mode " << k.mode
         << " " << k.speedWpm << " WPM weight " << k.weight << " swap " << k.paddleSwap
         << " spacing " << k.strictSpacing << " sidetone " << k.sidetoneLevel << "/" << k.sidetoneHz
-        << " Hz hang " << k.hangMs << " ms demo " << k.demo;
+        << " Hz hang " << k.hangMs << " ms demo " << k.demo
+        << " break-in " << k.breakIn;   // build 1224
     if (!k.enabled && (m_paddleDown || m_paddleHold)) {
         m_paddleDown = m_paddleHold = false;
         m_paddleHangTimer->stop();
@@ -1333,6 +1338,7 @@ void P2Transport::setCwKeyer(const CwKeyerOptions& k)
         clearCwxLines();   // build 850
         resetHostPaddle();   // build 851
     }
+    updateRadioPtt();   // build 1224: break-in switched under a held paddle
     if (!(m_run && m_configured))
         return;
     sendTransmitSpecific();
