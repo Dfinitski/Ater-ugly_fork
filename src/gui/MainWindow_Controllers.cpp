@@ -36,6 +36,7 @@
 #include "SpectrumWidget.h"
 #include "PanadapterMessageOverlay.h"
 #include "TitleBar.h"
+#include "gui/RecallSnapshot.h"   // build 1226: MIDI Sub RX
 #include "models/SliceModel.h"
 #include "FirmwareInstallDialog.h"
 #include "Ctr2AudioSpectrumFeeder.h"
@@ -2486,6 +2487,45 @@ void MainWindow::registerMidiParams()
             }
         },
         [subOfActive]() -> float { auto* sub = subOfActive(); return sub ? sub->audioGain() : 0; });
+    // ANAN fork build 1226 (operator, 30.12): the sub receiver of the active
+    // receiver (A' for A, B' for B; the active one may be the sub itself) on
+    // and off -- the panadapter's SubRX button, keeping what the sub receiver
+    // had for its next time as that button does (RecallSnapshot::pendingSub).
+    auto subOwnerOfActive = [this]() -> int {
+        auto* s = activeSlice();
+        if (!s)
+            return -1;
+        const int id = s->sliceId();
+        if (id == 0 || id == 1)
+            return id;
+        if (id == 6 || id == 7)
+            return id - 6;
+        return -1;
+    };
+    reg("rx.subRxToggle", "Sub RX on/off (active RX)", "RX", P::Toggle, 0, 1,
+        [this, subOwnerOfActive](float v) {
+            const int owner = subOwnerOfActive();
+            if (owner < 0 || !m_radioModel.isConnected() || m_radioModel.usesFlexCommandPlane()) {
+                showUnsupportedControlNotice();
+                return;
+            }
+            SliceModel* sub = m_radioModel.slice(6 + owner);
+            const bool on = v > 0.5f;
+            if (on && !sub) {
+                ananSetSplit(owner, true);
+            } else if (!on && sub) {
+                auto& p = RecallSnapshot::pendingSub(owner);
+                p.freqMhz = sub->frequency();
+                p.vol = static_cast<int>(sub->audioGain());
+                p.pan = sub->audioPan();
+                p.agcT = sub->agcThreshold();
+                ananSetSplit(owner, false);
+            }
+        },
+        [this, subOwnerOfActive]() -> float {
+            const int owner = subOwnerOfActive();
+            return owner >= 0 && m_radioModel.slice(6 + owner) ? 1 : 0;
+        });
     // TX filter edges: a relative binding in relativeAction, else centre 64.
     reg("tx.filterLowKnob", "TX Filter Low Knob", "TX", P::Slider, 0, 127,
         [this](float v) { midiTxFilterKnobSteps(m_radioModel.transmitModel(), false, static_cast<int>(v) - 64); });
