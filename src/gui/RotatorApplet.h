@@ -2,7 +2,7 @@
 
 // ANAN fork build 1218: the ROT applet -- an antenna rotator through PSTRotator
 // (UDP Control) or Hamlib's rotctld (core/RotatorClient.h). Its bar button is
-// there only with View > Appearance > Extra Applets > "Rotator Applet" on.
+// there only with View > Appearance > Title Bar > "Rotator Applet" on (build 1219).
 //
 // The link: PSTRotator / rotctld, host, port, Connect. The heading: the
 // compass (shared with the GHE tile, RotorCompass: read-only, no mouse) and

@@ -1984,6 +1984,24 @@ void MainWindow::buildMenuBar()
             if (m_appletPanel)
                 m_appletPanel->setDrmButtonShown(on);
         });
+        // ANAN fork build 1218 (operator, 30.12): the ROT applet's bar button.
+        // Build 1219: here, under Show DRM Button (was in Extra Applets).
+        auto* rotChk = new QCheckBox(QStringLiteral("Rotator Applet"), titleGroup);
+        rotChk->setObjectName(QStringLiteral("appearanceRotatorApplet"));
+        rotChk->setToolTip(QStringLiteral(
+            "Puts the ROT button on the applet bar: an antenna rotator through PSTRotator\n"
+            "(its UDP Control) or Hamlib's rotctld. Off: the button goes and the link closes."));
+        rotChk->setChecked(AppSettings::instance()
+                               .value(QStringLiteral("RotatorAppletEnabled"), QStringLiteral("False"))
+                               .toString() == QStringLiteral("True"));
+        titleLay->addWidget(rotChk);
+        connect(rotChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("RotatorAppletEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel)
+                m_appletPanel->setRotatorVisible(on);
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched
@@ -2243,23 +2261,6 @@ void MainWindow::buildMenuBar()
             "Discover, choose the slot and the file, Write FW (verified when the bootloader can).\n"
             "Closed by its x."));
         extraLay->addWidget(odyFw);
-        // ANAN fork build 1218 (operator, 30.12): the ROT applet's bar button.
-        auto* rotChk = new QCheckBox(QStringLiteral("Rotator Applet"), extraGroup);
-        rotChk->setObjectName(QStringLiteral("appearanceRotatorApplet"));
-        rotChk->setToolTip(QStringLiteral(
-            "Puts the ROT button on the applet bar: an antenna rotator through PSTRotator\n"
-            "(its UDP Control) or Hamlib's rotctld. Off: the button goes and the link closes."));
-        rotChk->setChecked(AppSettings::instance()
-                               .value(QStringLiteral("RotatorAppletEnabled"), QStringLiteral("False"))
-                               .toString() == QStringLiteral("True"));
-        extraLay->addWidget(rotChk);
-        connect(rotChk, &QCheckBox::toggled, this, [this](bool on) {
-            auto& st = AppSettings::instance();
-            st.setValue(QStringLiteral("RotatorAppletEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
-            st.save();
-            if (m_appletPanel)
-                m_appletPanel->setRotatorVisible(on);
-        });
         connect(odyFw, &QPushButton::clicked, this, [this] {
             if (m_appletPanel)
                 m_appletPanel->showClosableApplet(QStringLiteral("ODYFW"));

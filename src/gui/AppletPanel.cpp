@@ -1373,7 +1373,7 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // ANAN fork build 1218 (operator, 30.12: PSTRotator for a user, Hamlib's
     // rotctld too; "its button switched on by a check box in Appearance"):
     // the ROT applet. Its button is hardware-conditional, shown by
-    // setRotatorVisible() from View > Appearance > Extra Applets.
+    // setRotatorVisible() from View > Appearance > Title Bar (build 1219).
     m_rotApplet = new RotatorApplet;
     m_appletOrder.append(makeEntry("ROT", "Rotator", m_rotApplet, false, m_drawer, m_drawerLayout));
     markHardwareConditional("ROT");

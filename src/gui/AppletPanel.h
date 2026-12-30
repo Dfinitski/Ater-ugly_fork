@@ -258,7 +258,7 @@ public:
     // Show/hide the ShackSwitch applet based on device presence.
     void setShackSwitchVisible(bool visible);
     // ANAN fork build 1218: the ROT applet's bar button (View > Appearance >
-    // Extra Applets > Rotator Applet); off also closes its link.
+    // Title Bar > Rotator Applet, build 1219); off also closes its link.
     void setRotatorVisible(bool visible);
 
     // Show/hide the PROF button and applet based on whether the connected radio

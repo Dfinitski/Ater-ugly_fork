@@ -20405,6 +20405,12 @@ Windows-сборку не затрагивает.
 - **View > Appearance > Extra Applets:** галка «Rotator Applet» (`RotatorAppletEnabled`). Выключение убирает кнопку и закрывает соединение.
 - **`CMakeLists.txt`:** два новых .cpp.
 
+### Сборка 1219 — галка «Rotator Applet» под «Show DRM Button»
+
+**Запрос оператора (30.12):** «перемести галку из аппеаренсе ниже Show DRM Button».
+
+`src/gui/MainWindow_Menus.cpp`: галка «Rotator Applet» (настройка `RotatorAppletEnabled`, кнопка ROT) перенесена из группы Extra Applets в группу Title Bar окна View > Appearance, сразу под «Show DRM Button». Подпись, подсказка и поведение прежние. Ссылки на её место исправлены в комментариях `AppletPanel.h/.cpp` и `RotatorApplet.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
