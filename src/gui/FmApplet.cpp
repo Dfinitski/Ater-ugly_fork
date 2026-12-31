@@ -111,7 +111,10 @@ constexpr int kTonePopupRows = 6;
 
 QString toneComboStyle()
 {
-    return QStringLiteral("QComboBox { %1 }").arg(kFieldStyle) + ctcssToneComboStyleRules();
+    // Build 1232: a disabled list (the TX tone with "= RX") readable, greyed.
+    return QStringLiteral("QComboBox { %1 } QComboBox:disabled { color: {{color.text.disabled}}; }")
+               .arg(kFieldStyle)
+           + ctcssToneComboStyleRules();
 }
 
 void fillTones(QComboBox* c)
@@ -397,7 +400,9 @@ void FmApplet::buildUI()
         m_offsetSpin->setSuffix(QStringLiteral(" kHz"));
         m_offsetSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
         m_offsetSpin->setKeyboardTracking(false);
-        m_offsetSpin->setFixedWidth(82);
+        m_offsetSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_offsetSpin->setMinimumWidth(92);   // build 1232: "99999.9 kHz" whole
+        m_offsetSpin->setMinimumHeight(20);
         m_offsetSpin->setToolTip(QStringLiteral("The offset in kHz: type your own, or turn the wheel."));
         tm.applyStyleSheet(m_offsetSpin, QStringLiteral("QDoubleSpinBox { %1 }").arg(kFieldStyle));
         row->addWidget(m_offsetSpin);
@@ -496,8 +501,11 @@ void FmApplet::pushNow(bool with1750)
 void FmApplet::syncEnables()
 {
     m_txToneCombo->setEnabled(!m_sameAsRxCheck->isChecked());
-    m_offsetCombo->setEnabled(m_dir != 0);
-    m_offsetSpin->setEnabled(m_dir != 0);
+    // Build 1232 (operator, 31.12: "I cannot type anything into the own
+    // offset field, only a distorted bar at its start"): the offset list and
+    // field were disabled in Simplex -- the default -- and a disabled field
+    // had no style of its own (its text all but invisible). Both always work
+    // now: the offset is set first, the direction when it is wanted.
     m_revBtn->setEnabled(m_dir != 0 || m_reverse);
 }
 
