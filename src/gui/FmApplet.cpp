@@ -1,4 +1,5 @@
 #include "FmApplet.h"
+#include "CtcssToneLabel.h"   // the tone list popup style
 
 #include "core/AppSettings.h"
 #include "core/CtcssTones.h"
@@ -13,6 +14,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QAbstractItemView>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -101,8 +103,21 @@ QString fmtOffset(double hz)
     return QString::number(a / 1e3, 'f', 0) + QStringLiteral(" kHz");
 }
 
+// Build 1231 (operator, 31.12: "the tone list opens as a long sheet; about
+// six values visible, scrolled with the mouse wheel"): a scrolling list of
+// six rows under the field (combobox-popup: 0 -- the style's own popup shows
+// every item and ignores maxVisibleItems), the RX applet's tone scroll bar.
+constexpr int kTonePopupRows = 6;
+
+QString toneComboStyle()
+{
+    return QStringLiteral("QComboBox { %1 }").arg(kFieldStyle) + ctcssToneComboStyleRules();
+}
+
 void fillTones(QComboBox* c)
 {
+    c->setMaxVisibleItems(kTonePopupRows);
+    c->view()->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     for (const CtcssTone& t : kCtcssTones) {
         const QString text = QString::number(t.frequency, 'f', 1) + QStringLiteral(" Hz");
         c->addItem(text, t.frequency);
@@ -218,7 +233,7 @@ void FmApplet::buildUI()
         m_rxToneCombo = new QComboBox(this);
         fillTones(m_rxToneCombo);
         m_rxToneCombo->setToolTip(QStringLiteral("The tone the squelch opens on."));
-        tm.applyStyleSheet(m_rxToneCombo, QStringLiteral("QComboBox { %1 }").arg(kFieldStyle));
+        tm.applyStyleSheet(m_rxToneCombo, toneComboStyle());
         row->addWidget(m_rxToneCombo, 1);
         m_rxLamp = makeLabel(QString(), this, textStyle(QStringLiteral("color.text.label"), true));
         m_rxLamp->setMinimumWidth(64);
@@ -277,7 +292,7 @@ void FmApplet::buildUI()
         row->addWidget(m_txCtcssBtn);
         m_txToneCombo = new QComboBox(this);
         fillTones(m_txToneCombo);
-        tm.applyStyleSheet(m_txToneCombo, QStringLiteral("QComboBox { %1 }").arg(kFieldStyle));
+        tm.applyStyleSheet(m_txToneCombo, toneComboStyle());
         row->addWidget(m_txToneCombo, 1);
         m_sameAsRxCheck = new QCheckBox(QStringLiteral("= RX"), this);
         m_sameAsRxCheck->setToolTip(QStringLiteral("Send the receive tone."));
