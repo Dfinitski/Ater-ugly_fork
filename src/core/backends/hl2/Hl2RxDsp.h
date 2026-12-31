@@ -508,6 +508,29 @@ public:
     // (WdspChannel::setNnrCw). Keys: on, slot (2 Standard, 3 Premium),
     // maskFloor (dB). A sub receiver follows its main one.
     Q_INVOKABLE void setNnrCw(const QVariantMap& settings);
+    // ANAN fork build 1230 (the FM applet): the receive side's FM options --
+    // CTCSS tone squelch, the tone scan, the tone notch (WdspChannel::setFmTone)
+    // and the detector's deviation. Keys: squelch, squelchHz, scan, notch,
+    // notchHz, deviationHz. A sub receiver follows its main one.
+    Q_INVOKABLE void setFmTone(const QVariantMap& settings);
+    // The tone detector's last reading, for the FM applet (any thread).
+    struct FmToneReading {
+        bool valid = false;     // squelch or scan on, and read
+        bool open = false;
+        double frac = 0.0;
+        double level = 0.0;
+        double heardHz = 0.0;
+    };
+    [[nodiscard]] FmToneReading fmToneReading() const noexcept
+    {
+        FmToneReading r;
+        r.valid = m_fmToneValid.load(std::memory_order_relaxed);
+        r.open = m_fmToneOpen.load(std::memory_order_relaxed);
+        r.frac = m_fmToneFrac.load(std::memory_order_relaxed);
+        r.level = m_fmToneLevel.load(std::memory_order_relaxed);
+        r.heardHz = m_fmToneHeard.load(std::memory_order_relaxed);
+        return r;
+    }
 
     // ANAN port: DRM. With an engine set, the channel's output -- in DRM mode
     // the band-pass-filtered I/Q around the slice frequency, since WDSP runs
@@ -803,6 +826,14 @@ private:
     WdspChannel::EmnrSettings m_emnr;        // build 587: the operator's NR2
     void applyNnrCw();                       // build 1204
     bool m_nnrCwOn{false};                   // build 1204: the CW NNR wanted
+    void applyFmTone();                      // build 1230
+    WdspChannel::FmTone m_fmTone;            // build 1230: the FM applet's tone options
+    double m_fmDeviationHz{5000.0};          // build 1230: the detector's deviation
+    std::atomic<bool> m_fmToneValid{false};  // build 1230: the detector's last reading
+    std::atomic<bool> m_fmToneOpen{false};
+    std::atomic<double> m_fmToneFrac{0.0};
+    std::atomic<double> m_fmToneLevel{0.0};
+    std::atomic<double> m_fmToneHeard{0.0};
     int m_nnrCwSlot{2};
     double m_nnrCwFloorDb{-25.0};
     void applyAgcOffLevel();

@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <atomic>   // build 1013
 #include <QObject>
+#include <QVariantMap>   // build 1230
 
 #include <complex>
 #include <cstddef>
@@ -102,6 +103,12 @@ public:
     // sits after the PureSignal correction, and its passband gain (0.914) is
     // part of the 0.2899 HW peak. Kept across channel rebuilds.
     Q_INVOKABLE void setCicCompensation(bool on);
+    // ANAN fork build 1230 (the FM applet): the FM transmitter's options.
+    // Keys: ctcss (bool), ctcssHz, ctcssPct (the tone's share of the
+    // deviation, %), deviationHz, tone1750 (bool: the call tone in place of
+    // the microphone), tone1750Pct (its level, % of full scale). Inert outside
+    // FM. Kept across channel rebuilds.
+    Q_INVOKABLE void setFmOptions(const QVariantMap& options);
     // ANAN fork build 418: linear-phase transmit filter (FreeDV, FTX, DIGU /
     // DIGL) instead of minimum phase. Kept across channel rebuilds.
     Q_INVOKABLE void setLinearPhase(bool on);
@@ -246,6 +253,12 @@ private:
     bool m_linearPhase = true;    // build 418; build 554: every mode
     bool m_cfirOn = false;
     void applyCfir();
+    void applyFm();                      // build 1230
+    bool m_fmCtcss = false;
+    double m_fmCtcssHz = 100.0;
+    double m_fmCtcssPct = 10.0;
+    bool m_fm1750 = false;
+    double m_fm1750Pct = 30.0;
     bool m_ttOn = false;
     double m_ttF1 = 700.0, m_ttF2 = 1900.0, m_ttMag = 0.49;
     void applyTwoTone();

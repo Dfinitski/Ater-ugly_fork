@@ -27,6 +27,12 @@ warren@pratt.one
 #ifndef _fmd_h
 #define _fmd_h
 
+// AetherSDR (ANAN fork build 1230): the CTCSS tone squelch's sizes.
+#define TSQ_NSTD	50					// standard tones
+#define TSQ_MAXT	(TSQ_NSTD + 3)		// the target, its two neighbours, the scan list
+#define TSQ_NSUB	14					// 50 ms sub-blocks: a 0.7 s window
+#define TSQ_NSHORT	5					// and the short window, 0.25 s
+
 typedef struct _fmd* FMD;
 
 extern FMD create_fmd ( int run, int size, double* in, double* out, int rate, double deviation, 
@@ -62,5 +68,10 @@ extern __declspec (dllexport) void SetRXAFMMPde (int channel, int mp);
 extern __declspec (dllexport) void SetRXAFMNCaud (int channel, int nc);
 
 extern __declspec (dllexport) void SetRXAFMMPaud (int channel, int mp);
+// AetherSDR (ANAN fork build 1230): CTCSS tone squelch and detector.
+extern __declspec (dllexport) void SetRXACTCSSSqlRun (int channel, int run);
+extern __declspec (dllexport) void SetRXACTCSSSqlFreq (int channel, double freq);
+extern __declspec (dllexport) void SetRXACTCSSScan (int channel, int run);
+extern __declspec (dllexport) void GetRXACTCSSDetect (int channel, int* open, double* frac, double* level, double* heard);
 
 #endif

@@ -146,6 +146,7 @@ bool Hl2TxDsp::buildModulator(std::string* error)
     m_channel->setGraphicEq(m_geqOn, m_geqDb);   // build 717
     applyTwoTone();
     applyCfir();
+    applyFm();   // build 1230: open() switched the CTCSS tone off
 
     m_zeroQ.assign(c.inputBlockSize, 0.0f);
     m_outI.assign(m_channel->outputBlockSize(), 0.0f);
@@ -850,6 +851,59 @@ void Hl2TxDsp::applyTwoTone()
     SetTXAPostGenTTFreq(ch, sign * m_ttF1, sign * m_ttF2);
     SetTXAPostGenTTMag(ch, m_ttMag, m_ttMag);
     SetTXAPostGenRun(ch, m_ttOn ? 1 : 0);
+#endif
+}
+
+void Hl2TxDsp::setFmOptions(const QVariantMap& m)
+{
+    const bool ctcss = m.value(QStringLiteral("ctcss")).toBool();
+    const double hz = std::clamp(m.value(QStringLiteral("ctcssHz"), 100.0).toDouble(), 60.0, 260.0);
+    const double pct = std::clamp(m.value(QStringLiteral("ctcssPct"), 10.0).toDouble(), 2.0, 30.0);
+    const double dev = std::clamp(m.value(QStringLiteral("deviationHz"), kTxFmDeviationHz).toDouble(),
+                                  1000.0, 10000.0);
+    const bool t1750 = m.value(QStringLiteral("tone1750")).toBool();
+    const double p1750 = std::clamp(m.value(QStringLiteral("tone1750Pct"), 30.0).toDouble(), 5.0, 90.0);
+    if (ctcss == m_fmCtcss && hz == m_fmCtcssHz && pct == m_fmCtcssPct && dev == m_config.fmDeviationHz
+        && t1750 == m_fm1750 && p1750 == m_fm1750Pct) {
+        return;
+    }
+    const bool logIt = ctcss != m_fmCtcss || hz != m_fmCtcssHz || pct != m_fmCtcssPct
+                       || dev != m_config.fmDeviationHz;
+    m_fmCtcss = ctcss;
+    m_fmCtcssHz = hz;
+    m_fmCtcssPct = pct;
+    m_config.fmDeviationHz = dev;   // a rebuilt channel opens with it (buildModulator)
+    m_fm1750 = t1750;
+    m_fm1750Pct = p1750;
+    applyFm();
+    if (logIt)
+        qCInfo(lcTxMod).nospace() << "HL2 TXA modulator: FM deviation " << dev << " Hz, CTCSS "
+                                  << (ctcss ? "on " : "off ") << hz << " Hz at " << pct << " %";
+    else
+        qCInfo(lcTxMod) << "HL2 TXA modulator: FM 1750 Hz tone" << (t1750 ? "on" : "off");
+}
+
+void Hl2TxDsp::applyFm()
+{
+#if AETHER_HL2_TX_TXA
+    if (!m_channel)
+        return;
+    const int ch = m_channel->channelIdForTest();
+    if (ch < 0)
+        return;
+    SetTXAFMDeviation(ch, m_config.fmDeviationHz);
+    // fmmod adds the tone and scales the sum by 1 / (1 + level): the tone
+    // takes level / (1 + level) of the deviation, so pct % is level = p / (1 - p).
+    const double p = m_fmCtcssPct / 100.0;
+    SetTXACTCSSLevel(ch, p / (1.0 - p));
+    SetTXACTCSSFreq(ch, m_fmCtcssHz);
+    SetTXACTCSSRun(ch, m_fmCtcss ? 1 : 0);
+    // The 1750 Hz call tone: TXA's input generator (gen0), mode 0 = a tone,
+    // in place of the microphone while it runs.
+    SetTXAPreGenMode(ch, 0);
+    SetTXAPreGenToneFreq(ch, 1750.0);
+    SetTXAPreGenToneMag(ch, m_fm1750Pct / 100.0);
+    SetTXAPreGenRun(ch, m_fm1750 ? 1 : 0);
 #endif
 }
 

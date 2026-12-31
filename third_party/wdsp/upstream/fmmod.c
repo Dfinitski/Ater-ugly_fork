@@ -230,3 +230,18 @@ void SetTXAFMAFFreqs (int channel, double low, double high)
 	}
 	LeaveCriticalSection(&ch[channel].csDSP);
 }
+
+// AetherSDR (ANAN fork build 1230): the CTCSS tone's level. The tone is added
+// to the audio and the sum scaled by 1 / (1 + level), so the tone takes
+// level / (1 + level) of the deviation (create_txa: 0.10, about 9 %).
+PORT
+void SetTXACTCSSLevel (int channel, double level)
+{
+	FMMOD a;
+	if (level < 0.0 || level > 1.0) return;
+	EnterCriticalSection (&ch[channel].csDSP);
+	a = txa[channel].fmmod.p;
+	a->ctcss_level = level;
+	a->tscale = 1.0 / (1.0 + a->ctcss_level);
+	LeaveCriticalSection (&ch[channel].csDSP);
+}

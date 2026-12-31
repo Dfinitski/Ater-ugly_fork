@@ -432,6 +432,26 @@ void SetTXABandpassFreqs(int channel, double lowHz, double highHz);
 void SetTXAAMCarrierLevel(int channel, double carrierLevel);
 void SetTXAFMDeviation(int channel, double deviationHz);
 void SetTXACTCSSRun(int channel, int run);
+// ANAN fork build 1230 (the FM applet): the tone's frequency (upstream),
+// its level (this fork, build 1230: the tone takes level / (1 + level) of the deviation),
+// and TXA's input tone generator for the 1750 Hz call tone (upstream gen.c,
+// mode 0 = tone; it replaces the microphone while it runs).
+void SetTXACTCSSFreq(int channel, double freq);
+void SetTXACTCSSLevel(int channel, double level);
+void SetTXAPreGenRun(int channel, int run);
+void SetTXAPreGenMode(int channel, int mode);
+void SetTXAPreGenToneMag(int channel, double mag);
+void SetTXAPreGenToneFreq(int channel, double freq);
+// Receive (fmd.c). Upstream: the tone notch (removes the sub-audible tone
+// from the loudspeaker; on by default at 254.1 Hz). This fork (build 1230): the CTCSS
+// tone squelch -- the audio opens only while the tone is heard -- and its
+// detector (with the scan on, which of the 50 standard tones is heard).
+void SetRXACTCSSFreq(int channel, double freq);
+void SetRXACTCSSRun(int channel, int run);
+void SetRXACTCSSSqlRun(int channel, int run);
+void SetRXACTCSSSqlFreq(int channel, double freq);
+void SetRXACTCSSScan(int channel, int run);
+void GetRXACTCSSDetect(int channel, int* open, double* frac, double* level, double* heard);
 // TXA speech compressor (compress.c; Thetis "COMP"): a soft clipper with gain
 // in dB, followed by bp1 (and bp2 with CESSB). ANAN-100D port: PROC.
 void SetTXACompressorRun(int channel, int run);

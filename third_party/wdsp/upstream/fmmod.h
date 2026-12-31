@@ -77,6 +77,7 @@ extern __declspec (dllexport) void SetTXAFMDeviation (int channel, double deviat
 extern __declspec (dllexport) void SetTXACTCSSFreq (int channel, double freq);
 
 extern __declspec (dllexport) void SetTXACTCSSRun (int channel, int run);
+extern __declspec (dllexport) void SetTXACTCSSLevel (int channel, double level);	// AetherSDR build 1230
 
 extern __declspec (dllexport) void SetTXAFMMP (int channel, int mp);
 

@@ -56,6 +56,7 @@
 #include "OdysseyFwUpdaterApplet.h"   // build 900
 #include "PsApplet.h"
 #include "DivApplet.h"   // build 1184
+#include "FmApplet.h"    // build 1230
 #ifdef HAVE_MQTT
 #include "MqttApplet.h"
 #endif
@@ -1442,6 +1443,11 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
         }
     }
 
+    // ANAN fork build 1230 (operator, 31.12): FM -- the CTCSS tone squelch and
+    // tone, the repeater offset, the 1750 Hz call tone.
+    m_fmApplet = new FmApplet;
+    m_appletOrder.append(makeEntry("FM", "FM Repeater", m_fmApplet, false, m_drawer, m_drawerLayout, "FM"));
+
     // Place the drawer toggle into the favorites row, then apply the
     // saved (or default) favorites layout to populate both strips.
     loadButtonLayout();
@@ -2010,6 +2016,7 @@ QList<AppletPanel::AppletCatalogEntry> AppletPanel::appletCatalog() const
         {QStringLiteral("CW"),    QStringLiteral("Transmit")},
         {QStringLiteral("PS"),    QStringLiteral("Transmit")},
         {QStringLiteral("DIV"),   QStringLiteral("Receive")},   // build 1184
+        {QStringLiteral("FM"),    QStringLiteral("Transmit")},  // build 1230
         {QStringLiteral("RADE"),  QStringLiteral("Integration")},
         {QStringLiteral("PROF"),  QStringLiteral("Station")},
     };
@@ -3071,7 +3078,7 @@ QStringList AppletPanel::defaultButtonOrder() const
     QStringList out = {"VU", "PWR", "RX", "TX", "P/CW"};
     const QStringList rest = {
         "LCK", "EQ", "WAVE", "TXDSP",
-        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS", "DIV"
+        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS", "DIV", "FM"
     };
     for (const auto& id : rest)
         if (!out.contains(id)) out.append(id);

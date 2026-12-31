@@ -36,6 +36,7 @@
 #include "core/backends/anan/AnanTxEngine.h"
 #include "core/backends/anan/AnanUiState.h"
 #include "core/backends/anan/AnanXvtr.h"
+#include "core/backends/anan/AnanFmState.h"   // build 1230
 #include "core/backends/anan/AnanFreqCalMeasure.h"
 #include "core/backends/micron/MicronTransport.h"   // MicronSDR branch, build 921
 #include "core/backends/micron/MicronUsb.h"         // build 925: the band scope rates
@@ -946,6 +947,7 @@ Hl2Backend::Hl2Backend(QObject* parent)
         ananApplyCodecSettings();
         ananPushCwKeyer();
         ananPushAdcDitherRandom();   // build 439
+        ananPushFm();                // build 1230
         // Read the id only while the TX thread is not rebuilding the channel
         // (WdspTxaGuard.h); a skipped tick is picked up by the next one.
         if (m_ps) {
@@ -3667,6 +3669,88 @@ void Hl2Backend::ananPushCwKeyer()
     m_ananCwKeyerPushed = sig;
     auto* t = static_cast<anan::P2Transport*>(m_metis);
     QMetaObject::invokeMethod(t, [t, k] { t->setCwKeyer(k); }, Qt::QueuedConnection);
+}
+
+// ANAN fork build 1230 (operator, 31.12): the FM applet. Its options are in
+// AppSettings (AnanFmState.h), read here on the 300 ms tick and at once on
+// the applet's "anan.fm" call. Each receiver's chain and the modulator drop
+// a push that changes nothing, so every tick sends them (a receiver made
+// since, a rebuilt chain, gets them too).
+void Hl2Backend::ananPushFm()
+{
+    const anan::FmOptions o = anan::FmOptions::load();
+    auto& fs = anan::AnanFmState::instance();
+    // Receive: the tone squelch on the receive tone; the notch on the tone in
+    // use (the squelch's, else the transmitter's), as upstream on 254.1 Hz
+    // without either.
+    QVariantMap rxm;
+    rxm.insert(QStringLiteral("squelch"), o.rxToneSql);
+    rxm.insert(QStringLiteral("squelchHz"), o.rxToneHz);
+    rxm.insert(QStringLiteral("scan"), fs.scanWanted.load(std::memory_order_relaxed));
+    rxm.insert(QStringLiteral("notch"), o.rxNotch);
+    rxm.insert(QStringLiteral("notchHz"), o.rxToneSql ? o.rxToneHz : o.txCtcss ? o.txToneHz : 254.1);
+    rxm.insert(QStringLiteral("deviationHz"), o.deviationHz);
+    for (Receiver& r : m_rx) {
+        if (r.dsp)
+            QMetaObject::invokeMethod(r.dsp, "setFmTone", Qt::QueuedConnection, Q_ARG(QVariantMap, rxm));
+    }
+    // Transmit.
+    if (m_txDsp) {
+        QVariantMap txm;
+        txm.insert(QStringLiteral("ctcss"), o.txCtcss);
+        txm.insert(QStringLiteral("ctcssHz"), o.txToneHz);
+        txm.insert(QStringLiteral("ctcssPct"), o.txTonePct);
+        txm.insert(QStringLiteral("deviationHz"), o.deviationHz);
+        txm.insert(QStringLiteral("tone1750"), m_fm1750);
+        txm.insert(QStringLiteral("tone1750Pct"), o.tone1750Pct);
+        QMetaObject::invokeMethod(m_txDsp, "setFmOptions", Qt::QueuedConnection, Q_ARG(QVariantMap, txm));
+    }
+    fs.tone1750.store(m_fm1750, std::memory_order_relaxed);
+    // The repeater offset: the transmitter's register follows a change at
+    // once (setTxFrequency adds it in FM only, so a mode change is caught here
+    // too).
+    const Receiver* txRx = rx(m_txDdc);
+    const bool fmMode = txRx && (txRx->mode.compare(QLatin1String("FM"), Qt::CaseInsensitive) == 0
+                                 || txRx->mode.compare(QLatin1String("NFM"), Qt::CaseInsensitive) == 0);
+    const double wanted = o.offsetHz();
+    if (wanted != m_fmOffsetHz) {
+        qCInfo(lcHl2).noquote() << QStringLiteral("ANAN FM: repeater offset %1 kHz (%2)")
+                                       .arg(wanted / 1e3, 0, 'f', 1)
+                                       .arg(o.rptDir == 0 ? QStringLiteral("simplex")
+                                            : o.rptDir > 0 ? QStringLiteral("plus") : QStringLiteral("minus"));
+        m_fmOffsetHz = wanted;
+    }
+    bool onSplit = false;
+    for (int so = 0; so < kSplitOwners; ++so) {
+        const SplitVfo& sp = m_splits[static_cast<std::size_t>(so)];
+        if (sp.on && sp.tx && m_txDdc == ddcForSlice(so))
+            onSplit = true;
+    }
+    const double effective = (fmMode && !onSplit) ? m_fmOffsetHz : 0.0;
+    if (m_metis && effective != m_fmOffsetApplied && m_txWantedDialHz > 0.0)
+        setTxFrequency(m_txWantedDialHz);
+    // Back to the applet.
+    fs.connected.store(m_metis != nullptr, std::memory_order_relaxed);
+    fs.fmMode.store(fmMode, std::memory_order_relaxed);
+    fs.dialHz.store(m_txWantedDialHz, std::memory_order_relaxed);
+    fs.txHz.store(m_txWantedHz, std::memory_order_relaxed);
+    fs.offsetHz.store(m_fmOffsetApplied, std::memory_order_relaxed);
+    {
+        QString refusal;
+        if (m_txWantedHz > 0.0 && (!txInAmateurBand(m_txWantedHz) || !fmOffsetBandOk(m_txWantedHz)))
+            refusal = transmitRefusalText(m_txWantedHz);
+        fs.setRefusal(refusal);
+    }
+    if (txRx && txRx->dsp) {
+        const Hl2RxDsp::FmToneReading t = txRx->dsp->fmToneReading();
+        fs.toneValid.store(t.valid, std::memory_order_relaxed);
+        fs.toneOpen.store(t.open, std::memory_order_relaxed);
+        fs.toneFrac.store(t.frac, std::memory_order_relaxed);
+        fs.toneLevel.store(t.level, std::memory_order_relaxed);
+        fs.heardHz.store(t.heardHz, std::memory_order_relaxed);
+    } else {
+        fs.toneValid.store(false, std::memory_order_relaxed);
+    }
 }
 
 void Hl2Backend::fdvTick()
@@ -9035,7 +9119,7 @@ void Hl2Backend::applyKeying(bool key, const TxCoordinator::Operation& operation
     if (key && !m_keyed) {
         const Receiver* txRx = rx(m_txDdc);
         const double txHz = m_txWantedHz > 0.0 ? m_txWantedHz : (txRx ? txRx->sliceFreqHz : 0.0);
-        if (!txInAmateurBand(txHz)) {
+        if (!txInAmateurBand(txHz) || !fmOffsetBandOk(txHz)) {   // build 1230: the offset too
             warnTxOutOfBand(txHz);
             return;
         }
@@ -9777,6 +9861,20 @@ std::pair<double, double> Hl2Backend::txSpanHz(double hz) const
     return {hz + lo, hz + hi};   // USB, DIGU and the rest
 }
 
+// Built-in until the band plan arrives: every amateur allocation of the
+// three IARU regions (the ANAN tunes to 55 MHz). Build 1230: a function, for
+// fmOffsetBandOk() too.
+static const std::vector<std::pair<double, double>>& allRegionTxBands()
+{
+    static const std::vector<std::pair<double, double>> kAllRegions = {
+        {135'700, 137'800},     {472'000, 479'000},     {1'800'000, 2'000'000},
+        {3'500'000, 4'000'000}, {5'250'000, 5'450'000}, {7'000'000, 7'300'000},
+        {10'100'000, 10'150'000}, {14'000'000, 14'350'000}, {18'068'000, 18'168'000},
+        {21'000'000, 21'450'000}, {24'890'000, 24'990'000}, {28'000'000, 29'700'000},
+        {50'000'000, 54'000'000}};
+    return kAllRegions;
+}
+
 bool Hl2Backend::txInAmateurBand(double hz) const
 {
     if (hz <= 0.0)
@@ -9807,20 +9905,40 @@ bool Hl2Backend::hzInAmateurBand(double lo, double hi) const
     // a transverter set RX Only (above) still refuses.
     if (fdv::FdvState::instance().callsign == QLatin1String("RZ3QS"))
         return true;
-    // Built-in until the band plan arrives: every amateur allocation of the
-    // three IARU regions (the ANAN tunes to 55 MHz).
-    static const std::vector<std::pair<double, double>> kAllRegions = {
-        {135'700, 137'800},     {472'000, 479'000},     {1'800'000, 2'000'000},
-        {3'500'000, 4'000'000}, {5'250'000, 5'450'000}, {7'000'000, 7'300'000},
-        {10'100'000, 10'150'000}, {14'000'000, 14'350'000}, {18'068'000, 18'168'000},
-        {21'000'000, 21'450'000}, {24'890'000, 24'990'000}, {28'000'000, 29'700'000},
-        {50'000'000, 54'000'000}};
-    const auto& bands = m_txBandsHz.empty() ? kAllRegions : m_txBandsHz;
+    const auto& bands = m_txBandsHz.empty() ? allRegionTxBands() : m_txBandsHz;
     for (const auto& [bLo, bHi] : bands) {
         if (lo >= bLo - 0.5 && hi <= bHi + 0.5)
             return true;
     }
     return false;
+}
+
+bool Hl2Backend::fmOffsetBandOk(double txHz) const
+{
+    if (m_fmOffsetApplied == 0.0 || txHz <= 0.0)
+        return true;
+    const double dial = m_txWantedDialHz;
+    if (dial <= 0.0)
+        return true;
+    // Through a transverter: the offset must not take the transmitter to
+    // another transverter's band, nor off the transverter (both its band).
+    const auto& store = anan::AnanXvtrStore::instance();
+    const anan::Xvtr* xd = store.forRf(dial, m_tuningMinHz, m_tuningMaxHz);
+    const anan::Xvtr* xt = store.forRf(txHz, m_tuningMinHz, m_tuningMaxHz);
+    if (xd != nullptr || xt != nullptr)
+        return xd == xt;
+    if (fdv::FdvState::instance().callsign == QLatin1String("RZ3QS"))   // build 649
+        return true;
+    // The radio's own bands: the whole signal inside the band-plan segment
+    // that holds the receive frequency. A dial outside every segment leaves
+    // the test to txInAmateurBand().
+    const auto [lo, hi] = txSpanHz(txHz);
+    const auto& bands = m_txBandsHz.empty() ? allRegionTxBands() : m_txBandsHz;
+    for (const auto& [bLo, bHi] : bands) {
+        if (dial >= bLo - 0.5 && dial <= bHi + 0.5)
+            return lo >= bLo - 0.5 && hi <= bHi + 0.5;
+    }
+    return true;
 }
 
 // Build 224: the radio's own CW keyer keys in the FPGA, past applyKeying.
@@ -9860,7 +9978,7 @@ QString Hl2Backend::transmitRefusalMessage() const
     }
     const Receiver* txRx = rx(m_txDdc);
     const double txHz = m_txWantedHz > 0.0 ? m_txWantedHz : (txRx ? txRx->sliceFreqHz : 0.0);
-    if (txHz <= 0.0 || txInAmateurBand(txHz))
+    if (txHz <= 0.0 || (txInAmateurBand(txHz) && fmOffsetBandOk(txHz)))   // build 1230
         return {};
     return transmitRefusalText(txHz);
 }
@@ -9893,6 +10011,14 @@ QString Hl2Backend::ftxKeyRefusalText() const
 // reason left is "RX Only"; the band plan is named only when it was the test.
 QString Hl2Backend::transmitRefusalText(double txHz) const
 {
+    // Build 1230: the FM repeater offset left the band of the receive frequency.
+    if (!fmOffsetBandOk(txHz))
+        return QStringLiteral("Transmit refused: the repeater offset (%1 kHz) puts the transmitter at "
+                              "%2 MHz, outside the band of the receive frequency %3 MHz "
+                              "(FM applet: Offset).")
+            .arg(m_fmOffsetApplied / 1e3, 0, 'f', 1)
+            .arg(txHz / 1e6, 0, 'f', 4)
+            .arg(m_txWantedDialHz / 1e6, 0, 'f', 4);
     if (const anan::Xvtr* x = anan::AnanXvtrStore::instance().forRf(txHz, m_tuningMinHz, m_tuningMaxHz)) {
         if (x->rxOnly)
             return QStringLiteral("Transmit refused: transverter \"%1\" is set RX Only "
@@ -9926,10 +10052,13 @@ void Hl2Backend::setTxFrequency(double hz)
     // Build 470: while transmit sits on the SPLIT VFO, every path that writes
     // the TX register (a tune of the owner, a band move, calibration) writes
     // the SPLIT frequency.
+    bool onSplit = false;   // build 1230: no repeater offset on top of it
     for (int o = 0; o < kSplitOwners; ++o) {
         const SplitVfo& sp = m_splits[static_cast<std::size_t>(o)];
-        if (sp.on && sp.tx && m_txDdc == ddcForSlice(o))
+        if (sp.on && sp.tx && m_txDdc == ddcForSlice(o)) {
             hz = sp.freqHz;
+            onSplit = true;
+        }
     }
     ananUnkeyEvent(QStringLiteral("setTxFrequency %1 Hz").arg(hz, 0, 'f', 0));
     if (!m_metis || hz <= 0.0)
@@ -9950,7 +10079,13 @@ void Hl2Backend::setTxFrequency(double hz)
     // receive side.
     const Receiver* txRx = rx(m_txDdc);
     const int xitHz = (txRx && txRx->xitOn) ? txRx->xitHz : 0;
-    double txHz = hz + xitHz;
+    // ANAN fork build 1230 (the FM applet): in FM the repeater offset, like
+    // XIT, on the transmitter only -- not on SPLIT, whose frequency is the
+    // transmitter's already. fmOffsetBandOk() keeps it in the band.
+    const bool fmMode = txRx && (txRx->mode.compare(QLatin1String("FM"), Qt::CaseInsensitive) == 0
+                                 || txRx->mode.compare(QLatin1String("NFM"), Qt::CaseInsensitive) == 0);
+    m_fmOffsetApplied = (fmMode && !onSplit) ? m_fmOffsetHz : 0.0;
+    double txHz = hz + xitHz + m_fmOffsetApplied;
     // XIT can take the command through zero behind the dial guard, and
     // ncoCommandHz() maps that to DC. Skipping the write is no better: the
     // register keeps its last value, possibly another band. Hold the dial.
@@ -9959,6 +10094,7 @@ void Hl2Backend::setTxFrequency(double hz)
                          << "Hz from a dial of" << hz
                          << "Hz; TX register holds the dial, XIT not applied";
         txHz = hz;
+        m_fmOffsetApplied = 0.0;   // build 1230
     }
     m_txWantedHz = txHz;
     m_txWantedDialHz = hz;
@@ -9991,7 +10127,7 @@ void Hl2Backend::setTxFrequency(double hz)
     // Build 223: while transmitting, a move outside the amateur bands is not
     // followed -- the carrier stays where it was, inside the band. Written on
     // unkey (applyKeying), so the register never keeps a stale frequency.
-    if (m_keyed && !txInAmateurBand(txHz)) {
+    if (m_keyed && (!txInAmateurBand(txHz) || !fmOffsetBandOk(txHz))) {   // build 1230
         warnTxOutOfBand(txHz);
         return;
     }
@@ -12607,6 +12743,17 @@ void Hl2Backend::invokeExtension(const QString& ns, const QString& verb, quint64
                 else
                     emit extensionError(requestId, QStringLiteral("no such receiver"));
             }
+            return;
+        }
+        // ANAN fork build 1230: the FM applet -- its options are in
+        // AppSettings already; this pushes them at once. arg: {tone1750}.
+        if (verb == QLatin1String("anan.fm")) {
+            const QVariantMap m = arg.toMap();
+            if (m.contains(QStringLiteral("tone1750")))
+                m_fm1750 = m.value(QStringLiteral("tone1750")).toBool();
+            ananPushFm();
+            if (requestId != 0)
+                emit extensionResult(requestId, QVariant(true));
             return;
         }
         // ANAN fork build 1204: WDSP 2.11's NNR with a CW model in one

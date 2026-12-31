@@ -1579,6 +1579,7 @@ set(GUI_SOURCES
     src/gui/ExtraButtonsApplet.cpp    # ANAN fork build 868: extra band / mode applets
     src/gui/OdysseyFwUpdaterApplet.cpp   # ANAN fork build 900: Odyssey-3 firmware updater applet
     src/gui/RotatorApplet.cpp    # ANAN fork build 1218: the ROT applet
+    src/gui/FmApplet.cpp         # ANAN fork build 1230: the FM applet
     src/gui/TitleBar.cpp
     src/gui/RoundedMenu.cpp
     src/gui/StatusIndicator.cpp

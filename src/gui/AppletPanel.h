@@ -79,6 +79,7 @@ class MqttApplet;
 class CwApplet;
 class PsApplet;
 class DivApplet;
+class FmApplet;   // build 1230
 class FavoritesPickerDialog;
 #ifdef HAVE_RADE
 class RadeApplet;
@@ -203,6 +204,7 @@ public:
     [[nodiscard]] bool isDetachedFlagShown(int sliceId) const;
     PsApplet*     psApplet()     { return m_psApplet; }
     DivApplet*    divApplet()    { return m_divApplet; }   // ANAN fork build 1184
+    FmApplet*     fmApplet()     { return m_fmApplet; }    // ANAN fork build 1230
 
     // Show/hide the TUNE button and applet based on tuner presence.
     void setTunerVisible(bool visible);
@@ -566,6 +568,7 @@ private:
     CwApplet*    m_cwApplet{nullptr};   // ANAN-100D port
     PsApplet*    m_psApplet{nullptr};   // ANAN-100D port: PureSignal
     DivApplet*   m_divApplet{nullptr};  // ANAN fork build 1184: diversity
+    FmApplet*    m_fmApplet{nullptr};   // ANAN fork build 1230: FM (CTCSS, repeater offset)
     QPushButton* m_tuneBtn{nullptr};
     QPushButton* m_agBtn{nullptr};
     QPushButton* m_ssBtn{nullptr};

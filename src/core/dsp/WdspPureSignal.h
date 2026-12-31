@@ -54,6 +54,16 @@ void SetTXAPostGenRun(int channel, int run);
 void SetTXAPostGenMode(int channel, int mode);
 void SetTXAPostGenTTMag(int channel, double mag1, double mag2);
 void SetTXAPostGenTTFreq(int channel, double freq1, double freq2);
+// ANAN fork build 1230 (Hl2TxDsp::applyFm, the FM applet); the same
+// declarations as aether_wdsp.h.
+void SetTXAFMDeviation(int channel, double deviationHz);
+void SetTXACTCSSRun(int channel, int run);
+void SetTXACTCSSFreq(int channel, double freq);
+void SetTXACTCSSLevel(int channel, double level);
+void SetTXAPreGenRun(int channel, int run);
+void SetTXAPreGenMode(int channel, int mode);
+void SetTXAPreGenToneMag(int channel, double mag);
+void SetTXAPreGenToneFreq(int channel, double freq);
 
 #ifdef __cplusplus
 }

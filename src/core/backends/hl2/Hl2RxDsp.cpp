@@ -317,6 +317,7 @@ void Hl2RxDsp::installChannel(RebuildResult result)
     applyAnf();
     applyEmnr();   // build 587: a fresh channel opens with NR2 off
     applyNnrCw();  // build 1204: and with its NNR off
+    applyFmTone(); // build 1230: and with the tone squelch off, 5 kHz deviation
     // A rebuild (rate change) creates a fresh channel; restore the operator's
     // current slice offset rather than silently snapping the slice to centre.
     if (m_shiftHz != 0.0)
@@ -471,6 +472,9 @@ void Hl2RxDsp::setMode(WdspChannel::Mode mode)
         // Entering or leaving CW switches the APF in or out of circuit; the
         // operator's request itself is untouched.
         applyApf();
+        // Build 1230: into FM with the FM applet's deviation.
+        if (mode == WdspChannel::Mode::Fm)
+            applyFmTone();
         // Same for the ANF, which runs only in the voice modes.
         applyAnf();
     }
@@ -633,6 +637,41 @@ void Hl2RxDsp::setNnrCw(const QVariantMap& m)
     m_nnrCwFloorDb = floorDb;
     if (canPushToChannel())
         applyNnrCw();
+}
+
+void Hl2RxDsp::setFmTone(const QVariantMap& m)
+{
+    if (m_sub)   // the SPLIT receiver is a clone of this one
+        m_sub->setFmTone(m);
+    WdspChannel::FmTone t;
+    t.squelch = m.value(QStringLiteral("squelch")).toBool();
+    t.squelchHz = m.value(QStringLiteral("squelchHz"), 100.0).toDouble();
+    t.scan = m.value(QStringLiteral("scan")).toBool();
+    t.notch = m.value(QStringLiteral("notch"), true).toBool();
+    t.notchHz = m.value(QStringLiteral("notchHz"), 254.1).toDouble();
+    const double dev = std::clamp(m.value(QStringLiteral("deviationHz"), 5000.0).toDouble(),
+                                  1000.0, 10000.0);
+    if (t == m_fmTone && dev == m_fmDeviationHz)
+        return;
+    qCInfo(lcHl2RxDsp).nospace() << "FM: tone squelch " << (t.squelch ? "on " : "off ")
+                                 << t.squelchHz << " Hz, scan " << (t.scan ? "on" : "off")
+                                 << ", notch " << (t.notch ? "on " : "off ") << t.notchHz
+                                 << " Hz, deviation " << dev << " Hz";
+    m_fmTone = t;
+    m_fmDeviationHz = dev;
+    if (!t.squelch && !t.scan)
+        m_fmToneValid.store(false, std::memory_order_relaxed);
+    if (canPushToChannel())
+        applyFmTone();
+}
+
+void Hl2RxDsp::applyFmTone()
+{
+    if (!m_channel->setFmTone(m_fmTone))
+        qCWarning(lcHl2RxDsp) << "FM tone options refused by the channel; re-applied on the next configure()";
+    // Inert outside FM (fmd's again only); the channel refuses it in WBFM.
+    if (m_config.mode == WdspChannel::Mode::Fm)
+        (void)m_channel->setFmDeviation(m_fmDeviationHz);
 }
 
 void Hl2RxDsp::applyNnrCw()
@@ -1248,6 +1287,12 @@ void Hl2RxDsp::startSubBuild()
         if (sub->canPushToChannel())
             sub->applyNnrCw();
     }
+    {   // build 1230
+        sub->m_fmTone = m_fmTone;
+        sub->m_fmDeviationHz = m_fmDeviationHz;
+        if (sub->canPushToChannel())
+            sub->applyFmTone();
+    }
     sub->setLinearPhaseWanted(m_linearWanted);
     sub->setBinaural(m_binaural);
     sub->setGraphicEq(m_geqOn, m_geqDb);   // build 717
@@ -1819,6 +1864,17 @@ void Hl2RxDsp::processIqBlock(const std::vector<std::complex<float>>& iq, bool d
                 m_smRing[m_smPos] = sm;
                 m_smPos = (m_smPos + 1) % m_smRing.size();
                 emit meterUpdate(static_cast<float>(sm));
+            }
+            // Build 1230: the CTCSS detector, at the same rate (FM applet).
+            if ((m_fmTone.squelch || m_fmTone.scan) && m_config.mode == WdspChannel::Mode::Fm) {
+                const WdspChannel::FmToneStatus ts = m_channel->fmToneStatus();
+                m_fmToneOpen.store(ts.open, std::memory_order_relaxed);
+                m_fmToneFrac.store(ts.frac, std::memory_order_relaxed);
+                m_fmToneLevel.store(ts.level, std::memory_order_relaxed);
+                m_fmToneHeard.store(ts.heardHz, std::memory_order_relaxed);
+                m_fmToneValid.store(true, std::memory_order_relaxed);
+            } else {
+                m_fmToneValid.store(false, std::memory_order_relaxed);
             }
             // Build 590: the NR2 strip, at the same rate.
             if (m_emnr.run && !inOver) {

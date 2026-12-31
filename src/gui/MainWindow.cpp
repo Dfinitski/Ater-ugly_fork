@@ -77,6 +77,7 @@
 #include "BandApplet.h"   // build 858
 #include "ExtraButtonsApplet.h"   // build 868
 #include "PsApplet.h"
+#include "FmApplet.h"   // build 1230
 #include "containers/ContainerManager.h"
 #include "RxApplet.h"
 #include "AnanRxDspStore.h"
@@ -7465,6 +7466,22 @@ void MainWindow::buildUI()
         ps->setMoxFunction([this](bool on) {
             if (m_appletPanel && m_appletPanel->txApplet())
                 m_appletPanel->txApplet()->setMoxFromTool(on);
+        });
+    }
+    // ANAN fork build 1230: the FM applet -- the 1750 Hz burst keys through
+    // the TX tile's MOX; REV moves the transmitting receiver.
+    if (auto* fm = m_appletPanel->fmApplet()) {
+        fm->setRadioModel(&m_radioModel);
+        fm->setMoxFunction([this](bool on) {
+            if (m_appletPanel && m_appletPanel->txApplet())
+                m_appletPanel->txApplet()->setMoxFromTool(on);
+        });
+        fm->setRetuneFunction([this](double deltaHz) {
+            SliceModel* s = m_radioModel.txSlice();
+            if (!s)
+                s = activeSlice();
+            if (s)
+                s->setFrequency(s->frequency() + deltaHz / 1e6);
         });
     }
     splitter->setStretchFactor(3, 0);

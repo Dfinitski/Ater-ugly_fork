@@ -1326,6 +1326,50 @@ bool WdspChannel::setNnrCw(bool run, int slot, double maskFloorDb) noexcept
     return true;
 }
 
+bool WdspChannel::setFmTone(const FmTone& tone) noexcept
+{
+    if (m_config.direction != Direction::Receive)
+        return false;
+    FmTone t = tone;
+    // The CTCSS range; fmd.c refuses a squelch tone outside 30 .. 300 Hz.
+    if (!std::isfinite(t.squelchHz))
+        t.squelchHz = 100.0;
+    t.squelchHz = std::clamp(t.squelchHz, 60.0, 260.0);
+    if (!std::isfinite(t.notchHz))
+        t.notchHz = 254.1;
+    t.notchHz = std::clamp(t.notchHz, 60.0, 260.0);
+    if (m_fmToneApplied && t == m_fmTone)
+        return true;
+    if (!beginControlOperation())
+        return false;
+    {
+        const ControlSetupLock setupLock;
+        // The frequencies before the runs: each run starts on its tone.
+        SetRXACTCSSSqlFreq(m_channelId, t.squelchHz);
+        SetRXACTCSSFreq(m_channelId, t.notchHz);
+        SetRXACTCSSRun(m_channelId, t.notch ? 1 : 0);
+        SetRXACTCSSScan(m_channelId, t.scan ? 1 : 0);
+        SetRXACTCSSSqlRun(m_channelId, t.squelch ? 1 : 0);
+    }
+    m_fmTone = t;
+    m_fmToneApplied = true;
+    endControlOperation();
+    return true;
+}
+
+WdspChannel::FmToneStatus WdspChannel::fmToneStatus() const noexcept
+{
+    // A read of four values the DSP thread writes, as meter() reads its
+    // meters: no handshake, and from the thread that owns the channel.
+    FmToneStatus st;
+    if (m_config.direction != Direction::Receive || !m_fmToneApplied)
+        return st;
+    int open = 0;
+    GetRXACTCSSDetect(m_channelId, &open, &st.frac, &st.level, &st.heardHz);
+    st.open = open != 0;
+    return st;
+}
+
 bool WdspChannel::setApf(bool enabled, double centerHz, double bandwidthHz,
                          double gain) noexcept
 {
@@ -2006,6 +2050,9 @@ void WdspChannel::setNoiseBlankerHold(bool hold) noexcept
 bool WdspChannel::open() noexcept
 {
     const ControlSetupLock setupLock;
+    // Build 1230: a fresh fmd opens with the tone squelch and the scan off;
+    // the owner's next setFmTone() must reach it.
+    m_fmToneApplied = false;
     loadWisdomOnce();   // import cached FFTW wisdom so PATIENT plans don't re-measure
     const bool preparedWbfm = m_config.wbfmReceive && !m_config.blockForOutput;
     if (openWdspChannel(m_channelId, m_config,

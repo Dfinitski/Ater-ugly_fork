@@ -854,6 +854,13 @@ private:
     // ANAN-100D port: the CW applet's keyer settings -> the FPGA keyer.
     void ananPushCwKeyer();
     void ananPushAdcDitherRandom();   // build 439
+    // ANAN fork build 1230: the FM applet's options (AnanFmState.h) -> every
+    // receiver's tone squelch, the modulator's CTCSS / deviation / 1750 Hz
+    // tone, the repeater offset of the transmitter; its readings back.
+    void ananPushFm();
+    double m_fmOffsetHz = 0.0;          // build 1230: the applet's offset (FM only)
+    double m_fmOffsetApplied = 0.0;     // build 1230: what setTxFrequency() added last
+    bool m_fm1750 = false;              // build 1230: the 1750 Hz call tone wanted
     const void* m_fdvLinearDsp = nullptr;   // build 441: the receiver chain FreeDV holds linear
     int m_ananDitherRandomSig = -1;    // build 439
     // ANAN-100D port, unkey test (31.10): what the receivers do from the key
@@ -1630,6 +1637,10 @@ private:
     qint64 m_txBandWarnMs = 0;          // rate limit of the operator warning
     [[nodiscard]] std::pair<double, double> txSpanHz(double hz) const;
     [[nodiscard]] bool txInAmateurBand(double hz) const;
+    // Build 1230: with the FM repeater offset in force, the transmitter stays
+    // in the band of the receive frequency (the same transverter, or the
+    // same band-plan segment on the radio's own bands).
+    [[nodiscard]] bool fmOffsetBandOk(double txHz) const;
 public:
     // Build 264: the band gate applyKeying() enforces, asked in advance.
     [[nodiscard]] QString transmitRefusalMessage() const override;

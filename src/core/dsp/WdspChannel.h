@@ -476,6 +476,37 @@ public:
     // the owner applies it again.
     bool setNnrCw(bool run, int slot, double maskFloorDb) noexcept;
 
+    // ANAN fork build 1230 (the FM applet): the receive side's CTCSS controls
+    // (fmd.c, AETHERSDR-PATCHES.md "FM"). squelch: the audio opens only while
+    // squelchHz is heard; scan: the detector also looks for the 50 standard
+    // tones (fmToneStatus().heardHz); notch: the tone notched out of the
+    // loudspeaker at notchHz (upstream, on at 254.1 Hz by default). Inert
+    // outside FM. Receive only; not in Config -- a rebuilt channel opens with
+    // the squelch and the scan off, and the owner applies them again.
+    struct FmTone {
+        bool squelch = false;
+        double squelchHz = 100.0;
+        bool scan = false;
+        bool notch = true;
+        double notchHz = 254.1;
+        bool operator==(const FmTone& o) const noexcept
+        {
+            return squelch == o.squelch && squelchHz == o.squelchHz && scan == o.scan
+                   && notch == o.notch && notchHz == o.notchHz;
+        }
+    };
+    bool setFmTone(const FmTone& tone) noexcept;
+    // The detector's last decision (GetRXACTCSSDetect): the gate, the target
+    // tone's share of the sub-audio power and its amplitude (1.0 = the full
+    // deviation), and the scan's tone (0 = none heard).
+    struct FmToneStatus {
+        bool open = false;
+        double frac = 0.0;
+        double level = 0.0;
+        double heardHz = 0.0;
+    };
+    [[nodiscard]] FmToneStatus fmToneStatus() const noexcept;
+
     // Runtime filter length / phase mode without reconfigure() (which would
     // destroy the notch database).
     // setFilterTaps(): notch width floor 200 Hz at 2048 taps, 50 Hz at 8192
@@ -732,6 +763,8 @@ private:
     int m_nnrCwSlot = 2;
     double m_nnrCwFloorDb = -25.0;
     bool m_nnrCwApplied = false;
+    FmTone m_fmTone;              // build 1230: what WDSP's fmd runs with
+    bool m_fmToneApplied = false;
     // Fixed for a given Config; cached at open()/reconfigure() so the real-time
     // processIq() buffer-size check does not repeat a divide every block.
     std::size_t m_outputBlockSize = 0;

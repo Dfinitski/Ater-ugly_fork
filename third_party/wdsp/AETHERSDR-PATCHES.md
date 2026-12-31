@@ -1680,3 +1680,46 @@ fractional delay):
 A wanted tone in the main antenna only is unchanged. The filter's own error
 against the model: below -53 dB up to 70 kHz from the centre for delays up to
 1 sample, below -43 dB for 3 samples. Not in upstream WDSP.
+
+## FM — CTCSS tone squelch, its detector, the TX tone level (ANAN fork build 1230)
+
+`fmd.c`, `fmd.h`, `fmmod.c`, `fmmod.h`. Upstream WDSP encodes a CTCSS tone on
+transmit and can notch it out of the received audio, but has no tone
+squelch: a receiver on a repeater's output opened on every station, the
+squelch noise included.
+
+- `fmd.c`: a decoder on the discriminator output before the de-emphasis and
+  the audio filter (`a->audio`, where the sub-audible tone still is). A
+  4th-order Butterworth low pass at 300 Hz at the full rate, then one sample
+  in `rate / 2000`; for the target tone, its two standard neighbours and,
+  with the scan on, all 50 tones of `src/core/CtcssTones.h`, a complex oscillator sums the samples
+  in 50 ms sub-blocks; a 14-block ring gives a 0.7 s rectangular window and
+  its newest 5 blocks a 0.25 s one. `frac` is the tone's power over the power
+  below 300 Hz. The gate opens on the long window (frac >= 0.30, tone
+  amplitude >= 1.5 % of the deviation) or on the short one with the same
+  levels while the target is also stronger than both neighbours (the short
+  window lets a neighbour 1.4 Hz away leak); it closes after 100 ms below
+  frac 0.12 or 0.8 %. The audio is ramped over 10 ms after the limiter.
+  `SetRXACTCSSSqlRun`, `SetRXACTCSSSqlFreq`, `SetRXACTCSSScan`,
+  `GetRXACTCSSDetect` (gate, frac, level, the scan's tone). `calc_fmd` now
+  builds the tone notch with its run flag (`sntch_run`): it was 1 after every
+  rebuild (rate, size, buffers), whatever `SetRXACTCSSRun` had set.
+- `fmmod.c`: `SetTXACTCSSLevel` (the tone takes `level / (1 + level)` of the
+  deviation; `create_txa` sets 0.10).
+
+Checked with gcc through `OpenChannel` / `fexchange0` (48 kHz, FM, 5 kHz
+deviation, a voice-like signal of six tones 350 .. 2400 Hz at 2.5 kHz peak
+deviation, 500 Hz of tone, 20 dB C/N in 16 kHz, the carrier after 1 s of
+no-carrier noise; `work/fmtest/t2.c`):
+
+| Case | Result |
+|---|---|
+| 88.5 / 67.0 / 150.0 / 250.3 / 254.1 Hz, squelch on the same tone | opens 0.32 s after the carrier |
+| tone off, carrier on | closes 0.52 s later |
+| carrier off (noise) | closes 0.12 s later |
+| 85.4 or 91.5 with 88.5 set; 69.3 with 67.0; 151.4 with 150.0 and back; 250.3 with 254.1 and back | never opens |
+| no tone, voice; noise only | never opens |
+| 250 Hz of tone; voice at 4 kHz; C/N 8 dB | opens; at 3 dB it does not |
+| scan, 131.8 / 151.4 / 254.1 sent; no tone | heard 131.8 / 151.4 / 254.1 after 0.8 s; none |
+
+Not in upstream WDSP.
