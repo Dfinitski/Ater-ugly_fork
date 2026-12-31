@@ -142,6 +142,27 @@ void selectTone(QComboBox* c, double hz)
     c->setCurrentIndex(best);
 }
 
+// Build 1233 (operator, 31.12, a screenshot: every number field empty, a bar
+// at its start, nothing could be typed): the fields had the tiles' line-edit
+// style with the arrows taken off, and the edit part came out a bar wide.
+// Now as the DIV applet's fields, which work: the native field and arrows,
+// only the colour and the size styled, 20 px high.
+const QString kSpinStyle = QStringLiteral(
+    "QAbstractSpinBox { color: {{color.text.primary}}; font-size: 11px; }"
+    "QAbstractSpinBox:disabled { color: {{color.text.disabled}}; }");
+
+QSpinBox* makeSpin(QWidget* parent, int lo, int hi, int step, const QString& suffix, int minWidth)
+{
+    auto* s = new QSpinBox(parent);
+    s->setRange(lo, hi);
+    s->setSingleStep(step);
+    s->setSuffix(suffix);
+    s->setFixedHeight(20);
+    s->setMinimumWidth(minWidth);
+    ThemeManager::instance().applyStyleSheet(s, kSpinStyle);
+    return s;
+}
+
 QPushButton* makeButton(const QString& text, QWidget* parent, bool checkable)
 {
     auto* b = new QPushButton(text, parent);
@@ -254,7 +275,7 @@ void FmApplet::buildUI()
         m_scanBtn->setToolTip(QStringLiteral(
             "Find the tone a station sends (any of the 50 standard tones, about a second)."));
         row->addWidget(m_scanBtn);
-        m_heardLabel = makeLabel(QStringLiteral("-"), this, textStyle(QStringLiteral("color.text.primary")));
+        m_heardLabel = makeLabel(QStringLiteral("Tone not scanned"), this, textStyle(QStringLiteral("color.text.primary")));
         row->addWidget(m_heardLabel, 1);
         m_useBtn = makeButton(QStringLiteral("Use"), this, false);
         m_useBtn->setToolTip(QStringLiteral("Take the tone heard for the squelch (and the transmitter)."));
@@ -314,39 +335,32 @@ void FmApplet::buildUI()
         auto* row = new QHBoxLayout;
         row->setSpacing(4);
         row->addWidget(makeLabel(QStringLiteral("Tone level"), this));
-        m_tonePctSpin = new QSpinBox(this);
-        m_tonePctSpin->setRange(2, 30);
-        m_tonePctSpin->setSuffix(QStringLiteral(" %"));
-        m_tonePctSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        m_tonePctSpin->setFixedWidth(48);
+        m_tonePctSpin = makeSpin(this, 2, 30, 1, QStringLiteral(" %"), 64);
         m_tonePctSpin->setToolTip(QStringLiteral(
             "The tone's share of the deviation: 10 % is 500 Hz at 5 kHz, 250 Hz at 2.5 kHz."));
-        tm.applyStyleSheet(m_tonePctSpin, QStringLiteral("QSpinBox { %1 }").arg(kFieldStyle));
         row->addWidget(m_tonePctSpin);
         row->addStretch(1);
+        outer->addLayout(row);
+    }
+    {
+        // Build 1233: the 1750 Hz tone on its own row (the fields were squeezed).
+        auto* row = new QHBoxLayout;
+        row->setSpacing(4);
         m_1750Btn = makeButton(QStringLiteral("1750"), this, false);
         m_1750Btn->setToolTip(QStringLiteral(
             "The 1750 Hz call tone (repeaters that open on it). Held: the tone goes out, at least "
             "for the time set; the transmitter is keyed for it if it is not on the air."));
         m_1750Btn->setMinimumWidth(48);
         row->addWidget(m_1750Btn);
-        m_1750MsSpin = new QSpinBox(this);
-        m_1750MsSpin->setRange(100, 5000);
-        m_1750MsSpin->setSingleStep(100);
-        m_1750MsSpin->setSuffix(QStringLiteral(" ms"));
-        m_1750MsSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        m_1750MsSpin->setFixedWidth(58);
+        row->addWidget(makeLabel(QStringLiteral("for"), this));
+        m_1750MsSpin = makeSpin(this, 100, 5000, 100, QStringLiteral(" ms"), 80);
         m_1750MsSpin->setToolTip(QStringLiteral("The shortest 1750 Hz burst."));
-        tm.applyStyleSheet(m_1750MsSpin, QStringLiteral("QSpinBox { %1 }").arg(kFieldStyle));
         row->addWidget(m_1750MsSpin);
-        m_1750PctSpin = new QSpinBox(this);
-        m_1750PctSpin->setRange(5, 90);
-        m_1750PctSpin->setSuffix(QStringLiteral(" %"));
-        m_1750PctSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
-        m_1750PctSpin->setFixedWidth(44);
+        row->addWidget(makeLabel(QStringLiteral("level"), this));
+        m_1750PctSpin = makeSpin(this, 5, 90, 5, QStringLiteral(" %"), 64);
         m_1750PctSpin->setToolTip(QStringLiteral("The 1750 Hz tone's level, in place of the microphone."));
-        tm.applyStyleSheet(m_1750PctSpin, QStringLiteral("QSpinBox { %1 }").arg(kFieldStyle));
         row->addWidget(m_1750PctSpin);
+        row->addStretch(1);
         outer->addLayout(row);
         connect(m_tonePctSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { saveSettings(); });
         connect(m_1750MsSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { saveSettings(); });
@@ -398,13 +412,11 @@ void FmApplet::buildUI()
         m_offsetSpin->setDecimals(1);
         m_offsetSpin->setSingleStep(5.0);
         m_offsetSpin->setSuffix(QStringLiteral(" kHz"));
-        m_offsetSpin->setButtonSymbols(QAbstractSpinBox::NoButtons);
         m_offsetSpin->setKeyboardTracking(false);
-        m_offsetSpin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        m_offsetSpin->setMinimumWidth(92);   // build 1232: "99999.9 kHz" whole
-        m_offsetSpin->setMinimumHeight(20);
+        m_offsetSpin->setFixedHeight(20);
+        m_offsetSpin->setMinimumWidth(110);   // build 1233: "99999.9 kHz" and the arrows
         m_offsetSpin->setToolTip(QStringLiteral("The offset in kHz: type your own, or turn the wheel."));
-        tm.applyStyleSheet(m_offsetSpin, QStringLiteral("QDoubleSpinBox { %1 }").arg(kFieldStyle));
+        tm.applyStyleSheet(m_offsetSpin, kSpinStyle);   // build 1233
         row->addWidget(m_offsetSpin);
         outer->addLayout(row);
         connect(m_offsetCombo, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -712,7 +724,7 @@ void FmApplet::poll()
     if (!m_rxSqlBtn->isChecked()) {
         m_rxLamp->setText(QString());
     } else if (!fm || !fs.toneValid.load(std::memory_order_relaxed)) {
-        m_rxLamp->setText(QStringLiteral("-"));
+        m_rxLamp->setText(fm ? QStringLiteral("waiting") : QStringLiteral("not FM"));
         styleOnce(m_rxLamp, textStyle(QStringLiteral("color.text.label"), true));
     } else if (fs.toneOpen.load(std::memory_order_relaxed)) {
         m_rxLamp->setText(QStringLiteral("TONE"));
@@ -731,7 +743,7 @@ void FmApplet::poll()
                                   ? QStringLiteral("Heard: %1 Hz").arg(m_heardHz, 0, 'f', 1)
                                   : (fm ? QStringLiteral("Listening...") : QStringLiteral("Not in FM")));
     } else if (m_heardHz <= 0.0) {
-        m_heardLabel->setText(QStringLiteral("-"));
+        m_heardLabel->setText(QStringLiteral("Tone not scanned"));
     }
     m_useBtn->setEnabled(m_heardHz > 0.0);
 
