@@ -9,8 +9,8 @@
 // station sends (Use takes it for the squelch).
 // Transmit: the CTCSS tone (the receive tone, or its own) and its level, the
 // deviation (5 or 2.5 kHz, for receive too), and the 1750 Hz call tone
-// (held: keys the transmitter if it is not on the air, for at least the set
-// time).
+// (build 1235: the Beep check box -- a beep of the set length at the start of
+// every FM transmission; it never keys the transmitter itself).
 // The repeater offset: Simplex / minus / plus, a standard offset or one's
 // own (kHz), REV (listen on the repeater's input), remembered per band.
 // The transmit frequency with the offset is checked by the backend: it must
@@ -46,8 +46,9 @@ class FmApplet : public QWidget {
 public:
     explicit FmApplet(QWidget* parent = nullptr);
 
-    void setRadioModel(RadioModel* model) { m_model = model; }
-    // Keys / unkeys the transmitter for the 1750 Hz burst (the TX applet's MOX).
+    void setRadioModel(RadioModel* model);
+    // Unused since build 1235 (the beep no longer keys the transmitter); kept
+    // for MainWindow's wiring.
     void setMoxFunction(std::function<void(bool)> fn) { m_mox = std::move(fn); }
     // Moves the transmitting receiver by deltaHz (REV).
     void setRetuneFunction(std::function<void(double)> fn) { m_retune = std::move(fn); }
@@ -66,8 +67,7 @@ private:
     void syncOffsetCombo();
     void syncEnables();
     void toggleReverse();
-    void start1750();
-    void stop1750();
+    void onTransmitting(bool tx);   // build 1235: the beep at key-down
     void end1750Now();
     void saveBandMemory();
     void loadBandMemory(const QString& band);
@@ -92,7 +92,7 @@ private:
     QComboBox*   m_txToneCombo{nullptr};
     QCheckBox*   m_sameAsRxCheck{nullptr};
     QSpinBox*    m_tonePctSpin{nullptr};
-    QPushButton* m_1750Btn{nullptr};
+    QCheckBox*   m_beepCheck{nullptr};   // build 1235 (was the BEEP 1750 button)
     QSpinBox*    m_1750MsSpin{nullptr};
     QSpinBox*    m_1750PctSpin{nullptr};
     // Repeater
@@ -114,12 +114,9 @@ private:
     bool m_reverse{false};
     QString m_bandKey;
     double m_heardHz{0.0};
-    // The 1750 Hz burst: on the air, keyed by us, the minimum time not over
-    // yet, the button released.
+    // The 1750 Hz beep is on the air.
     bool m_1750On{false};
-    bool m_1750Keyed{false};
-    bool m_1750MinRunning{false};
-    bool m_1750Released{false};
+    bool m_featureOn{true};   // build 1235: the Appearance check box
 };
 
 } // namespace AetherSDR

@@ -40,6 +40,7 @@ inline constexpr const char* kRptPerBand  = "AnanFmRptPerBand";   // True / Fals
 inline constexpr const char* kRptBandPrefix = "AnanFmRptBand_";   // + band key: "dir,offsetHz"
 inline constexpr const char* kTone1750Pct = "AnanFmTone1750Pct";  // % of full scale
 inline constexpr const char* kTone1750Ms  = "AnanFmTone1750Ms";   // burst length
+inline constexpr const char* kBeep        = "AnanFmBeep";         // True / False: beep at key-down (build 1235)
 // Build 1234: View > Appearance > Title Bar > FM Applet. Off: the FM button
 // goes and the backend runs FM as without the applet (no tone squelch, no
 // CTCSS, simplex, 5 kHz).

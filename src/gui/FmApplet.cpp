@@ -204,11 +204,7 @@ FmApplet::FmApplet(QWidget* parent) : QWidget(parent)
     m_pollTimer->start();
     m_1750Timer = new QTimer(this);
     m_1750Timer->setSingleShot(true);
-    connect(m_1750Timer, &QTimer::timeout, this, [this] {
-        m_1750MinRunning = false;
-        if (m_1750Released)
-            end1750Now();
-    });
+    connect(m_1750Timer, &QTimer::timeout, this, &FmApplet::end1750Now);
     // The scan is not kept: a new session starts without it.
     anan::AnanFmState::instance().scanWanted.store(false, std::memory_order_relaxed);
     poll();
@@ -344,27 +340,29 @@ void FmApplet::buildUI()
     }
     {
         // Build 1233: the 1750 Hz tone on its own row (the fields were squeezed).
-        // Build 1234 (operator, 31.12: "what is this 1750 button and its
-        // settings? If it is a beep, say so"): a heading names it -- the call
-        // tone (a 1750 Hz beep) that opens repeaters needing it -- and the
-        // button and fields say what they do.
-        auto* head = makeLabel(QStringLiteral("CALL TONE 1750 Hz (beep that opens a repeater)"), this);
+        // Build 1234: a heading names it. Build 1235 (operator, 31.12: "why the
+        // beep button -- it puts the radio on transmit at once; that is too
+        // much. Keep the group name CALL TONE 1750 Hz, no explanation in
+        // brackets; a check box named Beep instead of the button"): Beep sends
+        // the 1750 Hz tone for the set length at the start of each FM
+        // transmission, and never keys the transmitter.
+        auto* head = makeLabel(QStringLiteral("CALL TONE 1750 Hz"), this, kSectionStyle);
         head->setToolTip(QStringLiteral(
             "Many European repeaters open on a short 1750 Hz beep sent at the start of a call "
             "(instead of, or as well as, a CTCSS tone)."));
-        head->setWordWrap(true);
         outer->addWidget(head);
         auto* row = new QHBoxLayout;
         row->setSpacing(4);
-        m_1750Btn = makeButton(QStringLiteral("BEEP 1750"), this, false);
-        m_1750Btn->setToolTip(QStringLiteral(
-            "Sends the 1750 Hz beep while held, and for at least the time set. If the transmitter "
-            "is not on the air, it is keyed for the beep and released after it."));
-        m_1750Btn->setMinimumWidth(64);
-        row->addWidget(m_1750Btn);
-        row->addWidget(makeLabel(QStringLiteral("min"), this));
+        m_beepCheck = new QCheckBox(QStringLiteral("Beep"), this);
+        m_beepCheck->setToolTip(QStringLiteral(
+            "At the start of every FM transmission (PTT, MOX) the 1750 Hz beep goes out for the "
+            "length set, then the microphone. It does not key the transmitter by itself."));
+        tm.applyStyleSheet(m_beepCheck, kCheckStyle);
+        row->addWidget(m_beepCheck);
+        row->addSpacing(6);
+        row->addWidget(makeLabel(QStringLiteral("length"), this));
         m_1750MsSpin = makeSpin(this, 100, 5000, 100, QStringLiteral(" ms"), 80);
-        m_1750MsSpin->setToolTip(QStringLiteral("The shortest beep: a short press still sends this long."));
+        m_1750MsSpin->setToolTip(QStringLiteral("How long the beep sounds at the start of a transmission."));
         row->addWidget(m_1750MsSpin);
         row->addWidget(makeLabel(QStringLiteral("level"), this));
         m_1750PctSpin = makeSpin(this, 5, 90, 5, QStringLiteral(" %"), 64);
@@ -373,11 +371,10 @@ void FmApplet::buildUI()
         row->addWidget(m_1750PctSpin);
         row->addStretch(1);
         outer->addLayout(row);
+        connect(m_beepCheck, &QCheckBox::toggled, this, [this](bool) { saveSettings(); });
         connect(m_tonePctSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { saveSettings(); });
         connect(m_1750MsSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { saveSettings(); });
         connect(m_1750PctSpin, qOverload<int>(&QSpinBox::valueChanged), this, [this](int) { saveSettings(); });
-        connect(m_1750Btn, &QPushButton::pressed, this, &FmApplet::start1750);
-        connect(m_1750Btn, &QPushButton::released, this, &FmApplet::stop1750);
     }
 
     // ── Repeater ──
@@ -473,6 +470,8 @@ void FmApplet::loadSettings()
     m_tonePctSpin->setValue(static_cast<int>(std::lround(o.txTonePct)));
     m_1750MsSpin->setValue(std::clamp(st.value(QLatin1String(keys::kTone1750Ms), 1000).toInt(), 100, 5000));
     m_1750PctSpin->setValue(static_cast<int>(std::lround(o.tone1750Pct)));
+    m_beepCheck->setChecked(st.value(QLatin1String(keys::kBeep), QStringLiteral("False")).toString()
+                            == QLatin1String("True"));
     m_perBandCheck->setChecked(st.value(QLatin1String(keys::kRptPerBand), QStringLiteral("True")).toString()
                                == QLatin1String("True"));
     m_dir = o.rptDir;
@@ -504,6 +503,7 @@ void FmApplet::saveSettings()
     st.setValue(QLatin1String(keys::kTxTonePct), static_cast<double>(m_tonePctSpin->value()));
     st.setValue(QLatin1String(keys::kTone1750Ms), m_1750MsSpin->value());
     st.setValue(QLatin1String(keys::kTone1750Pct), static_cast<double>(m_1750PctSpin->value()));
+    st.setValue(QLatin1String(keys::kBeep), tf(m_beepCheck->isChecked()));
     st.setValue(QLatin1String(keys::kRptDir), m_dir);
     st.setValue(QLatin1String(keys::kRptOffsetHz), m_offsetHz);
     st.setValue(QLatin1String(keys::kRptPerBand), tf(m_perBandCheck->isChecked()));
@@ -671,41 +671,41 @@ void FmApplet::setFeatureEnabled(bool on)
 {
     // Build 1234: the Appearance check box took the applet away -- no scan,
     // no beep left running (the backend drops the FM options itself).
+    m_featureOn = on;
     if (!on) {
         if (m_scanBtn->isChecked())
             m_scanBtn->setChecked(false);
-        m_1750Released = true;
-        m_1750MinRunning = false;
         m_1750Timer->stop();
         end1750Now();
     }
     pushNow();
 }
 
-void FmApplet::start1750()
+void FmApplet::setRadioModel(RadioModel* model)
 {
-    if (m_1750On)
-        return;
-    m_1750Released = false;
-    m_1750Keyed = false;
-    if (m_model && !m_model->transmitModel().isTransmitting() && m_mox) {
-        m_mox(true);
-        m_1750Keyed = true;
-    }
-    m_1750On = true;
-    m_1750MinRunning = true;
-    m_1750Timer->start(m_1750MsSpin->value());
-    m_1750Btn->setDown(true);
-    pushNow(true);
+    m_model = model;
+    if (m_model)
+        connect(&m_model->transmitModel(), &TransmitModel::transmittingChanged, this,
+                &FmApplet::onTransmitting);
 }
 
-void FmApplet::stop1750()
+// Build 1235: the beep at the start of an FM transmission -- on at key-down
+// for the length set, off at its end or at key-up, whichever comes first.
+void FmApplet::onTransmitting(bool tx)
 {
-    m_1750Released = true;
-    if (!m_1750MinRunning)
+    if (!tx) {
+        m_1750Timer->stop();
         end1750Now();
-    else
-        m_1750Btn->setDown(true);   // held to the end of the minimum burst
+        return;
+    }
+    const auto& fs = anan::AnanFmState::instance();
+    if (!m_featureOn || !m_beepCheck->isChecked() || !fs.fmMode.load(std::memory_order_relaxed)
+        || !fs.connected.load(std::memory_order_relaxed) || m_1750On) {
+        return;
+    }
+    m_1750On = true;
+    m_1750Timer->start(m_1750MsSpin->value());
+    pushNow(true);
 }
 
 void FmApplet::end1750Now()
@@ -713,11 +713,7 @@ void FmApplet::end1750Now()
     if (!m_1750On)
         return;
     m_1750On = false;
-    m_1750Btn->setDown(false);
     pushNow(true);
-    if (m_1750Keyed && m_mox)
-        m_mox(false);
-    m_1750Keyed = false;
 }
 
 void FmApplet::poll()
