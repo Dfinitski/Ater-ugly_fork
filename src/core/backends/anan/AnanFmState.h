@@ -36,8 +36,10 @@ inline constexpr const char* kTxTonePct   = "AnanFmTxTonePct";    // % of the de
 inline constexpr const char* kDeviation   = "AnanFmDeviationHz";  // 5000 / 2500
 inline constexpr const char* kRptDir      = "AnanFmRptDir";       // -1 / 0 / +1
 inline constexpr const char* kRptOffsetHz = "AnanFmRptOffsetHz";  // Hz
-inline constexpr const char* kRptPerBand  = "AnanFmRptPerBand";   // True / False (default True)
-inline constexpr const char* kRptBandPrefix = "AnanFmRptBand_";   // + band key: "dir,offsetHz"
+// Build 1236: six repeater profiles per band (10 m, 6 m and up), in place of
+// builds 1230-1235's single per-band offset memory.
+inline constexpr const char* kProfPrefix   = "AnanFmProf_";        // + band + "_" + 1..6: JSON
+inline constexpr const char* kProfActive   = "AnanFmProfActive_";  // + band: the profile in use, -1 none
 inline constexpr const char* kTone1750Pct = "AnanFmTone1750Pct";  // % of full scale
 inline constexpr const char* kTone1750Ms  = "AnanFmTone1750Ms";   // burst length
 inline constexpr const char* kBeep        = "AnanFmBeep";         // True / False: beep at key-down (build 1235)

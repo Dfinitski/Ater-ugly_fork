@@ -12,7 +12,10 @@
 // (build 1235: the Beep check box -- a beep of the set length at the start of
 // every FM transmission; it never keys the transmitter itself).
 // The repeater offset: Simplex / minus / plus, a standard offset or one's
-// own (kHz), REV (listen on the repeater's input), remembered per band.
+// own (kHz), REV (listen on the repeater's input).
+// Build 1236: six profiles per band -- 10 m and 6 m up -- each a repeater's
+// settings (offset, direction, tones, deviation, beep); a click recalls one,
+// a long press or the right-click menu saves the current settings into it.
 // The transmit frequency with the offset is checked by the backend: it must
 // be inside the amateur band of the band plan on the radio's own bands, on
 // the same transverter through one, and in the band of the receive frequency
@@ -69,9 +72,18 @@ private:
     void toggleReverse();
     void onTransmitting(bool tx);   // build 1235: the beep at key-down
     void end1750Now();
-    void saveBandMemory();
-    void loadBandMemory(const QString& band);
     static QString bandKeyFor(double hz);
+    // Build 1236: the profiles.
+    static bool profileBand(const QString& band);
+    QString profileKey(int i) const;
+    void profileClicked(int i);
+    void profileMenu(int i, const QPoint& pos);
+    void saveProfile(int i);
+    void recallProfile(int i);
+    void renameProfile(int i);
+    void clearProfile(int i);
+    void setActiveProfile(int i);
+    void refreshProfiles();
 
     RadioModel* m_model{nullptr};
     std::function<void(bool)> m_mox;
@@ -102,7 +114,14 @@ private:
     QComboBox*   m_offsetCombo{nullptr};
     QDoubleSpinBox* m_offsetSpin{nullptr};
     QPushButton* m_revBtn{nullptr};
-    QCheckBox*   m_perBandCheck{nullptr};
+    // Build 1236: the profiles (was the per-band memory check box).
+    static constexpr int kProfiles = 6;
+    QLabel*      m_profHead{nullptr};
+    QPushButton* m_profBtn[kProfiles]{};
+    QTimer*      m_holdTimer{nullptr};
+    int          m_holdIndex{-1};
+    bool         m_holdFired{false};
+    int          m_activeProfile{-1};
     QLabel*      m_readout{nullptr};
     QLabel*      m_status{nullptr};
 

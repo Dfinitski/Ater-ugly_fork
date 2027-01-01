@@ -14,8 +14,13 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMenu>
 #include <QAbstractItemView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -198,6 +203,7 @@ FmApplet::FmApplet(QWidget* parent) : QWidget(parent)
 {
     buildUI();
     loadSettings();
+    refreshProfiles();   // build 1236: empty until a band is known
     m_pollTimer = new QTimer(this);
     m_pollTimer->setInterval(200);
     connect(m_pollTimer, &QTimer::timeout, this, &FmApplet::poll);
@@ -432,15 +438,41 @@ void FmApplet::buildUI()
         connect(m_offsetSpin, qOverload<double>(&QDoubleSpinBox::valueChanged), this,
                 [this](double khz) { setOffsetHz(khz * 1e3, true); });
     }
-    m_perBandCheck = new QCheckBox(QStringLiteral("Remember the offset for each band"), this);
-    m_perBandCheck->setToolTip(QStringLiteral(
-        "Each band (and each transverter's band) keeps its own direction and offset."));
-    tm.applyStyleSheet(m_perBandCheck, kCheckStyle);
-    outer->addWidget(m_perBandCheck);
-    connect(m_perBandCheck, &QCheckBox::toggled, this, [this](bool on) {
-        saveSettings();
-        if (on)
-            saveBandMemory();
+    // ── Profiles ── Build 1236 (operator, 31.12: "below 6 m there is nothing
+    // to remember -- no repeaters -- and one memory per band is far too
+    // little: a band has a dozen repeaters, each with its own settings; at
+    // least 6 profile buttons, remembered for each band"). 10 m has FM
+    // repeaters too (29.62 .. 29.68 MHz): the operator kept it.
+    m_profHead = makeLabel(QStringLiteral("PROFILES"), this, kSectionStyle);
+    outer->addWidget(m_profHead);
+    {
+        auto* grid = new QGridLayout;
+        grid->setSpacing(4);
+        for (int i = 0; i < kProfiles; ++i) {
+            auto* b = makeButton(QString(), this, true);
+            b->setContextMenuPolicy(Qt::CustomContextMenu);
+            m_profBtn[i] = b;
+            grid->addWidget(b, i / 3, i % 3);
+            connect(b, &QPushButton::pressed, this, [this, i] {
+                m_holdIndex = i;
+                m_holdFired = false;
+                m_holdTimer->start();
+            });
+            connect(b, &QPushButton::released, this, [this] { m_holdTimer->stop(); });
+            connect(b, &QPushButton::clicked, this, [this, i] { profileClicked(i); });
+            connect(b, &QPushButton::customContextMenuRequested, this,
+                    [this, i](const QPoint& pos) { profileMenu(i, pos); });
+        }
+        outer->addLayout(grid);
+    }
+    m_holdTimer = new QTimer(this);
+    m_holdTimer->setSingleShot(true);
+    m_holdTimer->setInterval(700);
+    connect(m_holdTimer, &QTimer::timeout, this, [this] {
+        if (m_holdIndex < 0)
+            return;
+        m_holdFired = true;
+        saveProfile(m_holdIndex);
     });
 
     m_readout = makeLabel(QString(), this, textStyle(QStringLiteral("color.text.primary"), true));
@@ -472,8 +504,6 @@ void FmApplet::loadSettings()
     m_1750PctSpin->setValue(static_cast<int>(std::lround(o.tone1750Pct)));
     m_beepCheck->setChecked(st.value(QLatin1String(keys::kBeep), QStringLiteral("False")).toString()
                             == QLatin1String("True"));
-    m_perBandCheck->setChecked(st.value(QLatin1String(keys::kRptPerBand), QStringLiteral("True")).toString()
-                               == QLatin1String("True"));
     m_dir = o.rptDir;
     m_offsetHz = o.rptOffsetHz;
     {
@@ -506,7 +536,6 @@ void FmApplet::saveSettings()
     st.setValue(QLatin1String(keys::kBeep), tf(m_beepCheck->isChecked()));
     st.setValue(QLatin1String(keys::kRptDir), m_dir);
     st.setValue(QLatin1String(keys::kRptOffsetHz), m_offsetHz);
-    st.setValue(QLatin1String(keys::kRptPerBand), tf(m_perBandCheck->isChecked()));
     st.save();
     pushNow();
 }
@@ -557,10 +586,8 @@ void FmApplet::setDirection(int dir, bool fromUser)
     m_minusBtn->setChecked(m_dir < 0);
     m_plusBtn->setChecked(m_dir > 0);
     syncEnables();
-    if (fromUser) {
+    if (fromUser)
         saveSettings();
-        saveBandMemory();
-    }
 }
 
 void FmApplet::setOffsetHz(double hz, bool fromUser)
@@ -571,10 +598,8 @@ void FmApplet::setOffsetHz(double hz, bool fromUser)
         m_offsetSpin->setValue(m_offsetHz / 1e3);
     }
     syncOffsetCombo();
-    if (fromUser) {
+    if (fromUser)
         saveSettings();
-        saveBandMemory();
-    }
 }
 
 void FmApplet::offsetPresetChosen(int index)
@@ -604,8 +629,8 @@ void FmApplet::toggleReverse()
     m_simplexBtn->setChecked(m_dir == 0);
     m_minusBtn->setChecked(m_dir < 0);
     m_plusBtn->setChecked(m_dir > 0);
-    // The band memory keeps the repeater's own direction, not the reversed
-    // one (saveBandMemory turns it back).
+    // A profile saved under REV keeps the repeater's own direction
+    // (saveProfile turns it back).
     auto& st = AppSettings::instance();
     st.setValue(QLatin1String(keys::kRptDir), m_dir);
     st.save();
@@ -613,33 +638,223 @@ void FmApplet::toggleReverse()
     m_retune(delta);
 }
 
-void FmApplet::saveBandMemory()
+// ── Build 1236: the profiles ──────────────────────────────────────────────
+
+bool FmApplet::profileBand(const QString& band)
 {
-    if (m_loading || !m_perBandCheck->isChecked() || m_bandKey.isEmpty())
+    if (band == QLatin1String("10m"))
+        return true;
+    static const char* const kVhf[] = {"6m", "4m", "2m", "1.25m", "70cm", "33cm",
+                                       "23cm", "13cm", "9cm", "6cm", "3cm"};
+    for (const char* k : kVhf) {
+        if (band == QLatin1String(k))
+            return true;
+    }
+    // Outside the named bands: "f" + the MHz (bandKeyFor) -- from 50 MHz up.
+    return band.startsWith(QLatin1Char('f')) && band.mid(1).toInt() >= 50;
+}
+
+QString FmApplet::profileKey(int i) const
+{
+    return QLatin1String(keys::kProfPrefix) + m_bandKey + QLatin1Char('_') + QString::number(i + 1);
+}
+
+namespace {
+QJsonObject readProfile(const QString& key)
+{
+    const QString v = AppSettings::instance().value(key).toString();
+    if (v.isEmpty())
+        return {};
+    return QJsonDocument::fromJson(v.toUtf8()).object();
+}
+} // namespace
+
+void FmApplet::profileClicked(int i)
+{
+    if (m_holdFired) {   // the long press saved it
+        m_holdFired = false;
+        refreshProfiles();
         return;
-    const int dir = m_reverse ? -m_dir : m_dir;
+    }
+    recallProfile(i);
+}
+
+void FmApplet::profileMenu(int i, const QPoint& pos)
+{
+    if (!profileBand(m_bandKey))
+        return;
+    const bool filled = !readProfile(profileKey(i)).isEmpty();
+    QMenu menu(this);
+    QAction* save = menu.addAction(QStringLiteral("Save the current settings here"));
+    QAction* rename = menu.addAction(QStringLiteral("Rename..."));
+    QAction* clear = menu.addAction(QStringLiteral("Clear"));
+    rename->setEnabled(filled);
+    clear->setEnabled(filled);
+    QAction* chosen = menu.exec(m_profBtn[i]->mapToGlobal(pos));
+    if (chosen == save)
+        saveProfile(i);
+    else if (chosen == rename)
+        renameProfile(i);
+    else if (chosen == clear)
+        clearProfile(i);
+    refreshProfiles();
+}
+
+void FmApplet::saveProfile(int i)
+{
+    if (!profileBand(m_bandKey))
+        return;
+    const QJsonObject old = readProfile(profileKey(i));
+    const auto& fs = anan::AnanFmState::instance();
+    double dial = fs.dialHz.load(std::memory_order_relaxed);
+    int dir = m_dir;
+    if (m_reverse) {   // the repeater's own direction and output frequency
+        dir = -m_dir;
+        dial += m_dir * m_offsetHz;
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("name"), old.value(QStringLiteral("name")).toString());
+    o.insert(QStringLiteral("freqHz"), dial);   // the label only: recall does not tune
+    o.insert(QStringLiteral("dir"), dir);
+    o.insert(QStringLiteral("offsetHz"), m_offsetHz);
+    o.insert(QStringLiteral("deviationHz"), m_dev25Btn->isChecked() ? 2500.0 : 5000.0);
+    o.insert(QStringLiteral("rxToneSql"), m_rxSqlBtn->isChecked());
+    o.insert(QStringLiteral("rxToneHz"), m_rxToneCombo->currentData().toDouble());
+    o.insert(QStringLiteral("notch"), m_notchCheck->isChecked());
+    o.insert(QStringLiteral("txCtcss"), m_txCtcssBtn->isChecked());
+    o.insert(QStringLiteral("txSameAsRx"), m_sameAsRxCheck->isChecked());
+    o.insert(QStringLiteral("txToneHz"), m_txToneCombo->currentData().toDouble());
+    o.insert(QStringLiteral("tonePct"), m_tonePctSpin->value());
+    o.insert(QStringLiteral("beep"), m_beepCheck->isChecked());
+    o.insert(QStringLiteral("beepMs"), m_1750MsSpin->value());
+    o.insert(QStringLiteral("beepPct"), m_1750PctSpin->value());
     auto& st = AppSettings::instance();
-    st.setValue(QLatin1String(keys::kRptBandPrefix) + m_bandKey,
-                QStringLiteral("%1,%2").arg(dir).arg(m_offsetHz, 0, 'f', 0));
+    st.setValue(profileKey(i), QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+    st.save();
+    setActiveProfile(i);
+    refreshProfiles();
+}
+
+void FmApplet::recallProfile(int i)
+{
+    if (!profileBand(m_bandKey)) {
+        refreshProfiles();
+        return;
+    }
+    const QJsonObject o = readProfile(profileKey(i));
+    if (o.isEmpty()) {   // nothing to recall: a long press or the menu saves into it
+        refreshProfiles();
+        return;
+    }
+    if (m_reverse)       // back from REV first: the receiver to the repeater's output
+        toggleReverse();
+    m_loading = true;
+    const bool narrow = o.value(QStringLiteral("deviationHz")).toDouble(5000.0) < 3750.0;
+    m_dev5Btn->setChecked(!narrow);
+    m_dev25Btn->setChecked(narrow);
+    m_rxSqlBtn->setChecked(o.value(QStringLiteral("rxToneSql")).toBool());
+    selectTone(m_rxToneCombo, o.value(QStringLiteral("rxToneHz")).toDouble(88.5));
+    m_notchCheck->setChecked(o.value(QStringLiteral("notch")).toBool(true));
+    m_txCtcssBtn->setChecked(o.value(QStringLiteral("txCtcss")).toBool());
+    m_sameAsRxCheck->setChecked(o.value(QStringLiteral("txSameAsRx")).toBool(true));
+    selectTone(m_txToneCombo, o.value(QStringLiteral("txToneHz")).toDouble(88.5));
+    m_tonePctSpin->setValue(o.value(QStringLiteral("tonePct")).toInt(10));
+    m_beepCheck->setChecked(o.value(QStringLiteral("beep")).toBool());
+    m_1750MsSpin->setValue(o.value(QStringLiteral("beepMs")).toInt(1000));
+    m_1750PctSpin->setValue(o.value(QStringLiteral("beepPct")).toInt(30));
+    setDirection(o.value(QStringLiteral("dir")).toInt(0), false);
+    setOffsetHz(o.value(QStringLiteral("offsetHz")).toDouble(600'000.0), false);
+    m_loading = false;
+    syncEnables();
+    saveSettings();
+    setActiveProfile(i);
+    refreshProfiles();
+}
+
+void FmApplet::renameProfile(int i)
+{
+    QJsonObject o = readProfile(profileKey(i));
+    if (o.isEmpty())
+        return;
+    bool ok = false;
+    const QString name = QInputDialog::getText(
+        this, QStringLiteral("Profile name"),
+        QStringLiteral("Name (the repeater's call, say); empty: its frequency"), QLineEdit::Normal,
+        o.value(QStringLiteral("name")).toString(), &ok);
+    if (!ok)
+        return;
+    o.insert(QStringLiteral("name"), name.trimmed().left(12));
+    auto& st = AppSettings::instance();
+    st.setValue(profileKey(i), QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
     st.save();
 }
 
-void FmApplet::loadBandMemory(const QString& band)
+void FmApplet::clearProfile(int i)
 {
-    const QString v = AppSettings::instance().value(QLatin1String(keys::kRptBandPrefix) + band).toString();
-    const QStringList parts = v.split(QLatin1Char(','));
-    if (parts.size() != 2)
+    auto& st = AppSettings::instance();
+    st.setValue(profileKey(i), QString());
+    st.save();
+    if (m_activeProfile == i)
+        setActiveProfile(-1);
+}
+
+void FmApplet::setActiveProfile(int i)
+{
+    m_activeProfile = i;
+    if (m_bandKey.isEmpty())
         return;
-    bool ok1 = false, ok2 = false;
-    const int dir = parts.at(0).toInt(&ok1);
-    const double hz = parts.at(1).toDouble(&ok2);
-    if (!ok1 || !ok2)
-        return;
-    m_loading = true;
-    setDirection(dir, false);
-    setOffsetHz(hz, false);
-    m_loading = false;
-    saveSettings();
+    auto& st = AppSettings::instance();
+    st.setValue(QLatin1String(keys::kProfActive) + m_bandKey, i);
+    st.save();
+}
+
+void FmApplet::refreshProfiles()
+{
+    const bool ok = profileBand(m_bandKey);
+    m_profHead->setText(ok ? QStringLiteral("PROFILES  %1").arg(m_bandKey)
+                           : QStringLiteral("PROFILES (10 m, 6 m and up)"));
+    for (int i = 0; i < kProfiles; ++i) {
+        QPushButton* b = m_profBtn[i];
+        b->setEnabled(ok);
+        QString text = QStringLiteral("P%1").arg(i + 1);
+        QString tip = QStringLiteral("Empty. Hold the button, or right-click, to save the current settings here.");
+        if (ok) {
+            const QJsonObject o = readProfile(profileKey(i));
+            if (!o.isEmpty()) {
+                const QString name = o.value(QStringLiteral("name")).toString();
+                const double f = o.value(QStringLiteral("freqHz")).toDouble();
+                text = !name.isEmpty() ? name
+                       : f > 0.0      ? QString::number(f / 1e6, 'f', 3)
+                                      : QStringLiteral("P%1").arg(i + 1);
+                const int dir = o.value(QStringLiteral("dir")).toInt();
+                const double off = o.value(QStringLiteral("offsetHz")).toDouble();
+                QString offTxt = dir == 0 ? QStringLiteral("simplex")
+                                          : QStringLiteral("%1%2").arg(dir < 0 ? QStringLiteral("-") : QStringLiteral("+"),
+                                                                       fmtOffset(off));
+                QString toneTxt;
+                if (o.value(QStringLiteral("rxToneSql")).toBool())
+                    toneTxt += QStringLiteral(", tone squelch %1 Hz")
+                                   .arg(o.value(QStringLiteral("rxToneHz")).toDouble(), 0, 'f', 1);
+                if (o.value(QStringLiteral("txCtcss")).toBool()) {
+                    const double t = o.value(QStringLiteral("txSameAsRx")).toBool(true)
+                                         ? o.value(QStringLiteral("rxToneHz")).toDouble()
+                                         : o.value(QStringLiteral("txToneHz")).toDouble();
+                    toneTxt += QStringLiteral(", CTCSS %1 Hz").arg(t, 0, 'f', 1);
+                }
+                if (o.value(QStringLiteral("beep")).toBool())
+                    toneTxt += QStringLiteral(", 1750 Hz beep");
+                tip = QStringLiteral("%1 MHz: %2%3. Click: recall (the frequency is not changed). "
+                                     "Hold or right-click: save, rename, clear.")
+                          .arg(QString::number(f / 1e6, 'f', 4), offTxt, toneTxt);
+            }
+        } else {
+            tip = QStringLiteral("Profiles are kept for 10 m, and for 6 m and up.");
+        }
+        b->setText(text);
+        b->setToolTip(tip);
+        QSignalBlocker blk(b);
+        b->setChecked(ok && i == m_activeProfile);
+    }
 }
 
 QString FmApplet::bandKeyFor(double hz)
@@ -725,8 +940,8 @@ void FmApplet::poll()
     const double tx = fs.txHz.load(std::memory_order_relaxed);
     const double off = fs.offsetHz.load(std::memory_order_relaxed);
 
-    // A new band: its own offset (and REV is over -- the receiver was moved
-    // by the band change).
+    // A new band: its profile in use (and REV is over -- the receiver was
+    // moved by the band change).
     if (connected && dial > 0.0) {
         const QString band = bandKeyFor(m_reverse ? dial - (-m_dir) * m_offsetHz : dial);
         if (band != m_bandKey) {
@@ -736,8 +951,16 @@ void FmApplet::poll()
                 m_reverse = false;
                 m_revBtn->setChecked(false);
             }
-            if (m_perBandCheck->isChecked())
-                loadBandMemory(band);
+            // Build 1236: the band's profile in use comes back with it (not
+            // at the first band seen: the settings then are the ones kept).
+            m_activeProfile = AppSettings::instance()
+                                  .value(QLatin1String(keys::kProfActive) + band, -1)
+                                  .toInt();
+            if (!profileBand(band) || m_activeProfile < 0 || m_activeProfile >= kProfiles)
+                m_activeProfile = -1;
+            if (!first && m_activeProfile >= 0)
+                recallProfile(m_activeProfile);
+            refreshProfiles();
             syncEnables();
         }
     }
