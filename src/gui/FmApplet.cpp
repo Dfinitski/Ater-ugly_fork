@@ -812,10 +812,14 @@ void FmApplet::refreshProfiles()
 {
     const bool ok = profileBand(m_bandKey);
     m_profHead->setText(ok ? QStringLiteral("PROFILES  %1").arg(m_bandKey)
-                           : QStringLiteral("PROFILES (10 m, 6 m and up)"));
+                           : QStringLiteral("PROFILES"));   // build 1237: no note in brackets
     for (int i = 0; i < kProfiles; ++i) {
         QPushButton* b = m_profBtn[i];
-        b->setEnabled(ok);
+        // Build 1237 (operator, 31.12: "the buttons have no border, no
+        // background"): they were disabled off the profile bands -- and with
+        // no radio, before a band is known -- and the disabled style is all
+        // but invisible. Always enabled now; off those bands a click and the
+        // menu do nothing, and the tooltip says why.
         QString text = QStringLiteral("P%1").arg(i + 1);
         QString tip = QStringLiteral("Empty. Hold the button, or right-click, to save the current settings here.");
         if (ok) {
@@ -848,7 +852,9 @@ void FmApplet::refreshProfiles()
                           .arg(QString::number(f / 1e6, 'f', 4), offTxt, toneTxt);
             }
         } else {
-            tip = QStringLiteral("Profiles are kept for 10 m, and for 6 m and up.");
+            tip = m_bandKey.isEmpty()
+                      ? QStringLiteral("Profiles work once a radio is connected: each band (10 m, 6 m and up) has six.")
+                      : QStringLiteral("Profiles are kept for 10 m, and for 6 m and up.");
         }
         b->setText(text);
         b->setToolTip(tip);
