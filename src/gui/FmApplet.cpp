@@ -344,21 +344,32 @@ void FmApplet::buildUI()
     }
     {
         // Build 1233: the 1750 Hz tone on its own row (the fields were squeezed).
+        // Build 1234 (operator, 31.12: "what is this 1750 button and its
+        // settings? If it is a beep, say so"): a heading names it -- the call
+        // tone (a 1750 Hz beep) that opens repeaters needing it -- and the
+        // button and fields say what they do.
+        auto* head = makeLabel(QStringLiteral("CALL TONE 1750 Hz (beep that opens a repeater)"), this);
+        head->setToolTip(QStringLiteral(
+            "Many European repeaters open on a short 1750 Hz beep sent at the start of a call "
+            "(instead of, or as well as, a CTCSS tone)."));
+        head->setWordWrap(true);
+        outer->addWidget(head);
         auto* row = new QHBoxLayout;
         row->setSpacing(4);
-        m_1750Btn = makeButton(QStringLiteral("1750"), this, false);
+        m_1750Btn = makeButton(QStringLiteral("BEEP 1750"), this, false);
         m_1750Btn->setToolTip(QStringLiteral(
-            "The 1750 Hz call tone (repeaters that open on it). Held: the tone goes out, at least "
-            "for the time set; the transmitter is keyed for it if it is not on the air."));
-        m_1750Btn->setMinimumWidth(48);
+            "Sends the 1750 Hz beep while held, and for at least the time set. If the transmitter "
+            "is not on the air, it is keyed for the beep and released after it."));
+        m_1750Btn->setMinimumWidth(64);
         row->addWidget(m_1750Btn);
-        row->addWidget(makeLabel(QStringLiteral("for"), this));
+        row->addWidget(makeLabel(QStringLiteral("min"), this));
         m_1750MsSpin = makeSpin(this, 100, 5000, 100, QStringLiteral(" ms"), 80);
-        m_1750MsSpin->setToolTip(QStringLiteral("The shortest 1750 Hz burst."));
+        m_1750MsSpin->setToolTip(QStringLiteral("The shortest beep: a short press still sends this long."));
         row->addWidget(m_1750MsSpin);
         row->addWidget(makeLabel(QStringLiteral("level"), this));
         m_1750PctSpin = makeSpin(this, 5, 90, 5, QStringLiteral(" %"), 64);
-        m_1750PctSpin->setToolTip(QStringLiteral("The 1750 Hz tone's level, in place of the microphone."));
+        m_1750PctSpin->setToolTip(QStringLiteral(
+            "The beep's level (% of full scale); it replaces the microphone while it sounds."));
         row->addWidget(m_1750PctSpin);
         row->addStretch(1);
         outer->addLayout(row);
@@ -656,6 +667,21 @@ QString FmApplet::bandKeyFor(double hz)
     return QStringLiteral("f%1").arg(static_cast<int>(mhz));   // anything else: its MHz
 }
 
+void FmApplet::setFeatureEnabled(bool on)
+{
+    // Build 1234: the Appearance check box took the applet away -- no scan,
+    // no beep left running (the backend drops the FM options itself).
+    if (!on) {
+        if (m_scanBtn->isChecked())
+            m_scanBtn->setChecked(false);
+        m_1750Released = true;
+        m_1750MinRunning = false;
+        m_1750Timer->stop();
+        end1750Now();
+    }
+    pushNow();
+}
+
 void FmApplet::start1750()
 {
     if (m_1750On)
@@ -769,7 +795,7 @@ void FmApplet::poll()
                                          "tones work in FM only."));
         styleOnce(m_status, textStyle(QStringLiteral("color.text.label")));
     } else if (fs.tone1750.load(std::memory_order_relaxed)) {
-        m_status->setText(QStringLiteral("1750 Hz tone on the air."));
+        m_status->setText(QStringLiteral("1750 Hz call beep on the air."));
         styleOnce(m_status, textStyle(QStringLiteral("color.accent.warning"), true));
     } else {
         m_status->setText(QString());

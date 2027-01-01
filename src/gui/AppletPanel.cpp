@@ -1447,6 +1447,15 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // tone, the repeater offset, the 1750 Hz call tone.
     m_fmApplet = new FmApplet;
     m_appletOrder.append(makeEntry("FM", "FM Repeater", m_fmApplet, false, m_drawer, m_drawerLayout, "FM"));
+    // Build 1234 (operator, 31.12: "switching the FM button off in
+    // Appearance, as ROT"): hardware-conditional, shown by setFmVisible()
+    // from View > Appearance > Title Bar > FM Applet (on by default).
+    markHardwareConditional("FM");
+    QTimer::singleShot(0, this, [this] {
+        setFmVisible(AppSettings::instance()
+                         .value(QStringLiteral("FmAppletEnabled"), QStringLiteral("True"))
+                         .toString() == QStringLiteral("True"));
+    });
 
     // Place the drawer toggle into the favorites row, then apply the
     // saved (or default) favorites layout to populate both strips.
@@ -2760,6 +2769,14 @@ void AppletPanel::setRotatorVisible(bool visible)
     if (m_rotApplet)
         m_rotApplet->setFeatureEnabled(visible);
     applyCapabilityVisibility(QStringLiteral("ROT"), QStringLiteral("Applet_ROT"), visible);
+}
+
+// ANAN fork build 1234: the FM applet's button by the Appearance check box.
+void AppletPanel::setFmVisible(bool visible)
+{
+    if (m_fmApplet)
+        m_fmApplet->setFeatureEnabled(visible);
+    applyCapabilityVisibility(QStringLiteral("FM"), QStringLiteral("Applet_FM"), visible);
 }
 
 void AppletPanel::setLpMeterVisible(bool visible)

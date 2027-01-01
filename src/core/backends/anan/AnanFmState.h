@@ -40,6 +40,10 @@ inline constexpr const char* kRptPerBand  = "AnanFmRptPerBand";   // True / Fals
 inline constexpr const char* kRptBandPrefix = "AnanFmRptBand_";   // + band key: "dir,offsetHz"
 inline constexpr const char* kTone1750Pct = "AnanFmTone1750Pct";  // % of full scale
 inline constexpr const char* kTone1750Ms  = "AnanFmTone1750Ms";   // burst length
+// Build 1234: View > Appearance > Title Bar > FM Applet. Off: the FM button
+// goes and the backend runs FM as without the applet (no tone squelch, no
+// CTCSS, simplex, 5 kHz).
+inline constexpr const char* kAppletEnabled = "FmAppletEnabled";  // True / False (default True)
 } // namespace fmkeys
 
 struct FmOptions {
@@ -66,6 +70,8 @@ struct FmOptions {
             return std::isfinite(v) ? std::clamp(v, lo, hi) : def;
         };
         FmOptions o;
+        if (!flag(fmkeys::kAppletEnabled, true))
+            return o;   // build 1234: the applet is off -- every option at rest
         o.rxToneSql = flag(fmkeys::kRxToneSql, false);
         o.rxToneHz = num(fmkeys::kRxToneHz, 88.5, 60.0, 260.0);
         o.rxNotch = flag(fmkeys::kRxNotch, true);

@@ -51,6 +51,8 @@ public:
     void setMoxFunction(std::function<void(bool)> fn) { m_mox = std::move(fn); }
     // Moves the transmitting receiver by deltaHz (REV).
     void setRetuneFunction(std::function<void(double)> fn) { m_retune = std::move(fn); }
+    // Build 1234: View > Appearance > Title Bar > FM Applet (AppletPanel::setFmVisible).
+    void setFeatureEnabled(bool on);
 
 private:
     void buildUI();

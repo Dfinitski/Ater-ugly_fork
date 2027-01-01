@@ -262,6 +262,7 @@ public:
     // ANAN fork build 1218: the ROT applet's bar button (View > Appearance >
     // Title Bar > Rotator Applet, build 1219); off also closes its link.
     void setRotatorVisible(bool visible);
+    void setFmVisible(bool visible);   // ANAN fork build 1234
 
     // Show/hide the PROF button and applet based on whether the connected radio
     // has an on-radio profile store (RadioCapabilities::hasProfiles).

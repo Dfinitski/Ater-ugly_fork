@@ -2002,6 +2002,24 @@ void MainWindow::buildMenuBar()
             if (m_appletPanel)
                 m_appletPanel->setRotatorVisible(on);
         });
+        // ANAN fork build 1234 (operator, 31.12): the FM applet's bar button,
+        // as the ROT one (on by default).
+        auto* fmChk = new QCheckBox(QStringLiteral("FM Applet"), titleGroup);
+        fmChk->setObjectName(QStringLiteral("appearanceFmApplet"));
+        fmChk->setToolTip(QStringLiteral(
+            "Puts the FM button on the applet bar: CTCSS tone squelch and tone, repeater offset,\n"
+            "1750 Hz call beep. Off: the button goes and those options stop (simplex, no tones)."));
+        fmChk->setChecked(AppSettings::instance()
+                              .value(QStringLiteral("FmAppletEnabled"), QStringLiteral("True"))
+                              .toString() == QStringLiteral("True"));
+        titleLay->addWidget(fmChk);
+        connect(fmChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("FmAppletEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel)
+                m_appletPanel->setFmVisible(on);
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched
