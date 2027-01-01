@@ -95,6 +95,15 @@ band scope (a smooth zoom up to 1.536 MHz that never interrupts the sound); the 
 is its attenuator. The WB window uses the second receiver (RX1). Transmit, the codec and
 PureSignal are not there yet.
 
+## Build 1237
+
+Full notes: [docs/release-notes-build-1237.md](docs/release-notes-build-1237.md).
+
+- **FM applet (new):** for repeaters, also through a transverter -- CTCSS tone squelch with a
+  tone scan, CTCSS on transmit, 5 / 2.5 kHz deviation, the 1750 Hz call beep, the repeater offset
+  (standard or one's own, REV) with the transmit frequency checked against the band, and six
+  repeater profiles per band (10 m, 6 m and up). View -> Appearance -> Title Bar -> FM Applet.
+
 ## Build 1229
 
 Full notes: [docs/release-notes-build-1229.md](docs/release-notes-build-1229.md).
@@ -126,29 +135,7 @@ Full notes: [docs/release-notes-build-1216.md](docs/release-notes-build-1216.md)
   panel comes back where it was and at its size; no scroll bar on an empty panel.
 - **Other:** the Ulanzi Dial over Bluetooth on Windows.
 
-## Build 1203
-
-Full notes: [docs/release-notes-build-1203.md](docs/release-notes-build-1203.md).
-
-- **Diversity (new):** the Div applet for the radios with two ADCs, over Protocol 2 and 1 -- a
-  noise antenna on the second ADC cancels local noise, by hand or automatically (WDSP 2.2.0's
-  adaptive null estimator, Wideband / Passband); the Div View window with the settings, a polar
-  plot to set the null by hand, its history and the readings. Guide:
-  [English](docs/diversity/Diversity-Guide-EN.pdf), [Russian](docs/diversity/Diversity-Guide-RU.pdf)
-  (also in the Windows archive's `Docs` folder).
-- **FTX:** who hears me (PSK Reporter on the map); Share the transmitter (FTX borrows the other
-  receiver's transmitter for its transmissions only); the Rx frequency window above Band
-  activity; Band activity filters (CQ / to me / hide worked / DX / continent / country); RX=TX;
-  FTX in the receiver applet's mode list; the RX / TX bands on the Mini-Pan.
-- **Noise reduction:** the receivers' own noise reduction and the NR button are back; NR2 in CW
-  and the digital modes again (CW: NR2 only); remembered per receiver for CW and the other
-  modes, the common methods per mode group.
-- **Panadapter:** only the transmitting receiver's panadapter switches to TX; the marker data in
-  a translucent box with a shortcut; fine wheel tuning (1/10) with Ctrl or Shift.
-- **Other:** no squeak with MON and a receiver heard on transmit; the TCI spot click sends the
-  callsign; Appearance → Show DRM Button; the Ulanzi D100H over Bluetooth.
-
-Earlier notes: [build 1163](docs/release-notes-build-1163.md), [build 1142](docs/release-notes-build-1142.md), [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
+Earlier notes: [build 1203](docs/release-notes-build-1203.md), [build 1163](docs/release-notes-build-1163.md), [build 1142](docs/release-notes-build-1142.md), [build 1123](docs/release-notes-build-1123.md), [build 1120](docs/release-notes-build-1120.md), [build 1103](docs/release-notes-build-1103.md), [build 1076](docs/release-notes-build-1076.md), [build 1055](docs/release-notes-build-1055.md), [build 1039](docs/release-notes-build-1039.md), [build 994](docs/release-notes-build-994.md), [build 992](docs/release-notes-build-992.md), [build 959](docs/release-notes-build-959.md), [build 953](docs/release-notes-build-953.md), [build 929](docs/release-notes-build-929.md), [build 897](docs/release-notes-build-897.md), [build 880](docs/release-notes-build-880.md), [build 854](docs/release-notes-build-854.md), [build 807](docs/release-notes-build-807.md), [build 769](docs/release-notes-build-769.md), [build 744](docs/release-notes-build-744.md), [build 732](docs/release-notes-build-732.md), [build 713](docs/release-notes-build-713.md), [build 667](docs/release-notes-build-667.md), [build 636](docs/release-notes-build-636.md), [build 572](docs/release-notes-build-572.md), [build 557](docs/release-notes-build-557.md), [build 533](docs/release-notes-build-533.md), [build 494](docs/release-notes-build-494.md), [build 468](docs/release-notes-build-468.md), [build 444](docs/release-notes-build-444.md), [build 439](docs/release-notes-build-439.md), [build 413](docs/release-notes-build-413.md), [build 372](docs/release-notes-build-372.md), [build 336](docs/release-notes-build-336.md), [build 302](docs/release-notes-build-302.md), [build 265](docs/release-notes-build-265.md), [build 235](docs/release-notes-build-235.md), [build 220](docs/release-notes-build-220.md), [build 211](docs/release-notes-build-211.md), [build 190](docs/release-notes-build-190.md).
 
 ## Downloads
 
