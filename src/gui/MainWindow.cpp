@@ -11123,6 +11123,11 @@ void MainWindow::applyRadioSideDspToPanDisplay(SpectrumWidget* sw) const
         // The per-pan DAX button and panel, which the capability gate previously
         // missed — so an HL2 kept IQ Ch / DAX Ch selectors that reach nothing.
         menu->setDaxStreamsAvailable(m_radioModel.hasDaxStreams());
+        // ANAN fork build 1239: the +TNF button by View > Appearance > Title
+        // Bar > Show TNF Button (on by default).
+        menu->setTnfButtonShown(AppSettings::instance()
+                                    .value(QStringLiteral("ShowTnfButton"), QStringLiteral("True"))
+                                    .toString() == QStringLiteral("True"));
         // The Auto checkbox beside RF Gain. Non-permissive when disconnected,
         // so it appears only once a backend has actually claimed the loop.
         //

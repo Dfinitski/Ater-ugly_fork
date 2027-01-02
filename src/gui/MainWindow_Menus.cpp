@@ -2020,6 +2020,28 @@ void MainWindow::buildMenuBar()
             if (m_appletPanel)
                 m_appletPanel->setFmVisible(on);
         });
+        // ANAN fork build 1239 (operator, 02.01: "make this button's display
+        // switchable in Appearance, add a Show TNF button check box"): the +TNF
+        // button of the panadapter menu, on by default. Only the button: notches
+        // already placed stay, and the panadapter's right-click still adds one.
+        auto* tnfChk = new QCheckBox(QStringLiteral("Show TNF Button"), titleGroup);
+        tnfChk->setObjectName(QStringLiteral("appearanceShowTnfButton"));
+        tnfChk->setToolTip(QStringLiteral("Shows the +TNF button (add a notch filter) in the panadapter menu."));
+        tnfChk->setChecked(AppSettings::instance()
+                               .value(QStringLiteral("ShowTnfButton"), QStringLiteral("True"))
+                               .toString() == QStringLiteral("True"));
+        titleLay->addWidget(tnfChk);
+        connect(tnfChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("ShowTnfButton"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_panStack) {
+                for (auto* applet : m_panStack->allApplets()) {
+                    if (applet && applet->spectrumWidget() && applet->spectrumWidget()->overlayMenu())
+                        applet->spectrumWidget()->overlayMenu()->setTnfButtonShown(on);
+                }
+            }
+        });
         root->addWidget(titleGroup);
         // ── Bottom Panel ── (builds 819-823) Elements of the bottom bar. Left
         // ones are added left to right, right ones right to left; one switched

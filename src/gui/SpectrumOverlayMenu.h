@@ -157,6 +157,8 @@ public:
     // backend without DAX simply does not have, so on an HL2 they were live
     // controls wired to nothing.
     void setDaxStreamsAvailable(bool available);
+    // ANAN fork build 1239: View > Appearance > Title Bar > Show TNF Button.
+    void setTnfButtonShown(bool shown);
     // Whether the RADIO computes a per-tile waterfall black level
     // (RadioCapabilities::hasRadioSideWaterfallAutoBlack). False removes HW from
     // the Black Level button's cycle and moves off it if it was selected —
@@ -419,6 +421,7 @@ private:
     // Mirrors setDaxStreamsAvailable(). updateLayout() owns every menu
     // button's visibility, so the capability has to live where it can see it.
     bool m_daxStreamsAvailable{true};
+    bool m_tnfButtonShown{true};   // build 1239
     void applyTuningRangeToBandButtons();
     void updateActiveBandHighlight();
 

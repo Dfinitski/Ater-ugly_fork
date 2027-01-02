@@ -2015,8 +2015,11 @@ void SpectrumOverlayMenu::updateLayout()
         // with no DAX plane) came back on a Hermes-Lite 2 the first time the
         // operator collapsed and reopened the menu, offering WFM on a stream
         // nothing feeds.
+        // Build 1239: +TNF by the Appearance check box "Show TNF Button".
         const bool available =
-            (idx == kBtnDax) ? m_daxStreamsAvailable : true;
+            (idx == kBtnDax)      ? m_daxStreamsAvailable
+            : (idx == kBtnAddTnf) ? m_tnfButtonShown
+                                  : true;
         btn->setVisible(m_expanded && available);
         if (m_expanded && available) {
             btn->move(pad, y);
@@ -3609,6 +3612,16 @@ void SpectrumOverlayMenu::setDaxStreamsAvailable(bool available)
         m_daxPanel->hide();
         m_daxPanelVisible = false;
     }
+}
+
+void SpectrumOverlayMenu::setTnfButtonShown(bool shown)
+{
+    // Build 1239 (operator, 02.01): through the layout, as the DAX button --
+    // updateLayout() sets every button's visibility on each expand/collapse.
+    if (m_tnfButtonShown == shown)
+        return;
+    m_tnfButtonShown = shown;
+    updateLayout();
 }
 
 void SpectrumOverlayMenu::syncWnbState(bool on, int level, bool updating)
