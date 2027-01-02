@@ -1,5 +1,6 @@
 #include "RecApplet.h"
 
+#include "core/AppSettings.h"
 #include "core/ThemeManager.h"
 #include "models/ModeVocabulary.h"
 #include "models/RadioModel.h"
@@ -7,6 +8,9 @@
 #include "models/VoiceKeyer.h"
 
 #include <QAction>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QGridLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -140,6 +144,11 @@ void RecApplet::setKeyer(VoiceKeyer* keyer)
         connect(m_keyer, &VoiceKeyer::recordingChanged, this, [this](int) { refresh(); });
         connect(m_keyer, &VoiceKeyer::recordingsLoaded, this, [this] { refresh(); });
         connect(m_keyer, &VoiceKeyer::admissionChanged, this, [this] { refresh(); });
+        // Build 1245: how a Save as / Load went.
+        connect(m_keyer, &VoiceKeyer::transferFinished, this, [this](bool ok, const QString& message) {
+            setStatusText(message, !ok);
+            refresh();
+        });
         connect(m_keyer, &VoiceKeyer::commandFailed, this,
                 [this](const QString& verb, int id, uint, const QString& message) {
             setStatusText(QStringLiteral("%1 %2: %3").arg(verb).arg(id).arg(message), true);
@@ -245,6 +254,14 @@ void RecApplet::slotMenu(int id, const QPoint& globalPos)
     rename->setEnabled(idle);
     QAction* clear = menu.addAction(QStringLiteral("Clear recording (the name stays)"));
     clear->setEnabled(filled && idle);
+    // Build 1245 (operator, 02.01): the slot's WAV to a file, or a file into
+    // an empty slot (a filled one stays protected: clear it first).
+    menu.addSeparator();
+    QAction* saveAs = menu.addAction(QStringLiteral("Save as..."));
+    saveAs->setEnabled(filled);
+    QAction* load = menu.addAction(filled ? QStringLiteral("Load... (clear the slot first)")
+                                          : QStringLiteral("Load..."));
+    load->setEnabled(!filled && idle);
     QAction* chosen = menu.exec(globalPos);
     if (chosen == listen) {
         m_note.clear();
@@ -257,8 +274,61 @@ void RecApplet::slotMenu(int id, const QPoint& globalPos)
         renameSlot(id);
     } else if (chosen == clear) {
         m_keyer->clear(id);
+    } else if (chosen == saveAs) {
+        saveSlotAs(id);
+    } else if (chosen == load) {
+        loadSlot(id);
     }
     refresh();
+}
+
+// Build 1245: the folder of the last Save as / Load, for the next one.
+QString RecApplet::lastDir() const
+{
+    const QString d = AppSettings::instance().value(QStringLiteral("RecAppletLastDir"), QString()).toString();
+    return (!d.isEmpty() && QDir(d).exists()) ? d : QDir::homePath();
+}
+
+void RecApplet::rememberDir(const QString& filePath)
+{
+    auto& st = AppSettings::instance();
+    st.setValue(QStringLiteral("RecAppletLastDir"), QFileInfo(filePath).absolutePath());
+    st.save();
+}
+
+void RecApplet::saveSlotAs(int id)
+{
+    if (!m_keyer || durationMs(id) <= 0)
+        return;
+    QString base = slotName(id);
+    if (base.isEmpty())
+        base = QStringLiteral("Recording %1").arg(id);
+    // Characters Windows does not take in a file name.
+    static const QString kBad = QStringLiteral("\\/:*?\"<>|");
+    for (QChar& c : base)
+        if (kBad.contains(c))
+            c = QLatin1Char('_');
+    QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save slot %1 as").arg(id),
+                                                QDir(lastDir()).filePath(base + QStringLiteral(".wav")),
+                                                QStringLiteral("WAV audio (*.wav)"));
+    if (path.isEmpty())
+        return;
+    if (!path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive))
+        path += QStringLiteral(".wav");
+    rememberDir(path);
+    m_keyer->exportWav(id, path);
+}
+
+void RecApplet::loadSlot(int id)
+{
+    if (!m_keyer || durationMs(id) > 0 || !m_keyer->canStartOperation())
+        return;
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Load a WAV into slot %1").arg(id),
+                                                      lastDir(), QStringLiteral("WAV audio (*.wav);;All files (*)"));
+    if (path.isEmpty())
+        return;
+    rememberDir(path);
+    m_keyer->importWav(id, path);
 }
 
 void RecApplet::renameSlot(int id)

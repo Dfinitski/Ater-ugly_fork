@@ -54,6 +54,10 @@ private:
     void onPlayClicked(int id);
     void slotMenu(int id, const QPoint& globalPos);
     void renameSlot(int id);
+    void saveSlotAs(int id);                       // build 1245
+    void loadSlot(int id);                         // build 1245
+    [[nodiscard]] QString lastDir() const;         // build 1245
+    void rememberDir(const QString& filePath);     // build 1245
     void tick();
     void setStatusText(const QString& text, bool error);
     [[nodiscard]] int durationMs(int id) const;
