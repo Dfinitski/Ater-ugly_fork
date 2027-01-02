@@ -10476,6 +10476,25 @@ void Hl2Backend::ananIoCodecAudio(const void* dsp, const std::vector<float>& pcm
                 ++m_monCodecStarved;
         }
     }
+    // ANAN fork build 1244: the Recorder's Listen -- the receivers held on
+    // this path as well (their raw mix zeroed here, the feed below), the
+    // recording added as it is, primed like MON.
+    const bool previewHeld = m_previewHoldIo.load(std::memory_order_relaxed);
+    if (previewHeld) {
+        std::fill(m_ioMixOut.begin(), m_ioMixOut.end(), 0.0f);
+        std::lock_guard<std::mutex> lock(m_codecMixMutex);
+        if (!m_previewPrimed && m_previewFifo.size() >= 960)
+            m_previewPrimed = true;
+        if (m_previewPrimed) {
+            const std::size_t pf = std::min(n / 2, m_previewFifo.size());
+            for (std::size_t f = 0; f < pf; ++f) {
+                m_ioMonOut[f] += m_previewFifo.front();
+                m_previewFifo.pop_front();
+            }
+            if (m_previewFifo.empty())
+                m_previewPrimed = false;
+        }
+    }
     // Speaker capture (diagnostics): receivers (left channel) and MON
     // (right), at the codec gain, BEFORE the blank below.
     spkCapture(p.gain);
@@ -10535,13 +10554,13 @@ void Hl2Backend::ananIoCodecAudio(const void* dsp, const std::vector<float>& pcm
         const std::size_t frames48 = frames24 * 2;
         m_ioProcOut.resize(frames48 * 2);
         feed.take(m_ioProcOut.data(), frames48);
-        if (monAlone)
+        if (monAlone || previewHeld)   // build 1244: the Listen alone
             std::fill(m_ioProcOut.begin(), m_ioProcOut.end(), 0.0f);   // build 971
         // ANAN fork build 1173: a receiver kept audible on the over -- the
         // feed (the computer's loudspeaker stream) carries MON already
         // (Hl2AudioMixer adds it to the mix): not a second copy here, some
         // tens of ms apart (the comb of build 971).
-        const bool monInFeed = monWantedNow && !monAlone;
+        const bool monInFeed = monWantedNow && !monAlone && !previewHeld;
         float monPrev = m_ioMonPrev;
         for (std::size_t f = 0; f < frames24; ++f) {
             const float mon = monInFeed ? 0.0f : m_ioMonOut[f];
@@ -12753,15 +12772,23 @@ void Hl2Backend::invokeExtension(const QString& ns, const QString& verb, quint64
         // ANAN fork build 1243: the Recorder's Listen (LocalWavPlayer's
         // route). "anan.preview" arg: bool -- the receivers held as on
         // transmit, or back; "anan.previewpcm" arg: QByteArray of 24 kHz
-        // stereo float -- played as the transmit monitor is
-        // (Hl2AudioMixer::passthrough): the loudspeaker path with its volume
-        // and output choices, the codec included.
+        // stereo float. Build 1244 (operator, 02.01: "the recording must not
+        // go through any receiver processing"): here only for the radio's
+        // codec, straight (the I/O codec mixer's FIFO, or the direct forward),
+        // at the codec level; the computer's copy is added after AetherRX in
+        // AudioEngine (pushPostChainPreview).
         if (verb == QLatin1String("anan.preview")) {
             const bool on = arg.toBool();
+            m_previewHoldIo.store(on, std::memory_order_relaxed);
             if (m_audioMixer) {
                 m_audioMixer->setPreviewHold(on);
                 if (on)
                     m_audioMixer->flushAll();   // no receiver tail after the start
+            }
+            {
+                std::lock_guard<std::mutex> lock(m_codecMixMutex);
+                m_previewFifo.clear();
+                m_previewPrimed = false;
             }
             qCInfo(lcHl2) << "ANAN: Recorder Listen" << (on ? "start, receivers held" : "end");
             if (requestId != 0)
@@ -12770,12 +12797,27 @@ void Hl2Backend::invokeExtension(const QString& ns, const QString& verb, quint64
         }
         if (verb == QLatin1String("anan.previewpcm")) {
             const QByteArray bytes = arg.toByteArray();
-            const std::size_t n = static_cast<std::size_t>(bytes.size()) / sizeof(float);
-            if (m_audioThreadActive && m_audioMixer && n >= 2) {
-                std::vector<float> block(n & ~std::size_t{1});
-                std::memcpy(block.data(), bytes.constData(), block.size() * sizeof(float));
+            const std::size_t n = (static_cast<std::size_t>(bytes.size()) / sizeof(float)) & ~std::size_t{1};
+            if (n < 2)
+                return;
+            const auto* f = reinterpret_cast<const float*>(bytes.constData());
+            bool ioMix = false;
+            {
+                std::lock_guard<std::mutex> lock(m_codecMixMutex);
+                ioMix = m_codecMixParams.active;
+                if (ioMix) {
+                    for (std::size_t i = 0; i + 1 < n; i += 2)
+                        m_previewFifo.push_back(f[i]);
+                    constexpr std::size_t kMax = 24000;   // 1 s
+                    while (m_previewFifo.size() > kMax)
+                        m_previewFifo.pop_front();
+                }
+            }
+            if (!ioMix && m_audioThreadActive && m_audioMixer) {
+                std::vector<float> block(n);
+                std::memcpy(block.data(), bytes.constData(), n * sizeof(float));
                 QMetaObject::invokeMethod(m_audioMixer, [mixer = m_audioMixer, block = std::move(block)] {
-                    mixer->passthrough(block);
+                    mixer->codecOnly(block);
                 }, Qt::QueuedConnection);
             }
             return;

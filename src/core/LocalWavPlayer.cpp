@@ -90,7 +90,9 @@ bool LocalWavPlayer::play(const QString& path, QString& error)
             connect(m_routeTimer, &QTimer::timeout, this, &LocalWavPlayer::routeTick);
         }
         m_routeTimer->start();
-        emit muteRxRequested(true);
+        // Build 1244: no muteRxRequested here -- it stops every frame of the
+        // receive stream, and the Listen rides on that stream (the receivers
+        // are held by hold(true) instead).
         routeTick();
         return true;
     }
@@ -178,6 +180,7 @@ void LocalWavPlayer::stop()
     if (!m_playing)
         return;
     m_playing = false;
+    const bool wasRouted = m_routed;   // build 1244
     if (m_routed) {   // build 1243
         m_routed = false;
         if (m_routeTimer)
@@ -193,7 +196,8 @@ void LocalWavPlayer::stop()
         m_sink = nullptr;
     }
     m_buffer.close();
-    emit muteRxRequested(false);
+    if (!wasRouted)
+        emit muteRxRequested(false);
     emit finished();
 }
 

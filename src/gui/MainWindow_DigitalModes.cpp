@@ -2509,7 +2509,11 @@ void MainWindow::wireLocalVoiceKeyer()
             m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.preview"), 0,
                                                 QVariant(on));
         };
+        // Build 1244: the computer's copy after AetherRX (no receiver
+        // processing on a transmit signal), the codec's from the backend.
         route.push = [this](const QByteArray& block) {
+            if (m_audio)
+                m_audio->pushPostChainPreview(block);
             m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.previewpcm"), 0,
                                                 QVariant(block));
         };

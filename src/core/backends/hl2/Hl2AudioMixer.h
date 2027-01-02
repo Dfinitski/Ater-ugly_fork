@@ -147,6 +147,15 @@ public:
     // computer and / or the codec as set) and is heard alone. Any thread;
     // a new stream ends it.
     void setPreviewHold(bool held) noexcept { m_previewHold.store(held, std::memory_order_release); }
+    // Build 1244: a Listen block for the radio's codec only, where the codec
+    // takes its audio from this thread (the direct forward). The computer
+    // gets it after AetherRX instead (AudioEngine::pushPostChainPreview): a
+    // transmit signal goes through no receiver processing. Mixer thread.
+    void codecOnly(const std::vector<float>& pcm)
+    {
+        if (m_codecSink && !pcm.empty())
+            m_codecSink(pcm);
+    }
     // Drop what is queued for the mix (the blocks before a key-down or a
     // mute would otherwise play out after it).
     void flushAll() noexcept { m_flushSeq.fetch_add(1, std::memory_order_release); }

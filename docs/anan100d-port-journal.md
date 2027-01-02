@@ -20816,6 +20816,19 @@ Windows-сборку не затрагивает.
 
 Файлы: `src/core/LocalWavPlayer.h/.cpp`, `src/models/VoiceKeyerController.h`, `src/core/backends/hl2/Hl2AudioMixer.h/.cpp`, `src/core/backends/hl2/Hl2Backend.cpp`, `src/gui/MainWindow_DigitalModes.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1244 — Listen без обработки приёмников (02.01.2027)
+
+Оператор: «Нет, воспроизведение записи не должно проходить через какие-то обработки приёмников, потому что этот сигнал к приёмникам не имеет никакого отношения, это сигнал на передачу».
+
+В 1243 запись шла через `Hl2AudioMixer::passthrough`, то есть в поток громкоговорителя и дальше через всю цепочку AetherRX (NR, EQ, gate, comp и т. д.), а кодек в режиме AetherRX-фида получал её же после цепочки. Кроме того, `muteRxRequested` плеера в этом режиме глушил весь поток кадров в AudioEngine (`m_rxMutedForPlayback`).
+
+Теперь:
+- ПК: `AudioEngine::pushPostChainPreview` (любой поток, FIFO 1 с) — запись добавляется к основному выходу приёма ПОСЛЕ всей цепочки AetherRX и без RX Boost, до пересчёта частоты, трима, панорамы и громкости; т. е. на выбранный пользователем выход с его громкостью, без обработки. Старт при 40 мс в запасе. Приёмники удерживаются бэкендом (`anan.preview`), их тишина держит поток.
+- Кодек: `anan.previewpcm` больше не идёт в passthrough. При активном I/O-микшере кодека — в собственный FIFO (`m_previewFifo`, моно 24 кГц), в `ananIoCodecAudio` сырой микс приёмников обнуляется, фид AetherRX на время Listen заменяется тишиной, запись добавляется как есть (с уровнем кодека). Иначе — прямой форвард через `Hl2AudioMixer::codecOnly` (тоже мимо цепочки).
+- `LocalWavPlayer` в режиме маршрута больше не посылает `muteRxRequested`.
+
+Файлы: `src/core/AudioEngine.h/.cpp`, `src/core/backends/hl2/Hl2Backend.h/.cpp`, `src/core/backends/hl2/Hl2AudioMixer.h`, `src/core/LocalWavPlayer.cpp`, `src/gui/MainWindow_DigitalModes.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии

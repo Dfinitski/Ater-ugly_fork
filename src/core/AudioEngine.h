@@ -385,6 +385,16 @@ public:
     // is that silence: dropped, so the sound plays at once on the running
     // device instead of behind ~0.1 s of queued zeros. Only silence goes.
     void dropQueuedRxSilence();
+    // ANAN fork build 1244 (operator, 02.01: "playing a recording must not go
+    // through any receiver processing -- it has nothing to do with the
+    // receivers, it is a signal for transmission"). The Recorder's Listen on
+    // the computer: 24 kHz stereo float, any thread. It is added to the main
+    // receive output AFTER the whole AetherRX chain (NR, EQ, gate, comp, tube,
+    // PooDoo) and without the RX boost, before the output rate, trim, pan and
+    // the volume -- so it plays on the computer's output the operator set, at
+    // its volume, unprocessed. The receivers are held meanwhile (the backend),
+    // their silence keeps the stream running.
+    void pushPostChainPreview(const QByteArray& stereoFloat24k);
     bool nr2External() const { return m_nr2External.load(); }
     // NR2 user-adjustable parameters (thread-safe via atomic in SpectralNR)
     void setNr2GainMax(float v);
@@ -1449,6 +1459,11 @@ private:
     std::optional<PcmFrame> m_mainPcmFrame;
     std::optional<PcmFrame> m_legacyKiwiPcmFrame;
     std::atomic<int> m_rxProducerRate{DEFAULT_SAMPLE_RATE};
+    // Build 1244: the Recorder's Listen (pushPostChainPreview).
+    bool mixPostChainPreview(const QByteArray& in, QByteArray& out);
+    std::mutex m_previewMutex;
+    std::deque<float> m_previewFifo;   // stereo, under m_previewMutex
+    bool m_previewPrimed{false};       // under m_previewMutex
     std::unique_ptr<RxClientEffects> m_legacyKiwiClientEffects;
 
     // DSP lifecycle mutex: held during feedAudioData() DSP section AND

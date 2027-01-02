@@ -6043,6 +6043,13 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
             updateAuxiliaryClientEffectMeters(*auxiliaryEffects);
         }
 
+        // ANAN fork build 1244: the Recorder's Listen, after the chain.
+        QByteArray withPreview;
+        const bool previewMixed = !externalSource && source == RxDspSource::Main
+            && mixPostChainPreview(*stageSource, withPreview);
+        if (previewMixed)
+            stageSource = &withPreview;
+
         const int scopeSampleRate = m_rxOutputRate.load();
         const QByteArray& resampled =
             (m_rxOutputRate.load() != (source == RxDspSource::Main
@@ -6051,7 +6058,7 @@ void AudioEngine::processMixedRxAudioData(const QByteArray& pcm,
                 : *stageSource;
         const QByteArray* output = &resampled;
         QByteArray boosted;
-        if (m_rxBoost.load()) {
+        if (m_rxBoost.load() && !previewMixed) {   // build 1244: not on the Listen
             // Soft-knee boost — increases perceived loudness without hard clipping.
             // Uses tanh compression: loud signals are gently limited while quiet
             // signals get ~2x gain.  tanh(2*x) ≈ 2*x for small x, ≈ 1.0 for large x.
@@ -8550,6 +8557,47 @@ QByteArray AudioEngine::takeRxOutputRateMatched(qsizetype maxOutFrames)
     m_rxOutputBuffer.remove(0, idx * kFrameBytes);
     out.resize(produced * kFrameBytes);
     return out;
+}
+
+void AudioEngine::pushPostChainPreview(const QByteArray& stereoFloat24k)
+{
+    const auto* s = reinterpret_cast<const float*>(stereoFloat24k.constData());
+    const std::size_t n = (static_cast<std::size_t>(stereoFloat24k.size()) / sizeof(float)) & ~std::size_t{1};
+    if (n == 0)
+        return;
+    std::lock_guard<std::mutex> lock(m_previewMutex);
+    m_previewFifo.insert(m_previewFifo.end(), s, s + n);
+    constexpr std::size_t kMax = 2 * 24000;   // 1 s
+    if (m_previewFifo.size() > kMax)
+        m_previewFifo.erase(m_previewFifo.begin(),
+                            m_previewFifo.begin() + static_cast<std::ptrdiff_t>(m_previewFifo.size() - kMax));
+}
+
+bool AudioEngine::mixPostChainPreview(const QByteArray& in, QByteArray& out)
+{
+    // Build 1244: audio thread (writeAudio). Plays once 40 ms are in hand
+    // (the blocks come on the PC's clock, the stream on the radio's), then
+    // until the FIFO is empty.
+    if (m_rxProducerRate.load() != DEFAULT_SAMPLE_RATE)
+        return false;
+    std::lock_guard<std::mutex> lock(m_previewMutex);
+    if (m_previewFifo.empty()) {
+        m_previewPrimed = false;
+        return false;
+    }
+    if (!m_previewPrimed && m_previewFifo.size() < 2 * 960)
+        return false;
+    m_previewPrimed = true;
+    out = in;
+    auto* d = reinterpret_cast<float*>(out.data());
+    const std::size_t n = std::min((static_cast<std::size_t>(out.size()) / sizeof(float)) & ~std::size_t{1},
+                                   m_previewFifo.size());
+    for (std::size_t i = 0; i < n; ++i)
+        d[i] += m_previewFifo[i];
+    m_previewFifo.erase(m_previewFifo.begin(), m_previewFifo.begin() + static_cast<std::ptrdiff_t>(n));
+    if (m_previewFifo.empty())
+        m_previewPrimed = false;
+    return true;
 }
 
 void AudioEngine::dropQueuedRxSilence()

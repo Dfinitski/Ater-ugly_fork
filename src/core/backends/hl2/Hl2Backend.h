@@ -2260,6 +2260,12 @@ private:
     // for the I/O-thread codec mixer; guarded by m_codecMixMutex.
     std::deque<float> m_monFifo;
     bool m_monPrimed = false;   // under m_codecMixMutex
+    // ANAN fork build 1244: the Recorder's Listen for the I/O-thread codec
+    // mixer (24 kHz mono, as recorded -- no receiver processing, the codec
+    // level applied there), and the receivers held on that path too.
+    std::deque<float> m_previewFifo;   // under m_codecMixMutex
+    bool m_previewPrimed = false;      // under m_codecMixMutex
+    std::atomic<bool> m_previewHoldIo{false};
     // ANAN fork build 971 (operator, 03.12: MON on the radio's speaker "does
     // not react" during the over): what the codec path did with MON this
     // over, logged at the unkey. Under m_codecMixMutex.
