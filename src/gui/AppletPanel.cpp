@@ -1462,7 +1462,8 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
     // from the transmit audio and played on the air; switched by View >
     // Appearance > Title Bar > REC Applet (on by default).
     m_recApplet = new RecApplet;
-    m_appletOrder.append(makeEntry("REC", "REC Recorder", m_recApplet, false, m_drawer, m_drawerLayout, "REC"));
+    // Build 1241 (operator, 02.01): the applet is titled "Recorder", REC is its button.
+    m_appletOrder.append(makeEntry("REC", "Recorder", m_recApplet, false, m_drawer, m_drawerLayout, "REC"));
     markHardwareConditional("REC");
     QTimer::singleShot(0, this, [this] {
         setRecVisible(AppSettings::instance()

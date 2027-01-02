@@ -20784,6 +20784,12 @@ Windows-сборку не затрагивает.
 
 Файлы: `src/gui/RecApplet.h/.cpp` (новые), `src/gui/AppletPanel.h/.cpp`, `src/gui/MainWindow.cpp`, `src/gui/MainWindow_Menus.cpp`, `src/models/VoiceKeyerController.h/.cpp`, `CMakeLists.txt`, `src/core/ForkBuild.h`.
 
+### Сборка 1241 — заголовок аплета «Recorder» (02.01.2027)
+
+Оператор: «вроде работает. Только сам аплет сделай название Recorder, а REC это кнопка для аплета».
+
+- `AppletPanel.cpp`: заголовок аплета «REC Recorder» → «Recorder»; кнопка на панели аплетов по-прежнему «REC», идентификатор `REC` и настройки (`RecAppletEnabled`, положение, избранное) не изменились.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
