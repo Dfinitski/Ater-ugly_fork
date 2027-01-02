@@ -9,6 +9,9 @@
 #include "VoiceModeGate.h"
 #include "core/ThemeManager.h"
 #include "models/VoiceKeyerController.h"
+#include "models/VoiceKeyer.h"        // build 1243
+#include "models/TransmitModel.h"     // build 1243
+#include "core/LocalWavPlayer.h"      // build 1243
 
 #include <QActionGroup>
 #include <QDesktopServices>
@@ -2489,6 +2492,36 @@ void MainWindow::wireLocalVoiceKeyer()
     // exactly as QSO-recorder and PooDoo playback do (see their handlers).
     connect(m_voiceKeyer, &VoiceKeyerController::muteRxRequested, this, [this](bool mute) {
         setRxPlaybackMute(QStringLiteral("voice-keyer-preview"), mute);
+    });
+
+    // ANAN fork build 1243 (operator, 02.01: the Recorder's Listen went to
+    // every output; it must follow the user's output choices and volumes,
+    // with the receivers silent as on transmit). With an ANAN radio connected
+    // the preview plays in the radio's receive-audio path (see
+    // LocalWavPlayer::PcmRoute, Hl2Backend "anan.preview" / "anan.previewpcm");
+    // otherwise on this computer's sound device as before.
+    if (auto* player = m_voiceKeyer->previewPlayer()) {
+        LocalWavPlayer::PcmRoute route;
+        route.available = [this]() {
+            return m_radioModel.isConnected() && m_radioModel.isAnanRadio();
+        };
+        route.hold = [this](bool on) {
+            m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.preview"), 0,
+                                                QVariant(on));
+        };
+        route.push = [this](const QByteArray& block) {
+            m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.previewpcm"), 0,
+                                                QVariant(block));
+        };
+        player->setPcmRoute(std::move(route));
+    }
+    // A transmission ends a Listen: the recording is not heard over the over.
+    connect(&m_radioModel.transmitModel(), &TransmitModel::transmittingChanged, this, [this](bool tx) {
+        if (!tx || !m_voiceKeyer)
+            return;
+        VoiceKeyer* k = m_voiceKeyer->localKeyer();
+        if (k && k->status() == VoiceKeyer::Preview)
+            k->previewStop(k->activeId());
     });
 
     // The controller decides which keyer is bound; the panel only follows it.

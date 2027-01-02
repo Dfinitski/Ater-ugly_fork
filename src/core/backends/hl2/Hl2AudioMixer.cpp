@@ -299,6 +299,7 @@ void Hl2AudioMixer::startStream()
     // epoch, so frames of the old connection still queued for the engine are
     // refused there, and the engine restarts its chain on the first new one.
     m_streaming = m_producer.start(PcmPurpose::Speaker);
+    m_previewHold.store(false, std::memory_order_release);   // build 1243: a Listen of the last session
     if (!m_streaming)
         qCWarning(lcHl2) << "ANAN audio thread: the speaker stream refused to start -- no receive audio";
     for (auto& q : m_pending)
@@ -380,7 +381,7 @@ void Hl2AudioMixer::emitOutBlock(const std::vector<float>& pcm, const Params& p)
     // already gave, e.g. DFNR's) -- the case heard as good.
     // Build 599: the first sound after a silence-filled hold -- the engine
     // drops the silence it still has queued ahead of it.
-    if (m_resumeFlushPending && p.live && m_streaming && !m_muted.load(std::memory_order_acquire)) {
+    if (m_resumeFlushPending && p.live && m_streaming && !heldNow()) {
         bool silent = true;
         for (float v : pcm) {
             if (v != 0.0f) {
@@ -461,7 +462,7 @@ void Hl2AudioMixer::receiverAudio(const void* dsp, const std::vector<float>& pcm
         // Build 393: with nothing in the mix at all, this chain's blocks
         // become silence of the same length -- the output keeps running. Not
         // during the transmit hold (a GAP there, as in mixIn).
-        if (dsp && dsp == p.silenceClock && !m_muted.load(std::memory_order_acquire)) {
+        if (dsp && dsp == p.silenceClock && !heldNow()) {
             m_accum.assign(pcm.size(), 0.0f);
             diag(m_accum, false);
             emitOut(m_accum, p);
@@ -608,7 +609,7 @@ void Hl2AudioMixer::subAudio(const void* ownerDsp, const std::vector<float>& pcm
     const std::vector<float>& subPcm = filtered.empty() ? pcm : filtered;
     applyFlush();
     // The hold is a gap for the sub receiver as for its receiver (mixIn).
-    if (m_muted.load(std::memory_order_acquire))
+    if (heldNow())
         return;
     auto& q = m_pending[static_cast<std::size_t>(slot)];
     q.insert(q.end(), subPcm.begin(), subPcm.end() - static_cast<std::ptrdiff_t>(subPcm.size() & 1));
@@ -658,9 +659,9 @@ void Hl2AudioMixer::passthrough(const std::vector<float>& pcm)
     // audible, Auto Mute off): the monitor is added to its blocks (emitOut)
     // instead of being a second stream interleaved with them -- heard as a
     // squeak on both. Otherwise (the receive audio held) out as before.
-    bool mixRuns = !m_muted.load(std::memory_order_acquire) && p.silenceClock;
+    bool mixRuns = !heldNow() && p.silenceClock;
     for (int i = 0; i < kSlots && !mixRuns; ++i)
-        mixRuns = !m_muted.load(std::memory_order_acquire) && p.dsp[static_cast<std::size_t>(i)];
+        mixRuns = !heldNow() && p.dsp[static_cast<std::size_t>(i)];
     if (mixRuns) {
         m_monQ.insert(m_monQ.end(), pcm.begin(),
                       pcm.end() - static_cast<std::ptrdiff_t>(pcm.size() & 1));
@@ -694,7 +695,7 @@ void Hl2AudioMixer::mixIn(int receiver, const std::vector<float>& pcm, const Par
             m_pending[static_cast<std::size_t>(i)].clear();
     }
 
-    const bool muted = m_muted.load(std::memory_order_acquire);
+    const bool muted = heldNow();
     diag(pcm, muted);
     if (!muted)
         m_mutePrevMuted = false;   // build 1037

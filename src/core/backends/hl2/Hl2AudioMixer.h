@@ -141,6 +141,12 @@ public:
     // The receive-audio hold (transmit, the hold after it). Takes effect on
     // the next block: an atomic, not a queued call.
     void setMuted(bool muted) noexcept { m_muted.store(muted, std::memory_order_release); }
+    // ANAN fork build 1243: the Recorder's Listen -- the receivers are held
+    // as on transmit while the recording plays through passthrough(), so it
+    // goes where the loudspeaker audio goes (the volume controls, the
+    // computer and / or the codec as set) and is heard alone. Any thread;
+    // a new stream ends it.
+    void setPreviewHold(bool held) noexcept { m_previewHold.store(held, std::memory_order_release); }
     // Drop what is queued for the mix (the blocks before a key-down or a
     // mute would otherwise play out after it).
     void flushAll() noexcept { m_flushSeq.fetch_add(1, std::memory_order_release); }
@@ -232,6 +238,12 @@ private:
     std::mutex m_paramsMutex;
     Params m_params;
     std::atomic<bool> m_muted{false};
+    std::atomic<bool> m_previewHold{false};   // build 1243
+    // The receive audio held: transmit or the Recorder's Listen (build 1243).
+    [[nodiscard]] bool heldNow() const noexcept
+    {
+        return m_muted.load(std::memory_order_acquire) || m_previewHold.load(std::memory_order_acquire);
+    }
     std::atomic<unsigned> m_flushSeq{0};
     unsigned m_flushSeen = 0;
 

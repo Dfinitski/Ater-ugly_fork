@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>   // build 1243: std::memcpy
 #include <limits>
 
 #include "core/backends/hl2/Hl2RxDsp.h"
@@ -12746,6 +12747,36 @@ void Hl2Backend::invokeExtension(const QString& ns, const QString& verb, quint64
                     emit extensionResult(requestId, QVariant(true));
                 else
                     emit extensionError(requestId, QStringLiteral("no such receiver"));
+            }
+            return;
+        }
+        // ANAN fork build 1243: the Recorder's Listen (LocalWavPlayer's
+        // route). "anan.preview" arg: bool -- the receivers held as on
+        // transmit, or back; "anan.previewpcm" arg: QByteArray of 24 kHz
+        // stereo float -- played as the transmit monitor is
+        // (Hl2AudioMixer::passthrough): the loudspeaker path with its volume
+        // and output choices, the codec included.
+        if (verb == QLatin1String("anan.preview")) {
+            const bool on = arg.toBool();
+            if (m_audioMixer) {
+                m_audioMixer->setPreviewHold(on);
+                if (on)
+                    m_audioMixer->flushAll();   // no receiver tail after the start
+            }
+            qCInfo(lcHl2) << "ANAN: Recorder Listen" << (on ? "start, receivers held" : "end");
+            if (requestId != 0)
+                emit extensionResult(requestId, QVariant(true));
+            return;
+        }
+        if (verb == QLatin1String("anan.previewpcm")) {
+            const QByteArray bytes = arg.toByteArray();
+            const std::size_t n = static_cast<std::size_t>(bytes.size()) / sizeof(float);
+            if (m_audioThreadActive && m_audioMixer && n >= 2) {
+                std::vector<float> block(n & ~std::size_t{1});
+                std::memcpy(block.data(), bytes.constData(), block.size() * sizeof(float));
+                QMetaObject::invokeMethod(m_audioMixer, [mixer = m_audioMixer, block = std::move(block)] {
+                    mixer->passthrough(block);
+                }, Qt::QueuedConnection);
             }
             return;
         }

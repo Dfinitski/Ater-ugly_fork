@@ -4,10 +4,14 @@
 #include <QAudioDevice>
 #include <QBuffer>
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 class QAudioSink;
+class QTimer;
 
 namespace AetherSDR {
 
@@ -26,6 +30,23 @@ public:
 
     void setOutputDevice(const QAudioDevice& dev) { m_outputDevice = dev; }
 
+    // ANAN fork build 1243 (operator, 02.01: "Listen goes to every output, the
+    // computer and the codec; it must go where the user set it -- into the
+    // volume controls, and nowhere the user turned off -- and the receivers
+    // must go quiet as on transmit, so only the recording is heard"). Where
+    // the radio plays the receive audio itself, the preview goes into that
+    // audio path instead of a sound device of its own: hold(true) silences
+    // the receivers as an over does, push() hands 24 kHz stereo float blocks
+    // to the path (paced here, in real time), hold(false) brings them back.
+    // available() is asked at each start; false keeps the sink below.
+    struct PcmRoute {
+        std::function<bool()> available;
+        std::function<void(bool)> hold;
+        std::function<void(const QByteArray&)> push;
+    };
+    void setPcmRoute(PcmRoute route) { m_route = std::move(route); }
+    static constexpr int kRouteRate = 24000;
+
     // Starts playback; false with a reason when the file or device is unusable.
     bool play(const QString& path, QString& error);
     void stop();
@@ -37,6 +58,14 @@ signals:
 
 private:
     void onSinkState(QAudio::State state);
+    void routeTick();   // build 1243
+
+    PcmRoute      m_route;
+    bool          m_routed{false};
+    QByteArray    m_routePcm;       // mono float at kRouteRate
+    qint64        m_routeSent{0};   // frames handed on
+    QElapsedTimer m_routeClock;
+    QTimer*       m_routeTimer{nullptr};
 
     QAudioDevice m_outputDevice;
     QAudioSink*  m_sink{nullptr};

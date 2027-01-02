@@ -8,6 +8,7 @@
 #include <QAudioFormat>
 #include <QAudioSink>
 #include <QMediaDevices>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -70,6 +71,30 @@ bool LocalWavPlayer::play(const QString& path, QString& error)
         return false;
 
     // The device the operator picked, if it is still present; else the default.
+    // ANAN fork build 1243: into the radio's own receive-audio path.
+    if (m_route.available && m_route.hold && m_route.push && m_route.available()) {
+        m_routePcm = resampleMono(mono, fileRate, kRouteRate);
+        if (m_routePcm.isEmpty()) {
+            error = QStringLiteral("The recording is empty.");
+            return false;
+        }
+        m_routeSent = 0;
+        m_routed = true;
+        m_playing = true;
+        m_route.hold(true);
+        m_routeClock.start();
+        if (!m_routeTimer) {
+            m_routeTimer = new QTimer(this);
+            m_routeTimer->setTimerType(Qt::PreciseTimer);
+            m_routeTimer->setInterval(10);
+            connect(m_routeTimer, &QTimer::timeout, this, &LocalWavPlayer::routeTick);
+        }
+        m_routeTimer->start();
+        emit muteRxRequested(true);
+        routeTick();
+        return true;
+    }
+
     QAudioDevice dev = QMediaDevices::defaultAudioOutput();
     if (!m_outputDevice.isNull()) {
         for (const auto& d : QMediaDevices::audioOutputs()) {
@@ -153,6 +178,14 @@ void LocalWavPlayer::stop()
     if (!m_playing)
         return;
     m_playing = false;
+    if (m_routed) {   // build 1243
+        m_routed = false;
+        if (m_routeTimer)
+            m_routeTimer->stop();
+        m_routePcm.clear();
+        if (m_route.hold)
+            m_route.hold(false);
+    }
     if (m_sink) {
         m_sink->stop();
         m_sink->disconnect(this);
@@ -162,6 +195,31 @@ void LocalWavPlayer::stop()
     m_buffer.close();
     emit muteRxRequested(false);
     emit finished();
+}
+
+void LocalWavPlayer::routeTick()
+{
+    // Build 1243: real time, 40 ms ahead of the clock (the path's own
+    // buffering takes up the timer's jitter); the end once the clock has
+    // passed the last frame.
+    if (!m_routed)
+        return;
+    constexpr qint64 kLeadFrames = kRouteRate / 25;   // 40 ms
+    const qint64 total = m_routePcm.size() / qint64(sizeof(float));
+    const qint64 clockFrames = m_routeClock.elapsed() * kRouteRate / 1000;
+    const qint64 want = std::min(total, clockFrames + kLeadFrames);
+    if (want > m_routeSent) {
+        const qint64 n = want - m_routeSent;
+        QByteArray block(static_cast<qsizetype>(n * 2 * qint64(sizeof(float))), Qt::Uninitialized);
+        const auto* src = reinterpret_cast<const float*>(m_routePcm.constData()) + m_routeSent;
+        auto* dst = reinterpret_cast<float*>(block.data());
+        for (qint64 i = 0; i < n; ++i)
+            dst[2 * i] = dst[2 * i + 1] = std::clamp(src[i], -1.0f, 1.0f);
+        m_routeSent = want;
+        m_route.push(block);
+    }
+    if (m_routeSent >= total && clockFrames >= total)
+        stop();
 }
 
 void LocalWavPlayer::onSinkState(QAudio::State state)

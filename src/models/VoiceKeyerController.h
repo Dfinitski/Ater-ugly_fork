@@ -41,6 +41,8 @@ public:
     // ANAN fork build 1240: the local keyer itself, whichever is bound -- the
     // REC applet records and plays on the PC whatever the radio offers.
     VoiceKeyer* localKeyer() const;
+    // ANAN fork build 1243: the preview player, for its audio route.
+    LocalWavPlayer* previewPlayer() const { return m_player; }
 
     // The operator's stored choice, and the keyer it resolves to against the
     // radio's reported entitlement.
