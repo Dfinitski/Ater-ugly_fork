@@ -1,7 +1,7 @@
 #include "RecApplet.h"
 
-#include "core/AppSettings.h"
 #include "core/ThemeManager.h"
+#include "core/VoiceKeyerSettings.h"
 #include "models/ModeVocabulary.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -282,18 +282,16 @@ void RecApplet::slotMenu(int id, const QPoint& globalPos)
     refresh();
 }
 
-// Build 1245: the folder of the last Save as / Load, for the next one.
-QString RecApplet::lastDir() const
+// Build 1246 (operator, 02.01: "the default folder must be the one our
+// program writes the files to, or the user will not find it; do not remember,
+// always open that folder"): Save as / Load always start in the recordings
+// folder of the voice keyer (VoiceKeyerSettings::recordingsDir()).
+QString RecApplet::recordingsFolder() const
 {
-    const QString d = AppSettings::instance().value(QStringLiteral("RecAppletLastDir"), QString()).toString();
+    const QString d = VoiceKeyerSettings::recordingsDir();
+    if (!d.isEmpty())
+        QDir().mkpath(d);
     return (!d.isEmpty() && QDir(d).exists()) ? d : QDir::homePath();
-}
-
-void RecApplet::rememberDir(const QString& filePath)
-{
-    auto& st = AppSettings::instance();
-    st.setValue(QStringLiteral("RecAppletLastDir"), QFileInfo(filePath).absolutePath());
-    st.save();
 }
 
 void RecApplet::saveSlotAs(int id)
@@ -309,13 +307,12 @@ void RecApplet::saveSlotAs(int id)
         if (kBad.contains(c))
             c = QLatin1Char('_');
     QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save slot %1 as").arg(id),
-                                                QDir(lastDir()).filePath(base + QStringLiteral(".wav")),
+                                                QDir(recordingsFolder()).filePath(base + QStringLiteral(".wav")),
                                                 QStringLiteral("WAV audio (*.wav)"));
     if (path.isEmpty())
         return;
     if (!path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive))
         path += QStringLiteral(".wav");
-    rememberDir(path);
     m_keyer->exportWav(id, path);
 }
 
@@ -324,10 +321,9 @@ void RecApplet::loadSlot(int id)
     if (!m_keyer || durationMs(id) > 0 || !m_keyer->canStartOperation())
         return;
     const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("Load a WAV into slot %1").arg(id),
-                                                      lastDir(), QStringLiteral("WAV audio (*.wav);;All files (*)"));
+                                                      recordingsFolder(), QStringLiteral("WAV audio (*.wav);;All files (*)"));
     if (path.isEmpty())
         return;
-    rememberDir(path);
     m_keyer->importWav(id, path);
 }
 
