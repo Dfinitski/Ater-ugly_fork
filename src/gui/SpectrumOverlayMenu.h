@@ -236,6 +236,7 @@ protected:
 
 signals:
     void addRxClicked(const QString& panId);
+    void addTnfClicked(const QString& panId);   // build 1238: a notch in this panadapter's passband
     // ANAN-100D port (03.11): the "WB" button -- open the Wideband Monitor.
     void widebandClicked();
     void memoryActivated(int memoryIndex, const QString& panId);
@@ -371,13 +372,16 @@ private:
     void updateLoopButtonVisibility();
 
     // ANAN-100D port: +TNF removed (operator: it hung the radio's control).
+    // ANAN fork build 1238 (operator, 01.01): +TNF back, under SubRX, where
+    // it was.
     static constexpr int kBtnAddRx = 0;
-    static constexpr int kBtnWideband = 1;   // ANAN-100D port (03.11): "WB", from Tools
-    static constexpr int kBtnBand = 2;
-    static constexpr int kBtnAnt = 3;
-    static constexpr int kBtnDisplay = 4;
-    static constexpr int kBtnMemoryBrowse = 5;
-    static constexpr int kBtnDax = 6;
+    static constexpr int kBtnAddTnf = 1;     // build 1238
+    static constexpr int kBtnWideband = 2;   // ANAN-100D port (03.11): "WB", from Tools
+    static constexpr int kBtnBand = 3;
+    static constexpr int kBtnAnt = 4;
+    static constexpr int kBtnDisplay = 5;
+    static constexpr int kBtnMemoryBrowse = 6;
+    static constexpr int kBtnDax = 7;
 
     QPushButton* m_toggleBtn{nullptr};
     QVector<QPushButton*> m_menuBtns;

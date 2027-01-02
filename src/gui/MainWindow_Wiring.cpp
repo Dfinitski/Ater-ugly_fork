@@ -6486,6 +6486,28 @@ void MainWindow::wirePanadapter(PanadapterApplet* applet)
     });
 
     // ── +RX / +TNF buttons ───────────────────────────────────────────────
+    // ANAN fork build 1238 (operator, 01.01: "bring TNF back and make it
+    // work"): +TNF puts a notch in the middle of the passband of this
+    // panadapter's receiver (the active one, or the first on the pan); the
+    // operator drags it onto the carrier. TnfModel routes it to the radio's
+    // notches (a Flex TNF, or WDSP's notches on this host).
+    connect(menu, &SpectrumOverlayMenu::addTnfClicked, this, [this](const QString& panId) {
+        SliceModel* s = activeSlice();
+        if (!s || s->panId() != panId) {
+            s = nullptr;
+            for (SliceModel* c : m_radioModel.slices()) {
+                if (c && c->panId() == panId) {
+                    s = c;
+                    break;
+                }
+            }
+        }
+        if (!s)
+            return;
+        const double centreMhz = s->frequency() + 0.5 * (s->filterLow() + s->filterHigh()) / 1e6;
+        qInfo().noquote() << QStringLiteral("TNF: +TNF at %1 MHz").arg(centreMhz, 0, 'f', 6);
+        m_radioModel.tnfModel().createTnf(centreMhz);
+    });
     connect(menu, &SpectrumOverlayMenu::addRxClicked,
             this, [this](const QString& panId) {
         // ANAN fork build 511 (operator, 19.11): the button is "SubRX" --

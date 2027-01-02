@@ -7,6 +7,7 @@
 #include <QLoggingCategory>
 #include <QMetaType>
 #include <QPointer>
+#include <QTimer>   // build 1238
 
 #include <algorithm>
 #include <cmath>
@@ -329,6 +330,7 @@ void Hl2RxDsp::installChannel(RebuildResult result)
     // the channel knows where it is tuned is placed against a tune frequency of
     // zero and rebuilt at a wildly wrong offset.
     m_channel->setNotchTuneFrequency(m_notchTuneHz);
+    m_notchTuneDirty = false;   // build 1238
     // Replayed THROUGH addNotch() rather than straight at the channel, so the
     // rebuild lands under the same WDSP-first rule the live path uses: a notch
     // the fresh channel refuses drops out of the mirror too, instead of leaving
@@ -1363,6 +1365,10 @@ void Hl2RxDsp::addNotch(int index, double centerHz, double widthHz, bool active)
     widthHz = std::max(widthHz, kMinNotchWidthHz);
     if (index < 0 || index > static_cast<int>(m_notches.size()))
         return;
+    // Build 1238: the tune frequency may be waiting (coalesced, or held while
+    // there was no notch): the centres are absolute, so it goes first.
+    if (m_notchTuneDirty && canPushToChannel() && m_channel->setNotchTuneFrequency(m_notchTuneHz))
+        m_notchTuneDirty = false;
     // WDSP first; the mirror takes the entry only if WDSP accepted it, since a
     // refused entry would put every higher index out of step. With no channel
     // or a rebuild in flight only the mirror takes it and the swap replays it
@@ -1379,7 +1385,9 @@ void Hl2RxDsp::addNotch(int index, double centerHz, double widthHz, bool active)
     }
     if (canPushToChannel() && !m_channel->addNotch(index, centerHz, widthHz, active))
         return;
-    m_notches.insert(m_notches.begin() + index, Notch {centerHz, widthHz, active});
+    m_notches.insert(m_notches.begin() + index, Notch {centerHz, widthHz, active, false});
+    qCInfo(lcHl2RxDsp).nospace() << "notch " << index << " added at " << centerHz << " Hz, "
+                                 << widthHz << " Hz wide (" << m_notches.size() << " in all)";
 }
 
 void Hl2RxDsp::clearNotches()
@@ -1403,9 +1411,49 @@ void Hl2RxDsp::editNotch(int index, double centerHz, double widthHz, bool active
     widthHz = std::max(widthHz, kMinNotchWidthHz);
     if (index < 0 || index >= static_cast<int>(m_notches.size()))
         return;
-    if (canPushToChannel() && !m_channel->editNotch(index, centerHz, widthHz, active))
-        return;   // see addNotch(): the mirror must not claim what WDSP refused
-    m_notches[static_cast<std::size_t>(index)] = Notch {centerHz, widthHz, active};
+    // Build 1238: a dragged notch sends an edit per mouse step, each a filter
+    // design. The mirror takes it now, marked; applyPendingNotches() gives the
+    // channel the latest one (and retries one it refused). A rebuild replays
+    // the mirror, so a pending edit is not lost there either.
+    m_notches[static_cast<std::size_t>(index)] = Notch {centerHz, widthHz, active, true};
+    scheduleNotchApply();
+}
+
+void Hl2RxDsp::scheduleNotchApply()
+{
+    if (!m_notchTimer) {
+        // Made here, on this object's own thread (the DSP thread).
+        m_notchTimer = new QTimer(this);
+        m_notchTimer->setSingleShot(true);
+        m_notchTimer->setInterval(kNotchApplyMs);
+        connect(m_notchTimer, &QTimer::timeout, this, &Hl2RxDsp::applyPendingNotches);
+    }
+    if (!m_notchTimer->isActive())
+        m_notchTimer->start();
+}
+
+void Hl2RxDsp::applyPendingNotches()
+{
+    if (!canPushToChannel())
+        return;   // the rebuild's install replays the mirror and the tune frequency
+    bool again = false;
+    if (m_notchTuneDirty && !m_notches.empty()) {
+        if (m_channel->setNotchTuneFrequency(m_notchTuneHz))
+            m_notchTuneDirty = false;
+        else
+            again = true;
+    }
+    for (std::size_t i = 0; i < m_notches.size(); ++i) {
+        Notch& n = m_notches[i];
+        if (!n.dirty)
+            continue;
+        if (m_channel->editNotch(static_cast<int>(i), n.centerHz, n.widthHz, n.active))
+            n.dirty = false;
+        else
+            again = true;   // refused (a control operation in flight): next time
+    }
+    if (again)
+        scheduleNotchApply();
 }
 
 void Hl2RxDsp::removeNotch(int index)
@@ -1415,6 +1463,7 @@ void Hl2RxDsp::removeNotch(int index)
     if (canPushToChannel() && !m_channel->removeNotch(index))
         return;   // see addNotch(): the mirror must not lose what WDSP kept
     m_notches.erase(m_notches.begin() + index);
+    qCInfo(lcHl2RxDsp).nospace() << "notch " << index << " removed (" << m_notches.size() << " left)";
     // The last notch gone gives the length back, after the removal.
     if (canPushToChannel())
         applyFilterTaps(static_cast<int>(m_notches.size()));
@@ -1455,9 +1504,14 @@ int Hl2RxDsp::wdspNotchCount() const
 
 void Hl2RxDsp::setNotchTuneFrequency(double tuneHz)
 {
+    // Build 1238: coalesced (see kNotchApplyMs). Without a notch nothing in
+    // WDSP depends on it -- it is held, and addNotch() sends it first.
+    if (tuneHz == m_notchTuneHz && !m_notchTuneDirty)
+        return;
     m_notchTuneHz = tuneHz;
-    if (canPushToChannel())
-        m_channel->setNotchTuneFrequency(tuneHz);
+    m_notchTuneDirty = true;
+    if (!m_notches.empty())
+        scheduleNotchApply();
 }
 
 bool Hl2RxDsp::spectrumFrameDue()

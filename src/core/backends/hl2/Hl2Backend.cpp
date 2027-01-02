@@ -4816,7 +4816,11 @@ RadioCapabilities Hl2Backend::buildCapabilities(const CapsInputs& in)
     // hung control of the radio; the +TNF button is removed). This also keeps
     // the panadapter's own "add notch" paths closed, so the WDSP notch code
     // below is unreachable.
-    c.maxNotchFilters = 0;
+    // ANAN fork build 1238 (operator, 01.01: "bring this back and make it
+    // work"): sixteen. The hang of 30.10 was, by the journal, the build 527
+    // pattern -- every tune step and notch drag a queued filter design under
+    // the setup lock -- now coalesced in Hl2RxDsp (kNotchApplyMs).
+    c.maxNotchFilters = 16;
     // A WDSP notched bandpass is a full null. There is no depth parameter to
     // map three Flex depths onto, so the depth submenu is hidden rather than
     // offering three settings that behave identically.

@@ -6,6 +6,8 @@
 #include <QObject>
 #include <QVariantMap>
 
+class QTimer;   // build 1238 (Hl2RxDsp::m_notchTimer)
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -1055,11 +1057,24 @@ private:
         double centerHz = 0.0;
         double widthHz = 0.0;
         bool active = true;
+        bool dirty = false;   // build 1238: an edit the channel has not had yet
     };
     std::vector<Notch> m_notches;
     bool m_refuseFilterTapsForTest = false;
     bool m_notchesEnabled = true;
     double m_notchTuneHz = 0.0;
+    // ANAN fork build 1238 (operator, 01.01: bring TNF back and make it work;
+    // on 30.10 adding one "hung the radio's control"). With a notch in the
+    // passband every tune step and every step of a dragged notch redesigns the
+    // 4096-tap multi-bandpass filter under the setup lock -- one design per
+    // queued call, per receiver, the queue growing faster than it drains (the
+    // build 527 pattern). Both now land in the mirror at once and reach WDSP
+    // at most every kNotchApplyMs, the latest value only.
+    static constexpr int kNotchApplyMs = 40;
+    void scheduleNotchApply();
+    void applyPendingNotches();
+    QTimer* m_notchTimer = nullptr;
+    bool m_notchTuneDirty = false;
 
     // Per-outcome counters for m_channel->processIq(); see processTally().
     // Written on the DSP thread in processIqBlock(), read from the GUI thread.

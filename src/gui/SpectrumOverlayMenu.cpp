@@ -451,6 +451,8 @@ SpectrumOverlayMenu::SpectrumOverlayMenu(QWidget* parent)
         // receiver (A' / B') of this panadapter's receiver, on / off. The
         // signal keeps its name; MainWindow decides by the radio.
         {"SubRX",   "panMenuAddRxBtn",    QT_TR_NOOP("Sub receiver"),        -1, nullptr},
+        // ANAN fork build 1238 (operator, 01.01): +TNF back.
+        {"+TNF",    "panMenuAddTnfBtn",   QT_TR_NOOP("Add notch filter"),    -1, nullptr},
         // ANAN-100D port (operator, 03.11): the Wideband Monitor moved here
         // from Tools, under +RX.
         {"WB",      "panMenuWidebandBtn", QT_TR_NOOP("Wideband Monitor"),    -1, &SpectrumOverlayMenu::widebandClicked},
@@ -478,15 +480,20 @@ SpectrumOverlayMenu::SpectrumOverlayMenu(QWidget* parent)
             connect(btn, &QPushButton::clicked, this, &SpectrumOverlayMenu::toggleMemoryPanel);
         else if (def.text == "SubRX")
             connect(btn, &QPushButton::clicked, this, [this]() { emit addRxClicked(m_panId); });
+        else if (def.text == "+TNF")   // build 1238
+            connect(btn, &QPushButton::clicked, this, [this]() { emit addTnfClicked(m_panId); });
         else if (def.sig)
             connect(btn, &QPushButton::clicked, this, def.sig);
         m_menuBtns.append(btn);
     }
 
     // Menu button tooltips
-    if (m_menuBtns.size() >= 7) {
+    if (m_menuBtns.size() >= 8) {   // build 1238: +TNF
         m_menuBtns[kBtnAddRx]->setToolTip("Sub receiver of this panadapter's receiver (A' / B'): on / off.\n"
                                           "Receivers C and D have none.");
+        m_menuBtns[kBtnAddTnf]->setToolTip("Add a notch filter in the middle of the receiver's passband.\n"
+                                           "Drag it onto the carrier; drag its edge for the width;\n"
+                                           "right-click it for the width menu or to remove it.");
         m_menuBtns[kBtnWideband]->setToolTip("Wideband Monitor: the radio's ADC spectrum, 0 - 61.44 MHz.");
         m_menuBtns[kBtnBand]->setToolTip("Open band selector.");
         m_menuBtns[kBtnAnt]->setToolTip("Open antenna and RF gain controls.");
