@@ -104,6 +104,11 @@ VoiceKeyerController::VoiceKeyerController(RadioModel& radio,
 
 VoiceKeyerController::~VoiceKeyerController() = default;
 
+VoiceKeyer* VoiceKeyerController::localKeyer() const
+{
+    return m_local;
+}
+
 // Ask the radio to turn VOX off and wait for it to say it has.
 //
 // The command's reply is the confirmation, not a status echo: a FLEX-6500 on

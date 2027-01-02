@@ -80,6 +80,7 @@ class CwApplet;
 class PsApplet;
 class DivApplet;
 class FmApplet;   // build 1230
+class RecApplet;  // build 1240
 class FavoritesPickerDialog;
 #ifdef HAVE_RADE
 class RadeApplet;
@@ -205,6 +206,7 @@ public:
     PsApplet*     psApplet()     { return m_psApplet; }
     DivApplet*    divApplet()    { return m_divApplet; }   // ANAN fork build 1184
     FmApplet*     fmApplet()     { return m_fmApplet; }    // ANAN fork build 1230
+    RecApplet*    recApplet()    { return m_recApplet; }   // ANAN fork build 1240
 
     // Show/hide the TUNE button and applet based on tuner presence.
     void setTunerVisible(bool visible);
@@ -263,6 +265,7 @@ public:
     // Title Bar > Rotator Applet, build 1219); off also closes its link.
     void setRotatorVisible(bool visible);
     void setFmVisible(bool visible);   // ANAN fork build 1234
+    void setRecVisible(bool visible);  // ANAN fork build 1240
 
     // Show/hide the PROF button and applet based on whether the connected radio
     // has an on-radio profile store (RadioCapabilities::hasProfiles).
@@ -570,6 +573,7 @@ private:
     PsApplet*    m_psApplet{nullptr};   // ANAN-100D port: PureSignal
     DivApplet*   m_divApplet{nullptr};  // ANAN fork build 1184: diversity
     FmApplet*    m_fmApplet{nullptr};   // ANAN fork build 1230: FM (CTCSS, repeater offset)
+    RecApplet*   m_recApplet{nullptr};  // ANAN fork build 1240: REC (voice recorder to the air)
     QPushButton* m_tuneBtn{nullptr};
     QPushButton* m_agBtn{nullptr};
     QPushButton* m_ssBtn{nullptr};

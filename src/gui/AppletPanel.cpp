@@ -57,6 +57,7 @@
 #include "PsApplet.h"
 #include "DivApplet.h"   // build 1184
 #include "FmApplet.h"    // build 1230
+#include "RecApplet.h"   // build 1240
 #ifdef HAVE_MQTT
 #include "MqttApplet.h"
 #endif
@@ -1457,6 +1458,18 @@ AppletPanel::AppletPanel(QWidget* parent) : QWidget(parent)
                          .toString() == QStringLiteral("True"));
     });
 
+    // ANAN fork build 1240 (operator, 02.01): REC -- ten voice slots recorded
+    // from the transmit audio and played on the air; switched by View >
+    // Appearance > Title Bar > REC Applet (on by default).
+    m_recApplet = new RecApplet;
+    m_appletOrder.append(makeEntry("REC", "REC Recorder", m_recApplet, false, m_drawer, m_drawerLayout, "REC"));
+    markHardwareConditional("REC");
+    QTimer::singleShot(0, this, [this] {
+        setRecVisible(AppSettings::instance()
+                          .value(QStringLiteral("RecAppletEnabled"), QStringLiteral("True"))
+                          .toString() == QStringLiteral("True"));
+    });
+
     // Place the drawer toggle into the favorites row, then apply the
     // saved (or default) favorites layout to populate both strips.
     loadButtonLayout();
@@ -2026,6 +2039,7 @@ QList<AppletPanel::AppletCatalogEntry> AppletPanel::appletCatalog() const
         {QStringLiteral("PS"),    QStringLiteral("Transmit")},
         {QStringLiteral("DIV"),   QStringLiteral("Receive")},   // build 1184
         {QStringLiteral("FM"),    QStringLiteral("Transmit")},  // build 1230
+        {QStringLiteral("REC"),   QStringLiteral("Transmit")},  // build 1240
         {QStringLiteral("RADE"),  QStringLiteral("Integration")},
         {QStringLiteral("PROF"),  QStringLiteral("Station")},
     };
@@ -2779,6 +2793,15 @@ void AppletPanel::setFmVisible(bool visible)
     applyCapabilityVisibility(QStringLiteral("FM"), QStringLiteral("Applet_FM"), visible);
 }
 
+// ANAN fork build 1240: the REC applet's button by the Appearance check box;
+// off also stops a recording or a playback in progress.
+void AppletPanel::setRecVisible(bool visible)
+{
+    if (m_recApplet)
+        m_recApplet->setFeatureEnabled(visible);
+    applyCapabilityVisibility(QStringLiteral("REC"), QStringLiteral("Applet_REC"), visible);
+}
+
 void AppletPanel::setLpMeterVisible(bool visible)
 {
     updateHardwareAvailability("LP100", "Applet_LP100", visible);
@@ -3095,7 +3118,7 @@ QStringList AppletPanel::defaultButtonOrder() const
     QStringList out = {"VU", "PWR", "RX", "TX", "P/CW"};
     const QStringList rest = {
         "LCK", "EQ", "WAVE", "TXDSP",
-        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS", "DIV", "FM"
+        "CAT", "DAX", "TCI", "IQ", "DRM", "PROF", "SS", "CW", "PS", "DIV", "FM", "REC"
     };
     for (const auto& id : rest)
         if (!out.contains(id)) out.append(id);

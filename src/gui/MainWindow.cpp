@@ -78,6 +78,7 @@
 #include "ExtraButtonsApplet.h"   // build 868
 #include "PsApplet.h"
 #include "FmApplet.h"   // build 1230
+#include "RecApplet.h"  // build 1240
 #include "containers/ContainerManager.h"
 #include "RxApplet.h"
 #include "AnanRxDspStore.h"
@@ -7483,6 +7484,13 @@ void MainWindow::buildUI()
             if (s)
                 s->setFrequency(s->frequency() + deltaHz / 1e6);
         });
+    }
+    // ANAN fork build 1240: the REC applet drives the local voice keyer
+    // (records the transmit audio after the voice chain, plays it on the air).
+    if (auto* rec = m_appletPanel->recApplet()) {
+        rec->setRadioModel(&m_radioModel);
+        if (m_voiceKeyer)
+            rec->setKeyer(m_voiceKeyer->localKeyer());
     }
     splitter->setStretchFactor(3, 0);
     splitter->setCollapsible(3, false);

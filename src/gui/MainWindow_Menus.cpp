@@ -2020,6 +2020,24 @@ void MainWindow::buildMenuBar()
             if (m_appletPanel)
                 m_appletPanel->setFmVisible(on);
         });
+        // ANAN fork build 1240 (operator, 02.01): the REC applet's bar button,
+        // as the FM one (on by default).
+        auto* recChk = new QCheckBox(QStringLiteral("REC Applet"), titleGroup);
+        recChk->setObjectName(QStringLiteral("appearanceRecApplet"));
+        recChk->setToolTip(QStringLiteral(
+            "Puts the REC button on the applet bar: ten voice slots recorded from the transmit audio\n"
+            "and played on the air (voice modes only). Off: the button goes, recording and playing stop."));
+        recChk->setChecked(AppSettings::instance()
+                               .value(QStringLiteral("RecAppletEnabled"), QStringLiteral("True"))
+                               .toString() == QStringLiteral("True"));
+        titleLay->addWidget(recChk);
+        connect(recChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& st = AppSettings::instance();
+            st.setValue(QStringLiteral("RecAppletEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
+            st.save();
+            if (m_appletPanel)
+                m_appletPanel->setRecVisible(on);
+        });
         // ANAN fork build 1239 (operator, 02.01: "make this button's display
         // switchable in Appearance, add a Show TNF button check box"): the +TNF
         // button of the panadapter menu, on by default. Only the button: notches
