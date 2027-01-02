@@ -12,6 +12,8 @@
 #include "models/VoiceKeyer.h"        // build 1243
 #include "models/TransmitModel.h"     // build 1243
 #include "core/LocalWavPlayer.h"      // build 1243
+#include "core/backends/hl2/Hl2TxLevelPolicy.h"   // build 1247: the MIC gain curve
+#include <cmath>
 
 #include <QActionGroup>
 #include <QDesktopServices>
@@ -2511,11 +2513,35 @@ void MainWindow::wireLocalVoiceKeyer()
         };
         // Build 1244: the computer's copy after AetherRX (no receiver
         // processing on a transmit signal), the codec's from the backend.
+        // Build 1247 (operator, 02.01: "now I hear the recording extremely
+        // quietly"). The slot holds AudioEngine's TX output, which on ANAN is
+        // BEFORE the MIC slider: the radio's modulator applies MIC gain
+        // (Hl2TxDsp, up to +40 dB) to it, as to the live microphone, so on the
+        // air it is at the operator's level. The Listen gets that same MIC
+        // gain here (the current slider), with a soft knee instead of a hard
+        // clip where the transmitter's ALC would limit.
         route.push = [this](const QByteArray& block) {
+            const float g = static_cast<float>(
+                hl2::micSliderToLinear(m_radioModel.transmitModel().micLevel()));
+            QByteArray out(block);
+            auto* d = reinterpret_cast<float*>(out.data());
+            const int n = static_cast<int>(out.size() / static_cast<int>(sizeof(float)));
+            constexpr float kKnee = 0.7f;
+            for (int i = 0; i < n; ++i) {
+                float v = d[i] * g;
+                if (!std::isfinite(v)) {
+                    d[i] = 0.0f;
+                    continue;
+                }
+                const float a = std::abs(v);
+                if (a > kKnee)
+                    v = std::copysign(kKnee + (1.0f - kKnee) * std::tanh((a - kKnee) / (1.0f - kKnee)), v);
+                d[i] = v;
+            }
             if (m_audio)
-                m_audio->pushPostChainPreview(block);
+                m_audio->pushPostChainPreview(out);
             m_radioModel.invokeBackendExtension(QStringLiteral("hl2"), QStringLiteral("anan.previewpcm"), 0,
-                                                QVariant(block));
+                                                QVariant(out));
         };
         player->setPcmRoute(std::move(route));
     }

@@ -20847,6 +20847,16 @@ Windows-сборку не затрагивает.
 
 Файлы: `src/gui/RecApplet.h/.cpp`, `src/core/ForkBuild.h`.
 
+### Сборка 1247 — громкость Listen: с учётом MIC gain (02.01.2027)
+
+Оператор: «Теперь я слышу запись крайне тихо».
+
+Причина: в ячейку пишется выход TX-цепочки AudioEngine (`txFinalMonitorPcmReady`), а у ANAN это звук ДО слайдера MIC — MIC gain (кривая `hl2::micSliderToLinear`, до +40 дБ) применяет модулятор (`Hl2TxDsp`, источник Microphone). В эфир запись уходит с нужным уровнем (тот же путь, что живой микрофон), а Listen с 1244 играл её без этого усиления.
+
+- `MainWindow_DigitalModes.cpp`, `route.push`: блоки Listen умножаются на текущий MIC gain (`micSliderToLinear(transmitModel().micLevel())`) с мягким ограничением (колено 0.7, tanh) вместо жёсткого клипа там, где в передатчике сработал бы ALC; одинаково для ПК (`pushPostChainPreview`) и кодека (`anan.previewpcm`).
+
+Файлы: `src/gui/MainWindow_DigitalModes.cpp`, `src/core/ForkBuild.h`.
+
 ## 5. Где брать удалённый код
 
 Всё удалённое есть в теге `v26.10.4` на GitHub (`aethersdr/AetherSDR`) и в резервной копии
