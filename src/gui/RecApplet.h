@@ -15,6 +15,8 @@
 // button (a triangle; a square while on the air); the right-click menu
 // listens to a slot on the loudspeaker, renames or clears it. Playing is
 // allowed only while the transmitting receiver is in a voice mode.
+// Build 1242: a filled slot is protected -- its record button stays off
+// until the recording is cleared; clearing keeps the slot's name.
 
 #include <QElapsedTimer>
 #include <QPointer>

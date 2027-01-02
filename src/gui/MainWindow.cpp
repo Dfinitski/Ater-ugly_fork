@@ -3580,6 +3580,16 @@ MainWindow::MainWindow(QWidget* parent)
     // takes it for a top-level window and tiles it (see showEvent()).
     m_restoreAetherialStripOnShow =
         s.value("AetherialStripVisible", "False").toString() == "True";
+    // ANAN fork build 1242 (a user, 02.01: "an open AetherRX or TX window
+    // could be remembered too, like the floating applets"). The windows'
+    // own show/hide bookkeeping is overwritten when the program closes (the
+    // windows go down with it), so the state is also taken in closeEvent(),
+    // before anything closes, as AnanAetherRxOpen / AnanAetherTxOpen.
+    if (s.contains(QStringLiteral("AnanAetherTxOpen")))
+        m_restoreAetherialStripOnShow =
+            s.value(QStringLiteral("AnanAetherTxOpen"), QStringLiteral("False")).toString() == QLatin1String("True");
+    m_restoreAetherRxOnShow =
+        s.value(QStringLiteral("AnanAetherRxOpen"), QStringLiteral("False")).toString() == QLatin1String("True");
     // Clear stale splitter state — layout has changed across versions.
     s.remove("SplitterState");
     // Force 4-pane sizing: CWX=0, DVK=0 (hidden), applet=260px, center=stretch.
@@ -5051,6 +5061,13 @@ void MainWindow::showEvent(QShowEvent* event)
     // shows. Before a session connects the route is unknown, so restore is
     // allowed; a later capability/mic update hides the editor silently if its
     // route is blocked.
+    if (m_restoreAetherRxOnShow) {
+        m_restoreAetherRxOnShow = false;
+        QTimer::singleShot(0, this, [this]() {
+            if (!windowIsShowing(m_rxDialog))
+                ensureAetherRxDialog();
+        });
+    }
     if (m_restoreAetherialStripOnShow) {
         m_restoreAetherialStripOnShow = false;
         QTimer::singleShot(0, this, [this]() {
@@ -5396,6 +5413,17 @@ void MainWindow::changeEvent(QEvent* event)
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    // ANAN fork build 1242: AetherRX / AetherTX open at exit reopen at the
+    // next start (read in the constructor); taken first, before any window
+    // goes down with this one.
+    {
+        auto& st = AppSettings::instance();
+        st.setValue(QStringLiteral("AnanAetherRxOpen"),
+                    windowIsShowing(m_rxDialog) ? QStringLiteral("True") : QStringLiteral("False"));
+        st.setValue(QStringLiteral("AnanAetherTxOpen"),
+                    windowIsShowing(m_aetherialStrip) ? QStringLiteral("True") : QStringLiteral("False"));
+        st.save();
+    }
     // Build 388: leave the FTX mode FIRST, so that what is saved below is the
     // receiver as it was before the mode. Log 20261114-151751: the program
     // had been closed in FTX and came up with RX1 in "DIGU, 100 .. 4000 Hz"

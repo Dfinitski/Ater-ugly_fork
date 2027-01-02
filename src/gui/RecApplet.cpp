@@ -204,6 +204,9 @@ void RecApplet::onRecClicked(int id)
     m_note.clear();
     if (m_keyer->status() == VoiceKeyer::Recording && m_keyer->activeId() == id) {
         m_keyer->recStop(id);
+    } else if (durationMs(id) > 0) {
+        // Build 1242: a filled slot is not recorded over -- clear it first.
+        setStatusText(QStringLiteral("Slot %1 holds a recording: clear it first (right-click).").arg(id), true);
     } else if (m_keyer->canStartOperation()) {
         m_keyer->recStart(id);
     }
@@ -240,7 +243,7 @@ void RecApplet::slotMenu(int id, const QPoint& globalPos)
     listen->setEnabled(previewing || (filled && idle));
     QAction* rename = menu.addAction(QStringLiteral("Rename..."));
     rename->setEnabled(idle);
-    QAction* clear = menu.addAction(QStringLiteral("Clear"));
+    QAction* clear = menu.addAction(QStringLiteral("Clear recording (the name stays)"));
     clear->setEnabled(filled && idle);
     QAction* chosen = menu.exec(globalPos);
     if (chosen == listen) {
@@ -326,7 +329,12 @@ void RecApplet::refresh()
         QPushButton* rec = m_recBtn[i];
         rec->setText(recHere ? kStopGlyph : kRecGlyph);
         rec->setChecked(recHere);
-        rec->setEnabled(m_featureOn && haveKeyer && (recHere || idle));
+        // Build 1242 (operator, 02.01): a recording is protected -- the record
+        // button stays off until the slot is cleared (the name stays).
+        rec->setEnabled(m_featureOn && haveKeyer && (recHere || (idle && dur <= 0)));
+        rec->setToolTip(dur > 0 && !recHere
+            ? QStringLiteral("Slot holds a recording: clear it (right-click) to record again.")
+            : QStringLiteral("Record this slot from the microphone (press again to stop)."));
 
         QPushButton* play = m_playBtn[i];
         play->setText(playHere ? kStopGlyph : kPlayGlyph);

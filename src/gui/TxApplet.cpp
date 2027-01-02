@@ -607,6 +607,23 @@ void TxApplet::setTransmitModel(TransmitModel* model)
         }
     };
     connect(m_model, &TransmitModel::micStateChanged, this, syncMon);
+    // ANAN fork build 1242 (a user, 02.01: "MON and DUP do not keep their
+    // state over a restart"). DUP was kept (AnanDuplex); MON lived only in
+    // the model. It is kept now as AnanMonitor, whoever sets it (button,
+    // shortcut, TCI, MIDI), and brought back here at start: a MON set before
+    // the radio connects is sent again on connect (RadioModel).
+    connect(m_model, &TransmitModel::monitorCommandIssued, this, [](bool on, int) {
+        auto& st = AppSettings::instance();
+        const QString v = on ? QStringLiteral("True") : QStringLiteral("False");
+        if (st.value(QStringLiteral("AnanMonitor"), QStringLiteral("False")).toString() != v) {
+            st.setValue(QStringLiteral("AnanMonitor"), v);
+            st.save();
+        }
+    });
+    if (AppSettings::instance().value(QStringLiteral("AnanMonitor"), QStringLiteral("False"))
+            .toString() == QLatin1String("True")
+        && !m_model->sbMonitor())
+        m_model->setSbMonitor(true);
     syncMon();
 
     const auto updateTuneAvailability = [this]() {
